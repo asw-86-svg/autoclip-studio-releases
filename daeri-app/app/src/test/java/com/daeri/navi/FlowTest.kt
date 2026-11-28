@@ -57,7 +57,7 @@ class FlowTest {
         assertEquals(27200, t.fare)
         assertEquals("프로 단독배정", t.solo)
         assertEquals("카카오대리", t.program)
-        assertTrue(t.confirmed)
+        assertTrue(!t.confirmed)   // 자동운행기록에 먼저
     }
 
     @Test fun kakaoAssignedWithoutClick() {

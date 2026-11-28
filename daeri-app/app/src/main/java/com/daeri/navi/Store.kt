@@ -389,10 +389,16 @@ object Store {
         get() = p(this).getInt("dayFixed", 0)
         set(v) = p(this).edit().putInt("dayFixed", v.coerceAtLeast(0)).apply()
 
-    /** 수락한 콜을 바로 운행일지에 넣을지 (기본 켜짐). 끄면 자동운행기록에서 [일지에 추가]로 넣는다 */
+    /** 수락한 콜을 바로 운행일지에 넣을지 (기본 꺼짐 = 자동운행기록에 먼저, [일지에 추가]로 운행일지에) */
     var Context.autoToLog: Boolean
-        get() = p(this).getBoolean("autoToLog", true)
-        set(v) = p(this).edit().putBoolean("autoToLog", v).apply()
+        // 기본 꺼짐: 수락한 콜은 자동운행기록에 먼저 넣고, [일지에 추가]를 눌러야 운행일지로 (기사님 요청).
+        // 예전 버전(0.45~0.65)이 기본 켜짐이었으므로 한 번만 꺼짐으로 되돌린다
+        get() {
+            val pr = p(this)
+            if (!pr.getBoolean("autoToLogV2", false)) pr.edit().putBoolean("autoToLog", false).putBoolean("autoToLogV2", true).apply()
+            return pr.getBoolean("autoToLog", false)
+        }
+        set(v) = p(this).edit().putBoolean("autoToLog", v).putBoolean("autoToLogV2", true).apply()
 
     var Context.detectPaused: Boolean
         // 출근 누르기 전까지는 콜을 읽지 않는다 (기본 = 퇴근 상태)

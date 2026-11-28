@@ -34,11 +34,11 @@ class StoreTest {
         assertEquals(32, ctx.kakaoJsKey.length)
     }
 
-    @Test fun 수락한_콜은_바로_운행일지에() {
-        assertTrue(ctx.autoToLog)
+    @Test fun 수락한_콜은_자동운행기록에() {
+        assertTrue(!ctx.autoToLog)                // 기본: 자동운행기록에 먼저
         Store.setCurrent(ctx, call("가락동 다농마트", "경기 수원시 영통구 매영로 366", "32,000", accepted = true))
         val t = Store.trips(ctx).single()
-        assertTrue(t.confirmed)
+        assertTrue(!t.confirmed)                  // 자동운행기록에 들어감 (운행일지엔 아직)
         assertEquals(32000, t.fare)
         assertEquals(0, t.commission)            // 카카오 '실제수익'은 이미 수수료 빠진 금액
         assertEquals("카카오대리", t.program)
