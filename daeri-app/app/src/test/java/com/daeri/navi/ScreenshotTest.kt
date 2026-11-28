@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons")) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -177,6 +177,33 @@ class ScreenshotTest {
         Store.upsertTrip(ctx, Store.Trip(id = 12L, time = now - 60_000L, origin = "탁송 매송고색로 882", dest = "춘천시 스무숲3길 6",
             program = "로지", fare = 55000, commission = 11000, callKey = "k12"))
         shot("report", "report")
+    }
+
+    // ---- 다른 안드로이드 폰 크기 ----
+    // 작은 폰 (구형·미니, 320×640dp)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun smallHome() = shot("p_small_home", "home", 1280, 640)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun smallCall() = callKakaoAt("p_small_call", 1280, 640)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun smallDay() = shot("p_small_day", "day", 1280, 640)
+    // 보급형 갤럭시 A (360×740dp)
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi") @Test fun aHome() = shot("p_a_home", "home", 2220, 1080)
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi") @Test fun aCall() = callKakaoAt("p_a_call", 2220, 1080)
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi") @Test fun aDay() = shot("p_a_day", "day", 2220, 1080)
+    // 큰 폰 (갤럭시 S 울트라 등, 412×915dp)
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi") @Test fun bigHome() = shot("p_big_home", "home", 2745, 1236)
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi") @Test fun bigCall() = callKakaoAt("p_big_call", 2745, 1236)
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi") @Test fun bigDay() = shot("p_big_day", "day", 2745, 1236)
+
+    private fun callKakaoAt(name: String, h: Int, w: Int) {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        for ((pkg, file) in listOf(MapLauncher.KAKAO to "kakaomap", MapLauncher.NAVER to "navermap", "com.kakao.driver" to "kakaodriver")) {
+            spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+            spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$file.png"))))
+        }
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "수원시 영통구 영통동 1012-4", "화성시 동탄구 영천동 701-12",
+            listOf("수원시 영통구 영통동 1012-4"), listOf("화성시 동탄구 영천동 701-12"), "12,000", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "수원시 영통구 영통동"))
+        shot(name, "call", h, w)
     }
 
     // ---- 폴드6 펼친 화면 (약 705 × 820dp) ----

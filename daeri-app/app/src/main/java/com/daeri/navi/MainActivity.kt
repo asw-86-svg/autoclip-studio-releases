@@ -671,16 +671,18 @@ class MainActivity : Activity() {
     /** [⌖][카카오][네이버] 작은 버튼 묶음 — 넓은 화면에서도 벌어지지 않게 칸 크기 고정, 왼쪽 정렬 */
     private fun navGroup(color: Int, vararg btns: View, onFocus: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        addView(LinearLayout(this@MainActivity).apply {
+        // 칸이 좁은 폰(320dp)에선 칸 너비에 맞춰 줄고, 넓은 화면(폴드 펼침)에선 140dp 를 넘지 않게
+        addView(MaxWidthRow(this@MainActivity, dp(140)).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(innerBg, 10)
             addView(TextView(this@MainActivity).apply {
                 text = "⌖"; textSize = 18f; setTextColor(color); gravity = Gravity.CENTER
                 setOnClickListener { onFocus() }; contentDescription = "지도에서 보기"
-            }, LinearLayout.LayoutParams(dp(44), dp(34)))
-            btns.forEach { addView(it, LinearLayout.LayoutParams(dp(48), dp(34))) }
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(0, dp(34), 0.9f))
+            btns.forEach { addView(it, LinearLayout.LayoutParams(0, dp(34), 1f)) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
+
 
     /** 한 칸: "● 출발지" / 주소(최대 3줄, 낱말 단위) / [⌖][카카오][네이버] */
     private fun addrCol(label: String, addr: String, color: Int, vararg extra: View, onFocus: () -> Unit) = LinearLayout(this).apply {
@@ -2099,5 +2101,17 @@ class FitAddrText(ctx: android.content.Context, private val addr: String, privat
             else { text = twoLine; maxLines = 3; setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f) }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
+/** 최대 너비가 있는 가로 줄 (넓은 화면에서 버튼이 너무 벌어지지 않게) */
+class MaxWidthRow(ctx: android.content.Context, private val maxW: Int) : LinearLayout(ctx) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val spec = if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED && w > maxW)
+            MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY)
+        else if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY)
+        else MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+        super.onMeasure(spec, heightMeasureSpec)
     }
 }
