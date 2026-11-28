@@ -1140,41 +1140,86 @@ class MainActivity : Activity() {
 
     // ---------------- 하루 기록 ----------------
     private fun renderDay() {
-        val title = SimpleDateFormat("M월 d일 (E)", Locale.KOREA).format(day.time)
-        setTop(title, true, "+ 입력") { openEditor(null) }
+        setTop("운행일지 상세", true, "+ 일지입력") { openEditor(null) }
+        // ‹ 2026-11-28 › 날짜 넘기기
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(6))
+            fun arrow(t: String, d: Int) = TextView(this@MainActivity).apply {
+                text = t; textSize = 26f; setTextColor(blue); gravity = Gravity.CENTER
+                setOnClickListener { day = (day.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, d) }; render() }
+            }
+            addView(arrow("‹", -1), LinearLayout.LayoutParams(dp(56), dp(44)))
+            addView(text(SimpleDateFormat("yyyy-MM-dd (E)", Locale.KOREA).format(day.time), 19f, white, bold = true).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(dp(200), WRAP_CONTENT))
+            addView(arrow("›", 1), LinearLayout.LayoutParams(dp(56), dp(44)))
+        })
         val key = dateKey(day.timeInMillis)
         val list = Store.trips(this).filter { it.confirmed && dayKey(it.time) == key }.sortedBy { it.time }
         if (list.isEmpty()) {
-            root.addView(card().apply { addView(text("이 날은 기록이 없어요.", 15f, grey)) })
+            root.addView(card().apply { addView(text("이 날은 기록이 없어요.\n오른쪽 위 [+ 일지입력]으로 직접 넣을 수 있어요.", 15f, grey)) })
         }
         val hm = SimpleDateFormat("HH:mm", Locale.KOREA)
-        list.forEach { t ->
-            root.addView(card().apply {
-                setOnClickListener { openEditor(t) }
-                addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(text(hm.format(Date(t.time)) + "  " + t.program, 15f, grey).apply { maxLines = 1 })
-                    addView(kindBadge(t.isTakson, small = true))
-                    if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
-                    addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
-                    addView(text("순익 ${won(t.net)}", 17f, white, bold = true))
-                })
-                if (t.origin.isNotEmpty()) addView(text(dot(blue, "●  ${t.origin}"), 15f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                if (t.via.isNotEmpty()) addView(text(dot(0xFFF5A623.toInt(), "●  ${t.via}"), 15f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                if (t.dest.isNotEmpty()) addView(text(dot(red, "●  ${t.dest}"), 15f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 13f, grey).apply { setPadding(0, dp(4), 0, 0) })
-                addView(totalsRow(t.income, t.expense, showNet = false))
-                addView(row(listOf(
-                    button("수정", innerBg) { openEditor(t) },
-                    button("삭제", 0xFF4A2A2C.toInt()) { confirm("이 기록을 지울까요?") { Store.deleteTrip(this@MainActivity, t.id); render() } },
-                )))
-            })
+        val dFmt = SimpleDateFormat("yyyy-MM-dd", Locale.KOREA)
+        // 영업일 안에서 달력 날짜별로 나눠 보여줌: "2026-11-28 10:00 ~ 24:00" / "2026-11-29 00:00 ~ 09:59"
+        list.groupBy { dFmt.format(Date(it.time)) }.toSortedMap().forEach { (date, items) ->
+            val first = date == dFmt.format(day.time)
+            val range = if (dayStartHour == 0) "00:00 ~ 24:00"
+                else if (first) "%02d:00 ~ 24:00".format(dayStartHour) else "00:00 ~ %02d:59".format(dayStartHour - 1)
+            root.addView(text("$date   $range", 14f, grey).apply { setPadding(dp(6), dp(8), 0, dp(8)) })
+            items.forEach { t -> root.addView(dayCard(t, hm)) }
         }
-        root.addView(button("+ 새일지 등록", blue) { openEditor(null) })
         root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(10), dp(16), dp(12))
         footer.addView(summaryBlock("일일 합계", list, fixed = dayFix(list)))
+    }
+
+    /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액, 아래 출발·도착 상자. 누르면 수정 */
+    private fun dayCard(t: Store.Trip, hm: SimpleDateFormat) = card().apply {
+        setOnClickListener { openEditor(t) }
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(appIcon(CallInfo(t.program, "", "", emptyList(), emptyList(), pkg = t.pkg), size = 48))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                addView(text(t.program.ifEmpty { "직접 입력" }, 17f, white, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, 0)
+                    addView(text(hm.format(Date(t.time)), 14f, grey))
+                    addView(kindBadge(t.isTakson, small = true))
+                    if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                    if (t.rec) addView(recBadge().apply { textSize = 11f; (layoutParams as LinearLayout.LayoutParams).apply { rightMargin = 0; leftMargin = dp(6) } })
+                    if (t.partner) addView(TextView(this@MainActivity).apply {
+                        text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+                        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2E8B57.toInt(), 6)
+                        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+                    })
+                })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+                addView(text("수입", 12f, grey).apply { gravity = Gravity.END })
+                addView(text(won(t.income), 22f, blue, bold = true).apply { maxLines = 1 })
+                if (t.expense > 0) addView(text("지출 ${won(t.expense)}", 12f, red).apply { gravity = Gravity.END })
+            })
+        })
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(innerBg, 12)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+            fun line(label: String, color: Int, v: String) = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3))
+                addView(text(label, 15f, color, bold = true), LinearLayout.LayoutParams(dp(42), WRAP_CONTENT))
+                addView(text(v, 15f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+            addView(line("출발", blue, t.origin.ifEmpty { "-" }))
+            if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
+            addView(line("도착", red, t.dest.ifEmpty { "-" }))
+            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 12f, grey).apply { setPadding(0, dp(4), 0, 0) })
+        })
     }
 
     // ---------------- 운행일지 검색 ----------------
@@ -1285,7 +1330,8 @@ class MainActivity : Activity() {
 
     private fun renderEditor() {
         val t = editing
-        setTop(if (t == null) "새일지 등록" else "일지 수정", true)
+        if (t == null) setTop("새일지 등록", true)
+        else setTop("일지 수정", true, "삭제") { confirm("이 기록을 지울까요?\n(휴지통에서 30일 동안 되살릴 수 있어요)") { Store.deleteTrip(this, t.id); go(editBack) } }
         val cal = Calendar.getInstance().apply {
             timeInMillis = t?.time ?: run {
                 val now = Calendar.getInstance()
@@ -1453,7 +1499,7 @@ class MainActivity : Activity() {
                 commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode,
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
-                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(),
+                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false,
             ))
             toast(if (t != null && !t.confirmed) "운행일지에 추가했어요" else "저장했어요")
             go(editBack)

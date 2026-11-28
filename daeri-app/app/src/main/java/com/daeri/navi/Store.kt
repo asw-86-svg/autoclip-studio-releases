@@ -92,6 +92,8 @@ object Store {
         val recvArea: String = "", val recvLat: Double = 0.0, val recvLng: Double = 0.0,
         /** 카카오 단독배정: "프로 단독배정" / "단독배정" / "" */
         val solo: String = "",
+        /** 추천가 콜 / 제휴 콜 (카카오) */
+        val rec: Boolean = false, val partner: Boolean = false,
     ) {
         val isTakson get() = kind == "탁송"
         val income get() = fare + viaFee + tip
@@ -121,7 +123,7 @@ object Store {
                     o.optString("memo"), o.optString("key"),
                     o.optBoolean("ok", true), o.optString("pkg"), o.optString("kind"),
                     o.optString("recvArea"), o.optDouble("recvLat", 0.0), o.optDouble("recvLng", 0.0),
-                    o.optString("solo"),
+                    o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"),
                 ) else {
                     // 예전 형식(수입/지출/제목)에서 옮기기
                     val title = o.optString("title")
@@ -140,6 +142,8 @@ object Store {
         put("transportMode", t.transportMode); put("memo", t.memo); put("key", t.callKey)
         put("ok", t.confirmed); put("pkg", t.pkg); put("kind", t.kind)
         if (t.solo.isNotEmpty()) put("solo", t.solo)
+        if (t.rec) put("rec", true)
+        if (t.partner) put("partner", true)
         if (t.recvArea.isNotEmpty() || t.recvLat != 0.0) { put("recvArea", t.recvArea); put("recvLat", t.recvLat); put("recvLng", t.recvLng) }
     }
 
@@ -284,7 +288,7 @@ object Store {
             // 입금액(로지)이 있으면 그게 수수료, 카카오·T맵은 이미 수수료 빠진 금액이라 0원, 나머지는 수수료율
             commission = if (deposit > 0) deposit else autoCommission(ctx, programName(c.source), fare),
             callKey = c.key, confirmed = ctx.autoToLog, pkg = c.pkg, kind = if (c.isTakson) "탁송" else "대리",
-            recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo,
+            recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo, rec = c.recommended, partner = c.partner,
         ))
     }
 

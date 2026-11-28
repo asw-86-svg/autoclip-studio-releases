@@ -31,8 +31,18 @@ class ScreenshotTest {
         with(Store) { ctx.monthFixed = 300000; ctx.dayFixed = 10000; ctx.dayStartHour = 0; ctx.workStart = now - 5 * 3600_000L }
         Store.upsertTrip(ctx, Store.Trip(
             id = 1L, time = now, origin = "인계동 포포인츠 바이 쉐라톤 수원", dest = "경기 수원 영통구 망포동 힐스테이트영통아파트",
-            program = "카카오대리", fare = 16800, commission = 3360, callKey = "k1", recvArea = "수원시 팔달구 인계동",
+            program = "카카오대리", fare = 16800, commission = 0, callKey = "k1", recvArea = "수원시 팔달구 인계동",
+            pkg = "com.kakao.driver", rec = true,
         ))
+        Store.upsertTrip(ctx, Store.Trip(id = 4L, time = now - 1_800_000L, origin = "구월동 인천문화예술회관 공영주차장", dest = "경기 오산시 갈곶동 힐스테이트오산더퍼스트아파트",
+            program = "카카오대리", fare = 47200, callKey = "k4", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "남동구 구월동"))
+        Store.upsertTrip(ctx, Store.Trip(id = 5L, time = now - 2_400_000L, origin = "감이동 양꼬치훠궈", dest = "인천 부평구 십정동 동암교회",
+            program = "콜마너", fare = 56000, commission = 11200, callKey = "k5", pkg = "com.callmaner.driver", partner = true))
+        val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        for ((pkg, icon) in listOf("com.kakao.driver" to "kakaodriver", "com.callmaner.driver" to "callmaner")) {
+            spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+            spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$icon.png"))))
+        }
         Store.setCurrent(ctx, CallInfo("로지", "탁송)매송고색로882", "강원 춘천시 석사동)춘천시 스무숲3길 6/톨포",
             listOf("경기 수원시 권선구 매송고색로 882"), listOf("춘천시 스무숲3길 6"), "55000원", pkg = "com.logi.test", recommended = true, solo = "", recvArea = "수원시 권선구 고색동", recvLat = 37.25, recvLng = 126.98))
         Store.upsertTrip(ctx, Store.Trip(id = 2L, time = now - 3600_000L, origin = "서천동 남촌홍어", dest = "인계동 수원센트럴아이파크자이", program = "카카오대리", fare = 22400, commission = 4480, callKey = "k2"))
@@ -72,7 +82,7 @@ class ScreenshotTest {
 
     @Test fun editor() = shot("editor", "edit", 3900) { it.putExtra("trip", 1L) }
     @Test fun newEditor() = shot("editor_new", "edit", 3900)
-    @Test fun day() = shot("day", "day")
+    @Test fun day() = shot("day", "day", 2600)
     @Test fun home() = shot("home", "home")
     @Test fun call() = shot("call", "call", 2673)
     @Test fun calls() = shot("calls", "calls")
