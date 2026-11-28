@@ -29,6 +29,7 @@ import com.daeri.navi.Store.bubbleVibrate
 import com.daeri.navi.Store.autoToLog
 import com.daeri.navi.Store.commissionRate
 import com.daeri.navi.Store.netApps
+import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
@@ -1697,6 +1698,14 @@ class MainActivity : Activity() {
                 rate.text.toString().toIntOrNull()?.let { commissionRate = it }
                 toast("저장했어요")
             })
+            // 탁송 빨간 말풍선 기준
+            addView(text("탁송 콜: (요금 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
+            addView(row(listOf(0, 15000, 20000, 25000, 30000).map { v ->
+                val on = taksonRedHourly == v
+                smallButton(if (v == 0) "끔" else "${v / 10000.0}".removeSuffix(".0") + "만", if (on) blue else innerBg) {
+                    taksonRedHourly = v; render()
+                }.apply { textSize = 13f }
+            }))
             // 요금이 '수수료 빠진 금액(실제수익)'으로 나오는 앱 → 수수료 0원
             addView(text("수수료가 이미 빠진 요금으로 나오는 앱 (수수료 0원으로 기록)", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
             addView(row(listOf("카카오대리", "T맵대리", "콜마너", "I-Driver").map { app ->

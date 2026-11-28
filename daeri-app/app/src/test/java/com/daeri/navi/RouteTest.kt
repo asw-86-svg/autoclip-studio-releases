@@ -1,6 +1,7 @@
 package com.daeri.navi
 
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RouteTest {
@@ -33,5 +34,13 @@ class RouteTest {
     @Test fun 지도앱_도보_길안내_주소() {
         // 카카오맵 by=FOOT, 네이버 route/walk 로 열린다 (주소 글자 확인)
         assertTrue(MapLauncher.Mode.values().contains(MapLauncher.Mode.WALK))
+    }
+
+    @Test fun 탁송_시간당_금액() {
+        // 55,000원, 톨비 5,000원, 2시간 → 시간당 25,000원
+        assertEquals(25000, Route.hourly(55000, 5000, 7200, "탁송)매송고색로882 / 톨포"))
+        // 톨비 별도면 빼지 않음 → 27,500원
+        assertEquals(27500, Route.hourly(55000, 5000, 7200, "탁송 톨별"))
+        assertEquals(0, Route.hourly(55000, 5000, 0, ""))
     }
 }

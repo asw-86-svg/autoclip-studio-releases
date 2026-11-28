@@ -342,6 +342,11 @@ object Store {
     fun autoCommission(ctx: Context, program: String, fare: Int): Int =
         if (program in ctx.netApps) 0 else fare * ctx.commissionRate / 100
 
+    /** 탁송 콜 말풍선을 빨간색으로 하는 기준: (요금−톨비) 시간당 이 금액 이상. 0 = 끔. 기본 20,000원 */
+    var Context.taksonRedHourly: Int
+        get() = p(this).getInt("taksonRedHourly", 20000)
+        set(v) = p(this).edit().putInt("taksonRedHourly", v.coerceAtLeast(0)).apply()
+
     /** 수수료율(%) — 입금액이 없는 콜의 수수료 자동 계산에 사용. 기본 20% */
     var Context.commissionRate: Int
         get() = p(this).getInt("commissionRate", 20)

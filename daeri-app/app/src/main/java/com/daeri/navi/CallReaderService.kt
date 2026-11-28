@@ -21,6 +21,7 @@ import com.daeri.navi.Store.bubbleKeepSec
 import com.daeri.navi.Store.bubbleMode
 import com.daeri.navi.Store.bubbleVibrate
 import com.daeri.navi.Store.detectPaused
+import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.kakaoBubble
 import kotlin.math.abs
 
@@ -49,6 +50,9 @@ class CallReaderService : AccessibilityService() {
         }
 
         /** 말풍선 모양 (캡처 테스트에서도 같은 모양을 쓰려고 따로 둠) */
+        val BUBBLE_BLUE = 0xEE1E6FE0.toInt()
+        val BUBBLE_RED = 0xEED93025.toInt()
+
         fun makeBubbleView(ctx: android.content.Context): TextView {
             fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
             return TextView(ctx).apply {
@@ -62,7 +66,7 @@ class CallReaderService : AccessibilityService() {
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(32).toFloat()
-                    setColor(0xEE1E6FE0.toInt())
+                    setColor(BUBBLE_BLUE)
                     setStroke(dp(2), 0xFFFFFFFF.toInt())
                 }
                 elevation = dp(6).toFloat()
@@ -335,6 +339,8 @@ class CallReaderService : AccessibilityService() {
     private var expandedUntil = 0L
     private var timeLines: List<String> = emptyList()
     private var bubbleCall: CallInfo? = null
+    /** 탁송 시간당 금액이 기준 이상이면 빨간 말풍선 */
+    private var bubbleRed = false
 
     private fun renderBubble() {
         val c = bubbleCall ?: return
@@ -345,12 +351,14 @@ class CallReaderService : AccessibilityService() {
         lines += timeLines.ifEmpty { if (expanded) listOf("시간 계산 중…") else listOf("출/도") }
         b.text = bubbleText(lines, c.partner)
         b.textSize = 13f
+        (b.background as? GradientDrawable)?.setColor(if (bubbleRed) BUBBLE_RED else BUBBLE_BLUE)
     }
 
     /** 말풍선: "출 - 🚶12분"(걸어서 20분 넘으면 🚌) / "출 → 도 🚗55분" */
     fun bubbleEta(call: CallInfo) {
         bubbleCall = call
         timeLines = emptyList()
+        bubbleRed = false
         // 콜 목록에서 열어 띄운 말풍선도 설정한 시간이 지나면 숨김
         keepBubble()
         renderBubble()
@@ -374,16 +382,27 @@ class CallReaderService : AccessibilityService() {
                     else -> lines += "출 - 내 위치 모름"
                 }
                 // 2줄: 출발→도착 — 콜카드에 "약 18분 운행"이 있으면 그대로
-                if (call.driveMin > 0) lines += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
+                var route: Route.Info? = null
+                if (call.driveMin > 0 && !call.isTakson) lines += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
                 else {
                     val o2 = o ?: Geo.resolve(this, call.originQueries, allowArea = true)
                     val d = Geo.resolve(this, call.destQueries, allowArea = true)
-                    lines += if (o2 != null && d != null) "출 → 도 🚗${shortDur(Route.drive(this, o2, d).sec)}" else "출 → 도 ${if (d == null) "도착지 못 찾음" else "-"}"
+                    route = if (o2 != null && d != null) Route.drive(this, o2, d) else null
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    lines += if (sec > 0) "출 → 도 🚗${shortDur(sec)}" else "출 → 도 ${if (d == null) "도착지 못 찾음" else "-"}"
                 }
-                val d = null as Geo.Pt?
+                // 탁송: (요금 − 톨비) 시간당 기준 이상이면 말풍선을 빨간색으로
+                var red = false
+                val limit = taksonRedHourly
+                if (call.isTakson && limit > 0) {
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    val perHour = Route.hourly(CallParser.won(call.fare), route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes)
+                    red = perHour >= limit
+                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${call.fare}, 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
+                }
                 if (lines.any { "못 찾음" in it }) status("📍 위치 못 찾음 (출발 ${call.originQueries.firstOrNull()} / 도착 ${call.destQueries.firstOrNull()}) ${Geo.lastError}")
                 handler.post {
-                    if (Store.current(this)?.key == call.key) { timeLines = lines; renderBubble() }
+                    if (Store.current(this)?.key == call.key) { timeLines = lines; bubbleRed = red; renderBubble() }
                 }
             }
         }

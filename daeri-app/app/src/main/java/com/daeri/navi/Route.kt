@@ -53,6 +53,18 @@ object Route {
         return Info((hours * 3600).toInt(), (km * 1000).toInt(), 0, true)
     }
 
+    /**
+     * 탁송 콜 시간당 금액 = (요금 − 톨비) ÷ 운행시간.
+     * 콜 글자에 '톨별'·'톨비별도'가 있으면 톨비를 고객이 따로 내므로 빼지 않는다 (그 외엔 '톨포' 등으로 보고 뺀다).
+     */
+    fun hourly(fare: Int, toll: Int, driveSec: Int, text: String): Int {
+        if (fare <= 0 || driveSec <= 0) return 0
+        val n = text.replace(" ", "")
+        val tollSeparate = listOf("톨별", "톨비별도", "톨비고객", "톨고객").any { it in n }
+        val net = fare - if (tollSeparate) 0 else toll
+        return (net * 3600L / driveSec).toInt()
+    }
+
     /** 걸어서 이만큼(분) 이하면 도보, 넘으면 대중교통으로 안내 */
     const val WALK_LIMIT_MIN = 20
 
