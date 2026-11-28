@@ -132,4 +132,19 @@ class FlowTest {
         assertEquals(0, trips().size)
         assertEquals(24000, CallParser.won(Store.current(ctx)!!.fare))
     }
+
+    /** 받은 콜 목록을 보고 있는 동안 카카오 팝업 콜이 오면 목록이 바로 늘어난다 */
+    @Test fun listRefreshesWhileOpen() {
+        val act = Robolectric.buildActivity(MainActivity::class.java, android.content.Intent(ctx, MainActivity::class.java).putExtra("open", "calls")).setup().get()
+        fun title(): String {
+            val top = act.javaClass.getDeclaredField("topBar").apply { isAccessible = true }.get(act) as android.view.ViewGroup
+            return (0 until top.childCount).map { top.getChildAt(it) }.filterIsInstance<android.widget.TextView>().joinToString(" ") { it.text.toString() }
+        }
+        val before = Store.history(ctx).size
+        svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 1.7km / 약 28분", "구월동", "가방팔이소녀", "인천 서해구 청라동",
+            "청라리치아노오피스텔", "약 27분 운행", "카드 | 확정", "실제수익", "24,000"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(before + 1, Store.history(ctx).size)
+        assertTrue(title(), "(${before + 1})" in title())
+    }
 }

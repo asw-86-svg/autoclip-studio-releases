@@ -161,11 +161,20 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        Store.onChange = null
         stopWatch?.invoke(); stopWatch = null
     }
 
     override fun onResume() {
         super.onResume()
+        // 대리 앱 팝업이 이 화면 위에 떠서 새 콜이 들어오면, 보고 있는 목록을 바로 새로 그림 (보던 스크롤 그대로)
+        Store.onChange = {
+            runOnUiThread {
+                if (!isFinishing && screen in setOf(Screen.HOME, Screen.CALLS, Screen.AUTO)) {
+                    val y = scroll.scrollY; render(); scroll.post { scroll.scrollTo(0, y) }
+                }
+            }
+        }
         Store.cleanupJunk(this)
         if (!Loc.hasPerm(this) && !askedLocation) {
             askedLocation = true

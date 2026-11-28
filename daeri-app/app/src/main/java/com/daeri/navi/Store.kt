@@ -17,6 +17,9 @@ object Store {
     fun current(ctx: Context): CallInfo? =
         p(ctx).getString("current", null)?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() }
 
+    /** 콜·기록이 바뀌면 불림 (화면을 보고 있는 동안 목록을 바로 새로 그리려고) */
+    @Volatile var onChange: (() -> Unit)? = null
+
     fun setCurrent(ctx: Context, c: CallInfo?) {
         if (c == null) { p(ctx).edit().remove("current").apply(); return }
         p(ctx).edit().putString("current", toJson(c).toString()).apply()
@@ -28,6 +31,7 @@ object Store {
                       else listOf(c) + hist
         writeHistory(ctx, newHist.sortedByDescending { it.capturedAt })
         if (c.accepted) recordAccepted(ctx, c)
+        onChange?.invoke()
         // 콜 포인트 기록 (목록삭제와 상관없이 따로 쌓임)
         runCatching { CallPoints.upsert(ctx, c) }
     }
