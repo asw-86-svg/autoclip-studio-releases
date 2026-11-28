@@ -205,6 +205,8 @@ class CallReaderService : AccessibilityService() {
             // 알림은 대리 앱에서 온 것만 받으므로 '출발: / 도착:' 같은 자유 글 형식도 허용
             val call = CallParser.parse(uniq, appName(pkg), allowFreeText = true)?.copy(pkg = pkg) ?: return@post
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return@post
+            // 알림 글은 자유 형식이라 주소처럼 보일 때만 콜로 (로지 '우선배차 소속회사그룹…' 안내 알림 등은 무시)
+            if (!CallParser.looksLikeAddress(call.originRaw) || !CallParser.looksLikeAddress(call.destRaw)) return@post
             if (call.key == Store.current(this)?.key) return@post
             Store.setCurrent(this, call.copy(accepted = false))
             if (bubbleFor(pkg)) handler.post { showBubble(); pulse(); bubbleEta(call); keepBubble() }

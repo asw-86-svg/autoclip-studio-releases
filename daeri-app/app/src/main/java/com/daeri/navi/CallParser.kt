@@ -88,6 +88,13 @@ object CallParser {
 
     /** 콜 화면처럼 보이는지 빠르게 판단 (접근성 이벤트마다 호출됨). */
     /** "50000원" → 50000, "23,200" → 23200, "복합75K" → 75000 */
+    /** 주소처럼 보이는지: 동·구·시·군·읍·면·리·로·길 으로 끝나는 낱말이나 번지(숫자-숫자)가 있음. '우선배차 소속회사그룹' 같은 메뉴 글자는 아님 */
+    fun looksLikeAddress(s: String): Boolean {
+        val t = clean(s)
+        if (Regex("""\d+-\d+""").containsMatchIn(t)) return true
+        return t.split(Regex("""[\s,()/]+""")).any { w -> w.length >= 2 && Regex("""[가-힣](동|구|시|군|읍|면|리|로|길|역|아파트|빌딩|타워|오피스텔|병원|마트|교회|학교|공원|센터|점)\d*$""").containsMatchIn(w) }
+    }
+
     fun won(s: String): Int {
         val t = clean(s)
         Regex("""(\d+(?:\.\d+)?)\s*[Kk]""").find(t)?.let { return (it.groupValues[1].toDouble() * 1000).toInt() }

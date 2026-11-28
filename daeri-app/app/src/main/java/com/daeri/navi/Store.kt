@@ -205,11 +205,13 @@ object Store {
     // ---------------- 삭제된 기록 (되살리기 가능) ----------------
     data class Trashed(val trip: Trip, val deletedAt: Long, val reason: String)
 
+    /** 휴지통: 지운 날부터 30일 지나면 안 보이고, 다음에 휴지통이 바뀔 때 완전히 지워진다 */
     fun trash(ctx: Context): List<Trashed> = runCatching {
+        val monthAgo = System.currentTimeMillis() - 30L * 24 * 3600_000L
         val arr = JSONArray(p(ctx).getString("tripTrash", "[]"))
         (0 until arr.length()).map { i ->
             arr.getJSONObject(i).let { o -> Trashed(tripFromJson(o.getJSONObject("trip")), o.optLong("at"), o.optString("why")) }
-        }
+        }.filter { it.deletedAt > monthAgo }
     }.getOrDefault(emptyList())
 
     private fun saveTrash(ctx: Context, list: List<Trashed>) {
@@ -280,6 +282,10 @@ object Store {
 
     private fun recordAccepted(ctx: Context, c: CallInfo) = synchronized(tripLock) {
         if (CallParser.won(c.fare) in 1 until MIN_FARE) { setStatus(ctx, "⛔ 기록 안 함 (요금 ${c.fare} 너무 낮음): ${c.originDisplay}"); return }
+        // 요금도 없고 출발·도착이 주소 같지도 않으면 콜이 아닌 화면(메뉴·안내 글자)을 잘못 읽은 것 → 기록 안 함
+        if (CallParser.won(c.fare) == 0 && !(CallParser.looksLikeAddress(c.originRaw) && CallParser.looksLikeAddress(c.destRaw))) {
+            setStatus(ctx, "⛔ 기록 안 함 (요금 없고 주소가 아님): ${c.originRaw.take(20)} → ${c.destRaw.take(20)}"); return
+        }
         val list = trips(ctx)
         if (list.any { it.callKey == c.key && abs(it.time - c.capturedAt) < 12 * 3600_000L }) { setStatus(ctx, "ℹ️ 이미 기록된 콜: ${c.originDisplay} → ${c.destDisplay}"); return }
         val fare = CallParser.won(c.fare)

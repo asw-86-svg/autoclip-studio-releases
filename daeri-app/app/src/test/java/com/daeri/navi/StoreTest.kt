@@ -159,4 +159,20 @@ class StoreTest {
         assertEquals(0, byProg.getValue("T맵대리").commission)
         assertEquals(6000, byProg.getValue("콜마너").commission)   // 20%
     }
+
+    @Test fun 요금없고_주소아닌_글자는_기록안함() {
+        // 실제로 잡혔던 로지 안내 글자
+        Store.setCurrent(ctx, CallInfo("로지", "우선배차 소속회사그룹 상생얼라이언스", "자배 도착지 상태 프로필사진 촬영완료",
+            listOf("우선배차"), listOf("자배"), "", accepted = true, capturedAt = now, pkg = "com.logi"))
+        assertEquals(0, Store.trips(ctx).size)
+        // 요금을 못 읽었어도 주소면 기록
+        Store.setCurrent(ctx, call("가락동 다농마트", "경기 수원시 영통구 매영로 366", "", accepted = true).copy(capturedAt = now + 1))
+        assertEquals(1, Store.trips(ctx).size)
+    }
+
+    @Test fun 휴지통은_30일() {
+        Store.upsertTrip(ctx, Store.Trip(id = 77, time = now, origin = "a", dest = "b", program = "로지", fare = 20000))
+        Store.deleteTrip(ctx, 77)
+        assertEquals(1, Store.trash(ctx).size)
+    }
 }

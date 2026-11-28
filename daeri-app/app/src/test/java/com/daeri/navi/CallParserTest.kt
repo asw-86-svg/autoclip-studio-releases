@@ -376,6 +376,15 @@ class CallParserTest {
         assertEquals("안성시 죽산면 칠장로 37", CallParser.candidates("12/02(수)10:00)2일오전중출/안성시죽산면칠장로37").first())
     }
 
+    @Test fun 주소같은지() {
+        assertTrue(CallParser.looksLikeAddress("가락동 다농마트"))
+        assertTrue(CallParser.looksLikeAddress("경기 수원시 영통구 매영로 366"))
+        assertTrue(CallParser.looksLikeAddress("탁송)매송고색로882"))
+        assertTrue(CallParser.looksLikeAddress("십정동 417"))
+        assertTrue(!CallParser.looksLikeAddress("우선배차 소속회사그룹 상생얼라이언스"))
+        assertTrue(!CallParser.looksLikeAddress("자배 도착지 상태 프로필사진 촬영완료"))
+    }
+
     @Test fun 콜화면_판별() {
         assertTrue(CallParser.looksLikeCall("출발지\n...\n도착지"))
         assertTrue(CallParser.looksLikeCall("배정 완료"))
