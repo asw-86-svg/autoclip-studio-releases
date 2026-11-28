@@ -1178,7 +1178,7 @@ class MainActivity : Activity() {
             val first = date == dFmt.format(day.time)
             val range = if (dayStartHour == 0) "00:00 ~ 24:00"
                 else if (first) "%02d:00 ~ 24:00".format(dayStartHour) else "00:00 ~ %02d:59".format(dayStartHour - 1)
-            root.addView(text("$date   $range", 14f, grey).apply { setPadding(dp(6), dp(8), 0, dp(8)) })
+            root.addView(text("$date   $range", 13f, grey).apply { setPadding(dp(6), dp(4), 0, dp(6)) })
             items.forEach { t -> root.addView(dayCard(t, hm)) }
         }
         root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
@@ -1189,49 +1189,52 @@ class MainActivity : Activity() {
 
     /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액, 아래 출발·도착 상자. 누르면 수정 */
     private fun dayCard(t: Store.Trip, hm: SimpleDateFormat) = card().apply {
+        // 촘촘하게 (한 화면에 더 많이)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(8)
         setOnClickListener { openEditor(t) }
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(appIcon(CallInfo(t.program, "", "", emptyList(), emptyList(), pkg = t.pkg), size = 48))
+            addView(appIcon(CallInfo(t.program, "", "", emptyList(), emptyList(), pkg = t.pkg), size = 40))
             addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
-                addView(text(t.program.ifEmpty { "직접 입력" }, 17f, white, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+                addView(text(t.program.ifEmpty { "직접 입력" }, 15f, white, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(4), 0, 0)
-                    addView(text(hm.format(Date(t.time)), 14f, grey))
-                    addView(kindBadge(t.isTakson, small = true))
-                    if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
-                    if (t.homeCall) addView(homeBadge())
-                    if (t.rec) addView(recBadge().apply { textSize = 11f; (layoutParams as LinearLayout.LayoutParams).apply { rightMargin = 0; leftMargin = dp(6) } })
+                    setPadding(0, dp(2), 0, 0)
+                    addView(text(hm.format(Date(t.time)), 13f, grey))
+                    addView(kindBadge(t.isTakson, small = true).apply { textSize = 10f })
+                    if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true).apply { textSize = 10f })
+                    if (t.homeCall) addView(homeBadge().apply { textSize = 10f })
+                    if (t.rec) addView(recBadge().apply { textSize = 10f; (layoutParams as LinearLayout.LayoutParams).apply { rightMargin = 0; leftMargin = dp(6) } })
                     if (t.partner) addView(TextView(this@MainActivity).apply {
-                        text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
-                        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2E8B57.toInt(), 6)
+                        text = "제휴"; textSize = 10f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+                        setPadding(dp(6), dp(1), dp(6), dp(1)); background = rounded(0xFF2E8B57.toInt(), 6)
                         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
                     })
                 })
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.END
-                addView(text("수입", 12f, grey).apply { gravity = Gravity.END })
-                addView(text(won(t.income), 22f, blue, bold = true).apply { maxLines = 1 })
-                if (t.expense > 0) addView(text("지출 ${won(t.expense)}", 12f, red).apply { gravity = Gravity.END })
+                addView(text("수입", 11f, grey).apply { gravity = Gravity.END })
+                addView(text(won(t.income), 19f, blue, bold = true).apply { maxLines = 1 })
+                if (t.expense > 0) addView(text("지출 ${won(t.expense)}", 11f, red).apply { gravity = Gravity.END })
             })
         })
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(innerBg, 12)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = rounded(innerBg, 10)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
             fun line(label: String, color: Int, v: String) = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3))
-                addView(text(label, 15f, color, bold = true), LinearLayout.LayoutParams(dp(42), WRAP_CONTENT))
-                addView(text(v, 15f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(1), 0, dp(1))
+                addView(text(label, 13f, color, bold = true), LinearLayout.LayoutParams(dp(36), WRAP_CONTENT))
+                addView(text(v, 13f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             }
             addView(line("출발", blue, t.origin.ifEmpty { "-" }))
             if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
             addView(line("도착", red, t.dest.ifEmpty { "-" }))
-            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 12f, grey).apply { setPadding(0, dp(4), 0, 0) })
+            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 11f, grey).apply { setPadding(0, dp(2), 0, 0) })
         })
     }
 
