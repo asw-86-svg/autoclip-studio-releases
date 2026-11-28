@@ -42,5 +42,7 @@ class RouteTest {
         // 톨비 별도면 빼지 않음 → 27,500원
         assertEquals(27500, Route.hourly(55000, 5000, 7200, "탁송 톨별"))
         assertEquals(0, Route.hourly(55000, 5000, 0, ""))
+        // 수수료 20% 먼저: 55,000 − 11,000 − 5,000 = 39,000 ÷ 2시간 = 19,500원 (2만 미만 → 파랑)
+        assertEquals(19500, Route.hourly(55000, 5000, 7200, "탁송 톨포", commission = 11000))
     }
 }

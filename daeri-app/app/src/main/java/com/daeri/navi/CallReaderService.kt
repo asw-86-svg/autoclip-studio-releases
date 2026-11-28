@@ -396,9 +396,12 @@ class CallReaderService : AccessibilityService() {
                 val limit = taksonRedHourly
                 if (call.isTakson && limit > 0) {
                     val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
-                    val perHour = Route.hourly(CallParser.won(call.fare), route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes)
+                    // 수수료 먼저 빼고(로지 입금액이 있으면 그 금액, 없으면 설정한 수수료율 20%) → 톨비 빼고 → 시간당
+                    val fareWon = CallParser.won(call.fare)
+                    val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
+                    val perHour = Route.hourly(fareWon, route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes, fee)
                     red = perHour >= limit
-                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${call.fare}, 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
+                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
                 }
                 if (lines.any { "못 찾음" in it }) status("📍 위치 못 찾음 (출발 ${call.originQueries.firstOrNull()} / 도착 ${call.destQueries.firstOrNull()}) ${Geo.lastError}")
                 handler.post {

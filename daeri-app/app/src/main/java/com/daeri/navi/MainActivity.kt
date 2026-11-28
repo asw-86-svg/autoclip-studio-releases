@@ -1699,7 +1699,7 @@ class MainActivity : Activity() {
                 toast("저장했어요")
             })
             // 탁송 빨간 말풍선 기준
-            addView(text("탁송 콜: (요금 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
+            addView(text("탁송 콜: (요금 − 수수료 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
             addView(row(listOf(0, 15000, 20000, 25000, 30000).map { v ->
                 val on = taksonRedHourly == v
                 smallButton(if (v == 0) "끔" else "${v / 10000.0}".removeSuffix(".0") + "만", if (on) blue else innerBg) {
