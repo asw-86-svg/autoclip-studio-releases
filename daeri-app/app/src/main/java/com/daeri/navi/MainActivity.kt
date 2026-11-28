@@ -1181,7 +1181,7 @@ class MainActivity : Activity() {
             root.addView(text("$date   $range", 13f, grey).apply { setPadding(dp(6), dp(4), 0, dp(6)) })
             items.forEach { t -> root.addView(dayCard(t, hm)) }
         }
-        root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
+        // 아래엔 일일 합계만 (휴지통은 자동운행기록·설정에서)
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(10), dp(16), dp(12))
         footer.addView(summaryBlock("일일 합계", list, fixed = dayFix(list)))
@@ -1741,6 +1741,7 @@ class MainActivity : Activity() {
             addView(text("📒 운행일지 데이터", 16f, white, bold = true))
             addView(text("일지 ${all.count { it.confirmed }}건 · 일지에 안 넣은 자동운행기록 ${all.count { !it.confirmed }}건 · 휴지통 ${Store.trash(this@MainActivity).size}건", 14f, 0xFF7FB2FF.toInt()))
             addView(text("운행일지가 바뀔 때마다 바뀌기 전 상태를 자동으로 백업해요 (30일 보관).", 12f, grey))
+            addView(button("🗑 휴지통 (${Store.trash(this@MainActivity).size})", innerBg) { trashBack = Screen.SETTINGS; go(Screen.TRASH) })
             val pts = CallPoints.all(this@MainActivity)
             addView(text("📍 콜 포인트 기록 ${pts.size}건 (대기위치 ${pts.count { it.recvArea.isNotEmpty() }}건) — 받은 콜 목록을 지워도 남아요", 13f, 0xFF7FB2FF.toInt()).apply { setPadding(0, dp(6), 0, 0) })
             addView(button("백업에서 되살리기", innerBg) {
