@@ -149,7 +149,7 @@ class CallReaderService : AccessibilityService() {
         bg.postAtTime(scanTask, at)
     }
 
-    private val ACCEPT_WORDS = setOf("수락", "콜수락", "수락하기", "즉시배차", "단독배정확인", "단독배정수락")
+    private val ACCEPT_WORDS = setOf("수락", "콜수락", "수락하기", "콜수락하기", "즉시배차", "단독배정확인", "단독배정수락")
     private val ASSIGNED_WORDS = listOf("배정완료", "도착알림", "고객과통화", "고객과메시지", "운행시작", "운행을시작", "배차완료")
     private val CANCEL_WORDS = listOf("취소되었습니다", "거부성공", "거부되었습니다", "배차가취소", "오더거부성공")
 

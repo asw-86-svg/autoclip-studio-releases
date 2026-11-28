@@ -56,6 +56,8 @@ object CallParser {
         "출발" to "origin", "도착" to "dest", "기타" to "memo",
         // 카카오T 대리 콜카드: 출발 / 도착 / 실제 수익
         "실제수익" to "fare",
+        // T맵 대리 콜카드: 실수익 / 이동(도보 N분) / 출발 / 도착
+        "실수익" to "fare",
     )
 
     private val PROVINCES = setOf(
@@ -108,8 +110,20 @@ object CallParser {
         val partner = lines.any { "제휴" in norm(it) }
         // 콜카드에 시간이 적혀 있으면 그대로 쓴다
         val walk = lines.firstNotNullOfOrNull { Regex("""도보\s*([\d.]+)\s*(km|m)\s*[/(]?\s*약?\s*(\d+)\s*분""", RegexOption.IGNORE_CASE).find(it) }
-        val walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0
-        val walkKm = walk?.let { m -> (m.groupValues[1].toDoubleOrNull() ?: 0.0) * if (m.groupValues[2].lowercase() == "m") 0.001 else 1.0 } ?: 0.0
+        var walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0
+        var walkKm = walk?.let { m -> (m.groupValues[1].toDoubleOrNull() ?: 0.0) * if (m.groupValues[2].lowercase() == "m") 0.001 else 1.0 } ?: 0.0
+        // T맵: "도보 20분" 다음 줄(또는 같은 줄)에 "약 1.6km" / "약 835m"
+        if (walk == null) {
+            val DIST = Regex("""^약?\s*([\d.]+)\s*(km|m)$""", RegexOption.IGNORE_CASE)
+            val ws = lines.indices.filter { Regex("""^도보\s*\d+\s*분""").containsMatchIn(lines[it].trim()) }
+            // 지도 위 '도보 10분' 표시보다 '이동 도보 10분 / 약 835m' 줄을 우선
+            val wi = ws.firstOrNull { i -> lines.getOrNull(i + 1)?.trim()?.let { DIST.matches(it) } == true } ?: ws.firstOrNull()
+            if (wi != null) {
+                walkMin = Regex("""도보\s*(\d+)\s*분""").find(lines[wi])?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val dist = lines.getOrNull(wi + 1)?.trim()?.let { DIST.find(it) }
+                walkKm = dist?.let { m -> (m.groupValues[1].toDoubleOrNull() ?: 0.0) * if (m.groupValues[2].lowercase() == "m") 0.001 else 1.0 } ?: 0.0
+            }
+        }
         val driveMin = lines.firstNotNullOfOrNull { Regex("""약\s*(\d+)\s*분\s*운행""").find(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
         // 로지 등 목록·팝업의 초록 '탁' 표시 = 탁송 콜
         val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" }

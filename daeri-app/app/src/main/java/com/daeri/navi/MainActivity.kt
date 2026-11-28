@@ -836,23 +836,18 @@ class MainActivity : Activity() {
                     addView(appIcon(h))
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
-                        // 앱 이름 옆에 대리/탁송
+                        // 앱 이름은 빼고(아이콘으로 앎) 표시만: [대리/탁송][프로단독][수락 전] / 받은 시각
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                            addView(text(h.source, 18f, white, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
-                                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { weight = 0f; width = WRAP_CONTENT })
-                            addView(kindBadge(h.isTakson, small = true))
+                            addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
-                        })
-                        addView(LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                            addView(text(fmt.format(Date(h.capturedAt)), 14f, grey).apply { maxLines = 1 })
                             if (!h.accepted) addView(badge("수락 전", innerBg, grey).apply {
                                 textSize = 11f; maxLines = 1
-                                setPadding(dp(8), dp(2), dp(8), dp(2))
+                                setPadding(dp(7), dp(2), dp(7), dp(2))
                                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
                             })
                         })
+                        addView(text(fmt.format(Date(h.capturedAt)), 14f, grey).apply { maxLines = 1; setPadding(0, dp(6), 0, 0) })
                     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     if (h.fare.isNotEmpty()) addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; gravity = Gravity.END
@@ -903,7 +898,7 @@ class MainActivity : Activity() {
 
     /** 카카오 단독배정 표시 (보라): "프로단독" / "단독" */
     private fun soloBadge(solo: String, small: Boolean = false) = TextView(this).apply {
-        text = if (solo.startsWith("프로")) "프로단독" else "단독"; textSize = if (small) 11f else 12f; setTypeface(typeface, Typeface.BOLD)
+        text = if (solo.startsWith("프로")) "프로단독" else "단독"; textSize = if (small) 11f else 12f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF7B4DDB.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
@@ -1079,13 +1074,12 @@ class MainActivity : Activity() {
                     addView(appIcon(CallInfo(t.program, "", "", emptyList(), emptyList(), pkg = t.pkg)))
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
-                        addView(text(t.program.ifEmpty { "대리 앱" }, 18f, white, bold = true).apply { maxLines = 1 })
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                            addView(text(f.format(Date(t.time)), 13f, grey).apply { maxLines = 1 })
-                            addView(kindBadge(t.isTakson, small = true))
+                            addView(kindBadge(t.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
                         })
+                        addView(text(f.format(Date(t.time)), 13f, grey).apply { maxLines = 1; setPadding(0, dp(6), 0, 0) })
                     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; gravity = Gravity.END

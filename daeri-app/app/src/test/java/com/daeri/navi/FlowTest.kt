@@ -21,11 +21,12 @@ class FlowTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val KAKAO = "com.kakao.driver"
     private val LOGI = "com.logi.daeri"
+    private val TMAP = "com.tmap.driver"
     private lateinit var svc: CallReaderService
 
     @Before fun setUp() {
         val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
-        for ((pkg, label) in listOf(KAKAO to "카카오T 대리", LOGI to "로지")) {
+        for ((pkg, label) in listOf(KAKAO to "카카오T 대리", LOGI to "로지", TMAP to "T맵 대리")) {
             spm.installPackage(android.content.pm.PackageInfo().apply {
                 packageName = pkg
                 applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label }
@@ -105,5 +106,30 @@ class FlowTest {
         ctx.detectPaused = true
         // 퇴근 상태: 서비스가 이벤트를 무시 (handleScreen 은 이벤트 뒤에서만 불림) — 여기선 상태값만 확인
         assertTrue(ctx.detectPaused)
+    }
+
+    /** T맵 대리 콜카드 (기사님 화면 사진 기준) → [콜 수락하기] → 자동운행기록 1건, 수수료 0원(실수익) */
+    @Test fun tmapCardAccept() {
+        val card = listOf("약 31분 운행", "도착", "도보 20분", "출발", "경로", "현위치", "티맵콜", "카드", "실수익", "28,000", "이동", "도보 20분", "약 1.6km",
+            "출발", "십정동 이화더샵음악학원", "약 31분 운행", "도착", "영종구 중산동 영종국제도시서한이다음아파트", "닫기", "콜 수락하기")
+        svc.handleScreen(TMAP, card)
+        assertEquals(0, trips().size)
+        val cur = Store.current(ctx)!!
+        assertEquals(20, cur.walkMin); assertEquals(31, cur.driveMin)
+        svc.handleClick(TMAP, listOf("콜 수락하기"))
+        val t = trips().single()
+        assertEquals(28000, t.fare)
+        assertEquals("T맵대리", t.program)
+        assertEquals(0, t.commission)
+        assertTrue(!t.confirmed)
+    }
+
+    @Test fun tmapClosedIsNotRecorded() {
+        val card = listOf("오픈콜", "현금", "실수익", "24,000", "이동", "도보 10분", "약 835m", "출발", "십정동 417", "약 32분 운행", "도착",
+            "검단구 당하동 검단.원당대로840번길 22", "닫기", "콜 수락하기")
+        svc.handleScreen(TMAP, card)
+        svc.handleClick(TMAP, listOf("닫기"))
+        assertEquals(0, trips().size)
+        assertEquals(24000, CallParser.won(Store.current(ctx)!!.fare))
     }
 }
