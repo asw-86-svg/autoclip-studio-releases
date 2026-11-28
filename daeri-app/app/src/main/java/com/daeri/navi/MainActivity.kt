@@ -1183,7 +1183,8 @@ class MainActivity : Activity() {
             root.addView(text("$date   $range", 13f, grey).apply { setPadding(dp(6), dp(4), 0, dp(6)) })
             items.forEach { t -> root.addView(dayCard(t, hm)) }
         }
-        // 아래엔 일일 합계만 (휴지통은 자동운행기록·설정에서)
+        root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
+        // 아래 일일 합계는 글씨 크기 그대로 (카드만 작게)
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(10), dp(16), dp(12))
         footer.addView(summaryBlock("일일 합계", list, fixed = dayFix(list)))

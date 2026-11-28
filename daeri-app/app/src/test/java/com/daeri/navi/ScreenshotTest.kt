@@ -193,6 +193,14 @@ class ScreenshotTest {
     @Config(qualifiers = "w412dp-h915dp-xxhdpi") @Test fun bigCall() = callKakaoAt("p_big_call", 2745, 1236)
     @Config(qualifiers = "w412dp-h915dp-xxhdpi") @Test fun bigDay() = shot("p_big_day", "day", 2745, 1236)
 
+    // 갤럭시 Z 폴드8: 겉화면 5.5" 1248×1972 (10:16, 넓은 겉화면 ≈ 466×737dp) / 안쪽 7.6" 1848×2448 (4:3 ≈ 733×971dp)
+    @Config(qualifiers = "w466dp-h737dp-xxhdpi") @Test fun fold8CoverHome() = shot("p_f8c_home", "home", 2211, 1398)
+    @Config(qualifiers = "w466dp-h737dp-xxhdpi") @Test fun fold8CoverCall() = callKakaoAt("p_f8c_call", 2211, 1398)
+    @Config(qualifiers = "w466dp-h737dp-xxhdpi") @Test fun fold8CoverDay() = shot("p_f8c_day", "day", 2211, 1398)
+    @Config(qualifiers = "w733dp-h971dp-xxhdpi") @Test fun fold8InnerHome() = shot("p_f8i_home", "home", 2913, 2199)
+    @Config(qualifiers = "w733dp-h971dp-xxhdpi") @Test fun fold8InnerCall() = callKakaoAt("p_f8i_call", 2913, 2199)
+    @Config(qualifiers = "w733dp-h971dp-xxhdpi") @Test fun fold8InnerDay() = shot("p_f8i_day", "day", 2913, 2199)
+
     private fun callKakaoAt(name: String, h: Int, w: Int) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         val ctx = RuntimeEnvironment.getApplication()
