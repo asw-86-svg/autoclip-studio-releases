@@ -103,6 +103,20 @@ class ScreenshotTest {
     @Test fun trash() = shot("trash", "trash")
     @Test fun settings() = shot("settings", "settings", 5200)
     @Test fun log() = shot("log", "log")
+    @Test fun logList() = logListAt("log_list")
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun smallLogList() = logListAt("p_small_log_list", 1280, 640)
+    private fun logListAt(name: String, h: Int = 2340, w: Int = 1080) {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        val cal = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 21) }
+        for (d in 0 until 12) {
+            val t = cal.timeInMillis + d * 86_400_000L
+            if (t > System.currentTimeMillis()) break
+            for (k in 0 until (2 + d % 4)) Store.upsertTrip(ctx, Store.Trip(id = 1000L + d * 10 + k, time = t + k * 3_600_000L, origin = "출발 $d-$k", dest = "도착 $d-$k",
+                program = if (k % 2 == 0) "카카오대리" else "로지", fare = 25000 + k * 7000, commission = if (k % 2 == 0) 0 else 5000))
+        }
+        shot(name, "log", h, w) { it.putExtra("list", true) }
+    }
     @Test fun search() = shot("search", "search") { it.putExtra("q", "수원") }
     @Test fun searchEmpty() = shot("search_empty", "search")
     /** 지도 미리보기용: 실제로 받았던 카카오 콜 */

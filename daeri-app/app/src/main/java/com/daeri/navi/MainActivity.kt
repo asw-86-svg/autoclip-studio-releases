@@ -223,7 +223,7 @@ class MainActivity : Activity() {
             "auto" -> screen = Screen.AUTO
             "call" -> screen = Screen.CALL
             "calls" -> screen = Screen.CALLS
-            "log" -> screen = Screen.LOG
+            "log" -> { screen = Screen.LOG; logListMode = i.getBooleanExtra("list", logListMode) }
             "report" -> { screen = Screen.HOME; reportPreview = true }
             "search" -> { screen = Screen.SEARCH; searchQ = i.getStringExtra("q").orEmpty() }
             "settings" -> { screen = Screen.SETTINGS; hourOpen = i.getBooleanExtra("hourOpen", false) }
@@ -1059,15 +1059,45 @@ class MainActivity : Activity() {
             root.addView(card().apply { addView(text("이 달에는 기록이 없어요.\n달력에서 날짜를 눌러 직접 입력할 수 있어요.", 15f, grey)) })
             return
         }
-        val dFmt = SimpleDateFormat("d(E)", Locale.KOREA)
-        byDay.toSortedMap().forEach { (_, list) ->
-            val t0 = list.first().time
-            val dow = Calendar.getInstance().apply { timeInMillis = t0 - dayStartHour * 3600_000L }.get(Calendar.DAY_OF_WEEK)
-            root.addView(card().apply {
-                setOnClickListener { day = Calendar.getInstance().apply { timeInMillis = t0 - dayStartHour * 3600_000L }; go(Screen.DAY) }
-                addView(summaryBlock(dFmt.format(Date(t0 - dayStartHour * 3600_000L)), list, titleColor = if (dow == 1) red else if (dow == 7) blue else white, fixed = dayFix(list)))
-            })
+        // 하루 = 두 줄 (한 화면에 많이): "01(일)  4콜   수입: 148,000" / "순익: 148,000   지출: 0"
+        val dFmt = SimpleDateFormat("dd(E)", Locale.KOREA)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(cardBg, 14)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         }
+        val rows = byDay.toSortedMap().values.toList()
+        rows.forEachIndexed { idx, list ->
+            val t0 = list.first().time
+            val biz = Date(t0 - dayStartHour * 3600_000L)
+            val dow = Calendar.getInstance().apply { time = biz }.get(Calendar.DAY_OF_WEEK)
+            val inc = list.sumOf { it.income }; val exp = list.sumOf { it.expense } + dayFix(list)
+            fun cell(t: String, size: Float, color: Int, bold: Boolean = false, end: Boolean = false, w: Float) =
+                text(t, size, color, bold = bold).apply { maxLines = 1; if (end) gravity = Gravity.END } to LinearLayout.LayoutParams(0, WRAP_CONTENT, w)
+            fun line(vararg cells: Pair<TextView, LinearLayout.LayoutParams>) = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                cells.forEach { (v, lp) -> addView(v, lp) }
+            }
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { day = Calendar.getInstance().apply { time = biz }; go(Screen.DAY) }
+                addView(line(
+                    cell(dFmt.format(biz), 17f, if (dow == 1) red else if (dow == 7) blue else white, bold = true, w = 1.1f),
+                    cell("${list.size}콜", 14f, grey, w = 0.9f),
+                    cell("수입:", 14f, blue, bold = true, w = 0.8f),
+                    cell(won(inc), 15f, blue, bold = true, end = true, w = 1.2f),
+                ))
+                addView(line(
+                    cell("순익:", 14f, grey, w = 0.7f),
+                    cell(won(inc - exp), 15f, white, bold = true, end = true, w = 1.3f),
+                    cell("지출:", 14f, red, bold = true, w = 0.8f).let { (v, lp) -> v.setPadding(dp(14), 0, 0, 0); v to lp },
+                    cell(won(exp), 15f, red, bold = true, end = true, w = 1.2f),
+                ).apply { setPadding(0, dp(2), 0, 0) })
+            })
+            if (idx < rows.size - 1) box.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
+        }
+        root.addView(box)
     }
 
     // ---------------- 자동운행기록 (자동으로 잡힌 콜 → [일지에 추가]) ----------------
