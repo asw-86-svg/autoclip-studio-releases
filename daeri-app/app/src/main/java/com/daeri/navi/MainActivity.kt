@@ -932,8 +932,7 @@ class MainActivity : Activity() {
         "로지" in source -> "로"
         "카카오" in source -> "K"
         "T맵" in source || "TMAP" in source.uppercase() || "티맵" in source -> "T"
-        "드라이브" in source || "IDRIVE" in source.uppercase().replace("-", "") -> "아"
-        "driver" in source.lowercase() -> "i"
+        "드라이브" in source || "IDRIVE" in source.uppercase().replace("-", "") || "driver" in source.lowercase() -> "i"
         else -> "✍"
     }
 
@@ -1329,7 +1328,7 @@ class MainActivity : Activity() {
             addView(text("▾", 18f, grey).apply { setPadding(0, 0, dp(14), 0) })
         }
         val pick = View.OnClickListener {
-            val names = arrayOf("카카오대리", "로지", "콜마너", "I-Driver", "아이드라이브", "T맵대리", "직접 입력…")
+            val names = arrayOf("카카오대리", "로지", "콜마너", "I-Driver", "T맵대리", "직접 입력…")
             AlertDialog.Builder(this).setTitle("프로그램").setItems(names) { _, i ->
                 if (i < names.size - 1) program.setText(names[i])
                 else {

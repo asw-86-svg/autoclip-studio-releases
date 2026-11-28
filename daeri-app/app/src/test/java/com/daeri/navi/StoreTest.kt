@@ -126,7 +126,7 @@ class StoreTest {
     }
 
     @Test fun 프로그램_이름() {
-        assertEquals("아이드라이브", Store.programName("아이드라이브"))
+        assertEquals("I-Driver", Store.programName("아이드라이브"))   // 같은 앱
         assertEquals("I-Driver", Store.programName("I-Driver"))
         assertEquals("카카오대리", Store.programName("카카오T 대리"))
     }

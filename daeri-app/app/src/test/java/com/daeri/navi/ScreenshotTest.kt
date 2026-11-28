@@ -117,7 +117,7 @@ class ScreenshotTest {
         val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
         val apps = listOf(
             Triple("com.logi.d1", "로지", "logi"), Triple("com.callmaner.driver", "콜마너", "callmaner"),
-            Triple("com.tmap.driver", "T맵대리", "tmap"), Triple("com.idrive.driver", "아이드라이브", ""),
+            Triple("com.tmap.driver", "T맵대리", "tmap"), Triple("com.idrive.driver", "I-Driver", "idriver"),
             Triple("com.kakao.driver", "카카오T 대리", "kakaodriver"))
         val now = System.currentTimeMillis()
         apps.forEachIndexed { i, (pkg, name, icon) ->

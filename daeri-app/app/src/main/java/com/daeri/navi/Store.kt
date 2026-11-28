@@ -317,7 +317,8 @@ object Store {
         "로지" in source -> "로지"
         "콜마너" in source -> "콜마너"
         "driver" in source.lowercase() -> "I-Driver"
-        "드라이브" in source || "idrive" in source.lowercase().replace("-", "").replace(" ", "") -> "아이드라이브"
+        // 아이드라이브 = I-Driver (같은 앱)
+        "드라이브" in source || "idrive" in source.lowercase().replace("-", "").replace(" ", "") -> "I-Driver"
         else -> source
     }
 
