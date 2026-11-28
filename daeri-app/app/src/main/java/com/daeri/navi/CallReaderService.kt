@@ -233,7 +233,12 @@ class CallReaderService : AccessibilityService() {
 
     /** 수락 버튼을 누른 것 (클릭 글자) */
     internal fun handleClick(pkg: String, words: List<String>) {
-        val n = words.map { it.replace(Regex("""\s+"""), "") }
+        // 버튼에 남은 시간이 붙어 있어도 ("2) 콜 수락하기", "콜 수락하기 (5)", "수락 10초") 버튼 이름만 본다
+        val n = words.map {
+            it.replace(Regex("""\s+"""), "")
+                .replace(Regex("""^\(?\d+\)"""), "")
+                .replace(Regex("""\(\d+\)$|\d+초$"""), "")
+        }
         // 버튼 하나를 누른 경우만 (카드 전체를 누르면 안쪽에 [수락] 글자가 있어도 무시)
         // 버튼 글자가 수락 버튼 이름과 '정확히' 같을 때만 (확인·화면 글자로 짐작하지 않음)
         if (n.size <= 2 && n.any { it in ACCEPT_WORDS }) acceptCurrent(pkg, "수락 버튼")

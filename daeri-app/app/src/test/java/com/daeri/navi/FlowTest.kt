@@ -147,4 +147,24 @@ class FlowTest {
         assertEquals(before + 1, Store.history(ctx).size)
         assertTrue(title(), "(${before + 1})" in title())
     }
+
+    /** T맵 '2) 콜 수락하기' 처럼 남은 시간이 붙은 버튼 (기사님 화면 사진) */
+    @Test fun tmapCountdownAccept() {
+        val card = listOf("티맵콜", "카드", "실수익", "32,800", "이동", "도보 3분", "약 308m", "출발", "구월동 제은교회", "약 39분 운행", "도착",
+            "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", "거절", "2) 콜 수락하기")
+        svc.handleScreen(TMAP, card)
+        val cur = Store.current(ctx)!!
+        assertEquals(3, cur.walkMin); assertEquals(39, cur.driveMin)
+        svc.handleClick(TMAP, listOf("2) 콜 수락하기"))
+        val t = trips().single()
+        assertEquals(32800, t.fare); assertEquals(0, t.commission)
+    }
+
+    @Test fun tmapRejectIsNotRecorded() {
+        val card = listOf("티맵콜", "카드", "실수익", "32,800", "이동", "도보 3분", "약 308m", "출발", "구월동 제은교회", "약 39분 운행", "도착",
+            "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", "거절", "2) 콜 수락하기")
+        svc.handleScreen(TMAP, card)
+        svc.handleClick(TMAP, listOf("거절"))
+        assertEquals(0, trips().size)
+    }
 }
