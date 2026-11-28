@@ -34,6 +34,8 @@ data class CallInfo(
     val driveMin: Int = 0,
     /** 카카오 단독배정: "프로 단독배정" / "단독배정" / "" */
     val solo: String = "",
+    /** 카카오 귀가지원콜 (집 방향으로 배정) */
+    val homeCall: Boolean = false,
     /** 콜을 받았을 때 내 위치 (동네 이름 + 좌표, 모르면 빈칸/0) */
     val recvArea: String = "", val recvLat: Double = 0.0, val recvLng: Double = 0.0,
 ) {
@@ -133,12 +135,15 @@ object CallParser {
             lines.any { norm(it).let { n -> n == "단독배정확인" || n == "단독배정수락" || n == "단독배정" } } -> "단독배정"
             else -> ""
         }
+        // 카카오 귀가지원콜: 콜카드에 '귀가지원' 글자 (대기 화면 메뉴의 '귀가지원콜'은 아님 — 메뉴 글자가 같이 있으면 무시)
+        val menuScreen = lines.any { norm(it).let { n -> "오늘운행마치고" in n || "자동수락" in n || n == "단독배정권" || n == "선호도착지" || n == "콜수요지도" } }
+        val homeCall = !menuScreen && lines.any { "귀가지원" in norm(it) }
         return parseAll(lines, source, allowFreeText)?.let {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" })
             it.copy(recommended = it.recommended || rec, partner = it.partner || partner,
-                walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo,
+                walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }
     }

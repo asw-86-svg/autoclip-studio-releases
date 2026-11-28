@@ -167,4 +167,23 @@ class FlowTest {
         svc.handleClick(TMAP, listOf("거절"))
         assertEquals(0, trips().size)
     }
+
+    /** 카카오 귀가지원콜 (카드 글자는 추정 — 기사님 '읽은 글자'로 확인 필요) */
+    @Test fun kakaoHomeCall() {
+        val card = listOf("귀가지원콜", "넘기기", "단독배정 확인", "프로 단독배정", "도보 300m / 약 5분", "원동", "CU 오산르마레시티점",
+            "경기 수원 영통구 망포동", "영통SK뷰아파트", "약 18분 운행", "카드 | 확정", "실제수익", "24,800")
+        svc.handleScreen(KAKAO, card)
+        assertTrue(Store.current(ctx)!!.homeCall)
+        svc.handleClick(KAKAO, listOf("단독배정 확인"))
+        val t = trips().single()
+        assertTrue(t.homeCall); assertEquals("프로 단독배정", t.solo)
+    }
+
+    /** 대기 화면 메뉴의 '귀가지원콜' 글자가 같이 읽혀도 귀가지원콜로 보지 않음 */
+    @Test fun kakaoMenuIsNotHomeCall() {
+        val popup = listOf("귀가지원콜", "서구 외 4곳 자동수락 꺼짐", "단독배정권", "출발", "구갈동 구갈풍림아파트", "도착", "경기 오산시 지곶길 33-12",
+            "약 26분 운행", "실제 \n 수익", "카드 | 확정 | 25,600", "닫기", "수락")
+        svc.handleScreen(KAKAO, popup)
+        assertTrue(!Store.current(ctx)!!.homeCall)
+    }
 }

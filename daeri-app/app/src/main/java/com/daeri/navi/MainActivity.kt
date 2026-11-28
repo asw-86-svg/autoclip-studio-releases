@@ -503,6 +503,7 @@ class MainActivity : Activity() {
             addView(dash())
             addView(line("대리", "${list.count { !it.isTakson }}콜"))
             addView(line("탁송", "${list.count { it.isTakson }}콜", if (list.any { it.isTakson }) 0xFFF5A623.toInt() else white))
+            if (list.any { it.homeCall }) addView(line("귀가지원", "${list.count { it.homeCall }}콜", 0xFF4FD1C5.toInt()))
             if (list.any { it.solo.isNotEmpty() }) addView(line("단독배정", "${list.count { it.solo.isNotEmpty() }}콜 (프로 ${list.count { it.solo.startsWith("프로") }})", 0xFFB79CFF.toInt()))
             addView(dash())
             if (list.isEmpty()) addView(line("운행", "0콜"))
@@ -568,6 +569,7 @@ class MainActivity : Activity() {
                 })
                 addView(kindBadge(c.isTakson, small = true))
                 if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
+                if (c.homeCall) addView(homeBadge())
                 addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
@@ -850,6 +852,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
+                            if (h.homeCall) addView(homeBadge())
                             if (!h.accepted) addView(badge("수락 전", innerBg, grey).apply {
                                 textSize = 11f; maxLines = 1
                                 setPadding(dp(7), dp(2), dp(7), dp(2))
@@ -909,6 +912,13 @@ class MainActivity : Activity() {
     private fun soloBadge(solo: String, small: Boolean = false) = TextView(this).apply {
         text = if (solo.startsWith("프로")) "프로단독" else "단독"; textSize = if (small) 11f else 12f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF7B4DDB.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 카카오 귀가지원콜 표시 (청록) */
+    private fun homeBadge() = TextView(this).apply {
+        text = "귀가지원"; textSize = 11f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF138A7E.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
@@ -1088,6 +1098,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             addView(kindBadge(t.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                            if (t.homeCall) addView(homeBadge())
                         })
                         addView(text(f.format(Date(t.time)), 13f, grey).apply { maxLines = 1; setPadding(0, dp(6), 0, 0) })
                     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -1190,6 +1201,7 @@ class MainActivity : Activity() {
                     addView(text(hm.format(Date(t.time)), 14f, grey))
                     addView(kindBadge(t.isTakson, small = true))
                     if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                    if (t.homeCall) addView(homeBadge())
                     if (t.rec) addView(recBadge().apply { textSize = 11f; (layoutParams as LinearLayout.LayoutParams).apply { rightMargin = 0; leftMargin = dp(6) } })
                     if (t.partner) addView(TextView(this@MainActivity).apply {
                         text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
@@ -1234,7 +1246,7 @@ class MainActivity : Activity() {
         return Store.trips(this).filter { it.confirmed }.filter { t ->
             val biz = t.time - dayStartHour * 3600_000L
             val hay = listOf(ymd.format(Date(biz)), md.format(Date(biz)), t.origin, t.via, t.dest, t.program, t.memo,
-                t.fare.toString(), t.net.toString(), if (t.isTakson) "탁송" else "대리", t.recvArea, t.solo, if (t.solo.isNotEmpty()) "단독" else "").joinToString(" ").lowercase().replace(",", "")
+                t.fare.toString(), t.net.toString(), if (t.isTakson) "탁송" else "대리", t.recvArea, t.solo, if (t.solo.isNotEmpty()) "단독" else "", if (t.homeCall) "귀가지원 귀가" else "").joinToString(" ").lowercase().replace(",", "")
             // 띄어쓰기 차이("다농 마트" / "다농마트")도 찾도록 공백 없는 것도 같이 본다
             val compact = hay.replace(" ", "")
             words.all { it in hay || it in compact }
@@ -1262,6 +1274,7 @@ class MainActivity : Activity() {
                         addView(text(f.format(Date(t.time)) + "  " + t.program, 13f, grey).apply { maxLines = 1 })
                         addView(kindBadge(t.isTakson, small = true))
                         if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                        if (t.homeCall) addView(homeBadge())
                         addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                         addView(text("${won(t.fare)}원", 16f, blue, bold = true))
                     })
@@ -1499,7 +1512,7 @@ class MainActivity : Activity() {
                 commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode,
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
-                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false,
+                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false,
             ))
             toast(if (t != null && !t.confirmed) "운행일지에 추가했어요" else "저장했어요")
             go(editBack)
