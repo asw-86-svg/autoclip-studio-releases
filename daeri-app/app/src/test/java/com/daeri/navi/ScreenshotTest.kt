@@ -43,7 +43,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv")) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons")) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -107,6 +107,29 @@ class ScreenshotTest {
             "(진주시)톨포]진주향양로75번길14", "닫기", "수락"), "로지", allowFreeText = false)!!
         Store.setCurrent(ctx, c.copy(pkg = "com.logi"))
         shot("call_resv", "call", 2673)
+    }
+
+    /** 대리 앱 5개 아이콘이 받은 콜 목록에 어떻게 나오는지 (아이콘은 기사님 화면 사진에서 딴 것, 아이드라이브는 사진이 없어 글자) */
+    @Test fun callsIcons() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        Store.clearHistory(ctx)
+        val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        val apps = listOf(
+            Triple("com.logi.d1", "로지", "logi"), Triple("com.callmaner.driver", "콜마너", "callmaner"),
+            Triple("com.tmap.driver", "T맵대리", "tmap"), Triple("com.idrive.driver", "아이드라이브", ""),
+            Triple("com.kakao.driver", "카카오T 대리", "kakaodriver"))
+        val now = System.currentTimeMillis()
+        apps.forEachIndexed { i, (pkg, name, icon) ->
+            if (icon.isNotEmpty()) {
+                spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+                val bmp = android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$icon.png"))
+                spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, bmp))
+            }
+            Store.setCurrent(ctx, CallInfo(name, "인계동 출발지 ${i + 1}", "영통동 도착지 ${i + 1}", listOf("인계동 출발지 ${i + 1}"), listOf("영통동 도착지 ${i + 1}"),
+                "${20 + i},000", pkg = pkg, capturedAt = now - (5 - i) * 60_000L))
+        }
+        shot("calls_icons", "calls", 3000)
     }
 
     /** 긴 주소는 잘리지 않고 두 줄로 */

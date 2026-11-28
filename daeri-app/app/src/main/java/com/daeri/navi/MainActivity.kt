@@ -931,7 +931,9 @@ class MainActivity : Activity() {
         "콜마너" in source -> "콜"
         "로지" in source -> "로"
         "카카오" in source -> "K"
-        "T맵" in source || "TMAP" in source.uppercase() -> "T"
+        "T맵" in source || "TMAP" in source.uppercase() || "티맵" in source -> "T"
+        "드라이브" in source || "IDRIVE" in source.uppercase().replace("-", "") -> "아"
+        "driver" in source.lowercase() -> "i"
         else -> "✍"
     }
 
