@@ -63,6 +63,13 @@ object CallPoints {
         save(ctx, list)
     }
 
+    /** 잘못 잡힌 콜(메뉴·안내 글자) 지우기 */
+    fun removeIf(ctx: Context, bad: (Point) -> Boolean) = synchronized(lock) {
+        val list = all(ctx)
+        val keep = list.filterNot(bad)
+        if (keep.size != list.size) save(ctx, keep)
+    }
+
     private fun to(p: Point) = JSONObject().apply {
         put("key", p.key); put("at", p.at)
         put("rLat", p.recvLat); put("rLng", p.recvLng); put("rArea", p.recvArea)

@@ -186,4 +186,65 @@ class FlowTest {
         svc.handleScreen(KAKAO, popup)
         assertTrue(!Store.current(ctx)!!.homeCall)
     }
+
+    // ---- T맵: 콜카드가 뜨는 순간엔 요금이 아직 안 그려져 있다가 조금 뒤에 나오는 경우 ----
+    private val tmapNoFare = listOf("티맵콜", "카드", "이동", "도보 3분", "약 308m", "출발", "구월동 제은교회", "약 39분 운행", "도착",
+        "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", "거절", "2) 콜 수락하기")
+    private val tmapFull = listOf("티맵콜", "카드", "실수익", "32,800", "이동", "도보 3분", "약 308m", "출발", "구월동 제은교회", "약 39분 운행", "도착",
+        "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", "거절", "1) 콜 수락하기")
+
+    @Test fun tmapFareArrivesLater() {
+        svc.handleScreen(TMAP, tmapNoFare)
+        assertEquals("", Store.current(ctx)!!.fare)
+        svc.handleScreen(TMAP, tmapFull)
+        assertEquals(32800, CallParser.won(Store.current(ctx)!!.fare))
+        assertEquals(32800, CallParser.won(Store.history(ctx).first().fare))
+        assertEquals(1, Store.history(ctx).count { it.originRaw == "구월동 제은교회" })
+        svc.handleClick(TMAP, listOf("1) 콜 수락하기"))
+        assertEquals(32800, trips().single().fare)
+    }
+
+    @Test fun tmapAcceptedBeforeFareThenFareFills() {
+        svc.handleScreen(TMAP, tmapNoFare)
+        svc.handleClick(TMAP, listOf("2) 콜 수락하기"))
+        assertEquals(0, trips().single().fare)
+        svc.handleScreen(TMAP, tmapFull)
+        val t = trips().single()
+        assertEquals(32800, t.fare); assertEquals(0, t.commission)
+    }
+
+    /** 요금이 있던 콜을 다시 읽었는데 이번엔 요금이 안 보여도 지우지 않는다 */
+    @Test fun rereadWithoutFareKeepsFare() {
+        svc.handleScreen(TMAP, tmapFull)
+        Store.setCurrent(ctx, null)
+        svc.handleScreen(TMAP, tmapNoFare)
+        assertEquals(32800, CallParser.won(Store.current(ctx)!!.fare))
+        assertEquals(32800, CallParser.won(Store.history(ctx).first().fare))
+    }
+
+    /** "실수익 32,800원" 처럼 한 칸에 붙어 온 요금 */
+    @Test fun tmapFareInOneNode() {
+        svc.handleScreen(TMAP, listOf("티맵콜", "카드", "실수익 32,800원", "이동", "도보 3분", "약 308m", "출발", "구월동 제은교회", "약 39분 운행", "도착",
+            "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", "거절", "2) 콜 수락하기"))
+        assertEquals(32800, CallParser.won(Store.current(ctx)!!.fare))
+    }
+
+    /** 앱을 고치기 전에 요금 없이 저장된 콜: 콜 상세를 열면 저장된 '읽은 글자'에서 요금을 다시 찾는다 */
+    @Test fun fareRecoveredFromSavedScreenText() {
+        Store.addDump(ctx, "T맵대리", tmapFull)
+        val c = CallParser.parse(tmapNoFare, "T맵대리", allowFreeText = false)!!.copy(pkg = TMAP)
+        assertEquals("", c.fare)
+        assertEquals(32800, CallParser.won(Store.fillFromDumps(ctx, c).fare))
+    }
+
+    /** 로지 밤 12시 넘어 뜨는 안내 글자 — 받은 콜 목록에 넣지 않는다 */
+    @Test fun logiMidnightNoticeIgnored() {
+        val before = Store.history(ctx).size
+        svc.handleScreen(LOGI, listOf("출발지", "우선배차 소속회사그룹 상생얼라이언스", "도착지", "자배 도착지 상태 프로필사진 촬영완료", "확인"))
+        svc.handleScreen(LOGI, listOf("출발", "우선배차 소속회사그룹 상생얼라이언스", "도착", "자배 도착지 상태 프로필사진 촬영완료"))
+        // 주소처럼 안 보이는 다른 안내 글자도
+        svc.handleScreen(LOGI, listOf("출발지", "안전운행 하세요", "도착지", "좋은 하루 되세요"))
+        assertEquals(before, Store.history(ctx).size)
+        assertEquals(0, trips().size)
+    }
 }

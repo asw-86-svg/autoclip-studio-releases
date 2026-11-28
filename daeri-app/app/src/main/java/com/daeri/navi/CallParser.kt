@@ -44,6 +44,21 @@ data class CallInfo(
     val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it }
     val originDisplay: String get() = originQueries.firstOrNull() ?: originRaw
     val destDisplay: String get() = destQueries.firstOrNull() ?: destRaw
+
+    /**
+     * 같은 콜을 다시 읽었을 때: 이번에 비어 있는 칸(요금·입금액·도보시간 등)만 [o] 에서 채운다.
+     * (T맵처럼 콜카드가 뜨는 순간엔 요금이 아직 안 그려져 있다가 조금 뒤에 나오는 경우)
+     */
+    fun filledFrom(o: CallInfo): CallInfo = if (o.key != key) this else copy(
+        fare = fare.ifEmpty { o.fare }, deposit = deposit.ifEmpty { o.deposit },
+        phones = phones.ifEmpty { o.phones }, notes = notes.ifBlank { o.notes }, pkg = pkg.ifEmpty { o.pkg },
+        recommended = recommended || o.recommended, partner = partner || o.partner, via = via.ifEmpty { o.via },
+        walkMin = if (walkMin > 0) walkMin else o.walkMin, walkKm = if (walkMin > 0) walkKm else o.walkKm,
+        driveMin = if (driveMin > 0) driveMin else o.driveMin,
+        solo = solo.ifEmpty { o.solo }, homeCall = homeCall || o.homeCall,
+        recvArea = if (recvLat != 0.0) recvArea else o.recvArea,
+        recvLat = if (recvLat != 0.0) recvLat else o.recvLat, recvLng = if (recvLat != 0.0) recvLng else o.recvLng,
+    )
 }
 
 object CallParser {
@@ -149,10 +164,28 @@ object CallParser {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" })
-            it.copy(recommended = it.recommended || rec, partner = it.partner || partner,
+            it.copy(recommended = it.recommended || rec, partner = it.partner || partner, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }
+    }
+
+    /**
+     * 요금 칸을 못 찾았을 때: "실수익 32,800원" / "요금:32800" 처럼 이름과 금액이 한 줄에 붙어 있거나,
+     * 금액이 이름 바로 아래·위 줄에 있으면 그 금액
+     */
+    private val FARE_INLINE = Regex("""(?:실제?\s*수익|요금)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})(?![\d-])\s*원?""")
+    private fun fareNear(lines: List<String>): String {
+        lines.firstNotNullOfOrNull { FARE_INLINE.find(it)?.groupValues?.get(1) }?.let { return it }
+        for (i in lines.indices) {
+            val n = norm(lines[i])
+            if (n != "실수익" && n != "실제수익" && n != "요금") continue
+            for (j in listOf(i + 1, i - 1, i + 2, i - 2)) {
+                val l = lines.getOrNull(j)?.trim() ?: continue
+                if (PRICE.matches(l)) return l
+            }
+        }
+        return ""
     }
 
     private val GLUED_REGION = Regex("""([가-힣]{1,4}(?:시|군|구|읍|면))(?=[가-힣]{2,}(?:로|길)\s*\d)""")
@@ -183,7 +216,7 @@ object CallParser {
 
     // ---------- 1. 상세배차정보 형식 (항목이름 → 다음 칸이 값) ----------
     // "출발 권선동 …", "출발, 권선동 …", "도착: …" 처럼 칸 이름과 값이 한 덩어리로 온 줄
-    private val INLINE = Regex("""^\s*(출발지?|도착지?|실제\s*수익|요금)\s*[,:：]?\s+(.+)$""")
+    private val INLINE = Regex("""^\s*(출발지?|도착지?|실제?\s*수익|요금)\s*[,:：]?\s+(.+)$""")
 
     /** 주소가 여러 줄(칸)로 나뉘어 오면 이어 붙인다: "경기 화성 효행구 봉담읍" + "화성봉담2그랑드비체아파트" */
     private fun continueAddr(lines: List<String>, from: Int, first: String): String {
@@ -301,7 +334,9 @@ object CallParser {
     // 주소가 아닌 줄(결제·정산·메뉴 글자)에 자주 나오는 말
     private val NOT_ADDR = listOf("수익", "확정", "포인트", "정산", "잔액", "충전", "수수료", "콜받", "카드|", "현금|", "결제", "고객과",
         // 카카오T 대리 화면 메뉴 글자
-        "콜대기", "콜수요", "리스트설정", "추천가", "제휴", "콜리스트", "정렬옵션", "새로고침", "콜찾기", "귀가지원", "단독배정", "선호도착", "나의예약", "이벤트", "메뉴")
+        "콜대기", "콜수요", "리스트설정", "추천가", "제휴", "콜리스트", "정렬옵션", "새로고침", "콜찾기", "귀가지원", "단독배정", "선호도착", "나의예약", "이벤트", "메뉴",
+        // 로지 밤 12시 넘어 뜨는 안내 ("우선배차 소속회사그룹 상생얼라이언스 / 자배 도착지 상태 프로필사진 촬영완료")
+        "우선배차", "소속회사", "얼라이언스", "프로필사진", "촬영완료")
     /**
      * 카카오 '경유지 상세주소' 창: "경유지 상세주소 / 중앙동 / (서정동) 서정리역 / 초평동 / 오산시 가수행복로 19 / 닫기"
      * → "중앙동 (서정동) 서정리역 → 초평동 오산시 가수행복로 19". 해당 창이 아니면 null

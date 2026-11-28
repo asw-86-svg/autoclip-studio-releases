@@ -20,13 +20,15 @@ object Store {
     /** 콜·기록이 바뀌면 불림 (화면을 보고 있는 동안 목록을 바로 새로 그리려고) */
     @Volatile var onChange: (() -> Unit)? = null
 
-    fun setCurrent(ctx: Context, c: CallInfo?) {
-        if (c == null) { p(ctx).edit().remove("current").apply(); return }
-        p(ctx).edit().putString("current", toJson(c).toString()).apply()
+    fun setCurrent(ctx: Context, c0: CallInfo?) {
+        if (c0 == null) { p(ctx).edit().remove("current").apply(); return }
         // 받은 콜 목록: 개수 제한 없음 (목록삭제 전까지 전부 보관).
         // 시간순 고정 — 이미 있는 콜(목록에서 다시 열었거나 같은 콜을 또 읽음)은 제자리에서 내용만 바꾸고 처음 받은 시각 유지
+        // 다시 읽은 화면에 요금 등이 안 보였으면 먼저 읽어 둔 값을 지우지 않는다
         val hist = history(ctx)
-        val same = hist.indexOfFirst { it.key == c.key && abs(it.capturedAt - c.capturedAt) < 12 * 3600_000L }
+        val same = hist.indexOfFirst { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L }
+        val c = if (same >= 0) c0.filledFrom(hist[same]) else c0
+        p(ctx).edit().putString("current", toJson(c).toString()).apply()
         val newHist = if (same >= 0) hist.toMutableList().also { it[same] = c.copy(capturedAt = hist[same].capturedAt) }
                       else listOf(c) + hist
         writeHistory(ctx, newHist.sortedByDescending { it.capturedAt })
@@ -34,6 +36,21 @@ object Store {
         onChange?.invoke()
         // 콜 포인트 기록 (목록삭제와 상관없이 따로 쌓임)
         runCatching { CallPoints.upsert(ctx, c) }
+    }
+
+    /**
+     * 요금을 못 읽은 콜: 저장해 둔 '읽은 글자'에서 같은 콜 화면을 다시 분석해 요금 등을 채운다.
+     * 찾으면 채운 콜, 못 찾으면 그대로
+     */
+    fun fillFromDumps(ctx: Context, c: CallInfo): CallInfo {
+        if (c.fare.isNotEmpty()) return c
+        for ((app, _, body) in dumps(ctx)) {
+            if (c.source.isNotEmpty() && !app.startsWith(c.source)) continue
+            val lines = body.split("\n").map { it.removePrefix("• ").replace(" ⏎ ", "\n") }
+            val got = CallParser.parse(lines, c.source, allowFreeText = false) ?: continue
+            if (got.key == c.key && got.fare.isNotEmpty()) return c.filledFrom(got)
+        }
+        return c
     }
 
     // 받은 콜 목록은 콜이 많이 쌓여도 느려지지 않게 별도 파일 + 메모리 캐시
@@ -287,9 +304,16 @@ object Store {
             setStatus(ctx, "⛔ 기록 안 함 (요금 없고 주소가 아님): ${c.originRaw.take(20)} → ${c.destRaw.take(20)}"); return
         }
         val list = trips(ctx)
-        if (list.any { it.callKey == c.key && abs(it.time - c.capturedAt) < 12 * 3600_000L }) { setStatus(ctx, "ℹ️ 이미 기록된 콜: ${c.originDisplay} → ${c.destDisplay}"); return }
         val fare = CallParser.won(c.fare)
         val deposit = CallParser.won(c.deposit)
+        list.firstOrNull { it.callKey == c.key && abs(it.time - c.capturedAt) < 12 * 3600_000L }?.let { old ->
+            // 수락할 때 요금을 못 읽어 0원으로 들어갔다가 나중에 요금을 읽었으면 자동운행기록의 0원만 채운다 (일지에 넣은 건 안 건드림)
+            if (old.fare == 0 && fare > 0 && !old.confirmed) {
+                upsertTrip(ctx, old.copy(fare = fare, commission = if (deposit > 0) deposit else autoCommission(ctx, programName(c.source), fare)))
+                setStatus(ctx, "💰 요금 채움 ${fare}원: ${c.originDisplay} → ${c.destDisplay}")
+            } else setStatus(ctx, "ℹ️ 이미 기록된 콜: ${c.originDisplay} → ${c.destDisplay}")
+            return
+        }
         upsertTrip(ctx, Trip(
             id = c.capturedAt, time = c.capturedAt,
             origin = c.originDisplay, via = c.via, dest = c.destDisplay, program = programName(c.source),
@@ -313,6 +337,8 @@ object Store {
         val hist = history(ctx)
         val keepHist = hist.filterNot { bad(it.source) || CallParser.isMenuText(it.originRaw) || CallParser.isMenuText(it.destRaw) }
         if (keepHist.size != hist.size) writeHistory(ctx, keepHist)
+        // 콜 포인트(오래 모으는 자료)는 좁게: 출발·도착 둘 다 주소가 아니고 안내 글자가 섞인 것만
+        runCatching { CallPoints.removeIf(ctx) { pt -> pt.key.split("|").let { k -> k.none { CallParser.looksLikeAddress(it) } && k.any { CallParser.isMenuText(it) } } } }
         // 운행일지는 자동 청소에서 지우지 않는다. 단, 일지에 안 넣은 자동 카드 중 요금이 5,000원 미만인
         // 잘못 잡힌 것만 휴지통으로 옮긴다 (되살릴 수 있음)
         synchronized(tripLock) {

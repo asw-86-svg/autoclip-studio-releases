@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -215,7 +215,15 @@ class ScreenshotTest {
     @Config(qualifiers = "w733dp-h971dp-xxhdpi") @Test fun fold8InnerCall() = callKakaoAt("p_f8i_call", 2913, 2199)
     @Config(qualifiers = "w733dp-h971dp-xxhdpi") @Test fun fold8InnerDay() = shot("p_f8i_day", "day", 2913, 2199)
 
-    private fun callKakaoAt(name: String, h: Int, w: Int) {
+    // 폴드6 펼친 화면: 지도 버튼이 주소 바로 옆 (기사님 화면 사진의 두 콜)
+    @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerCallSide() = callKakaoAt("in_call_side", 2460, 2115,
+        CallInfo("카카오T 대리", "용인시 기흥구 영덕동 996", "평택시 칠원동 620", listOf("용인시 기흥구 영덕동 996"), listOf("평택시 칠원동 620"), "24,800",
+            pkg = "com.kakao.driver", recvArea = "수원시 영통구 영통동"))
+    @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerCallTmap() = callKakaoAt("in_call_tmap", 2460, 2115,
+        CallInfo("T맵대리", "구월동 제은교회", "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", listOf("구월동 제은교회"),
+            listOf("수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔"), "32,800", pkg = "com.tmap.driver", recvArea = "남동구 구월동"))
+
+    private fun callKakaoAt(name: String, h: Int, w: Int, call: CallInfo? = null) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         val ctx = RuntimeEnvironment.getApplication()
         val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
@@ -223,7 +231,11 @@ class ScreenshotTest {
             spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
             spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$file.png"))))
         }
-        Store.setCurrent(ctx, CallInfo("카카오T 대리", "수원시 영통구 영통동 1012-4", "화성시 동탄구 영천동 701-12",
+        for ((pkg, file) in listOf("com.tmap.driver" to "tmap")) {
+            spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+            spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$file.png"))))
+        }
+        Store.setCurrent(ctx, call ?: CallInfo("카카오T 대리", "수원시 영통구 영통동 1012-4", "화성시 동탄구 영천동 701-12",
             listOf("수원시 영통구 영통동 1012-4"), listOf("화성시 동탄구 영천동 701-12"), "12,000", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "수원시 영통구 영통동"))
         shot(name, "call", h, w)
     }

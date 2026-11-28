@@ -553,7 +553,12 @@ class MainActivity : Activity() {
     // ---------------- 콜 상세 ----------------
     private fun renderCallScreen() {
         setTop("콜 상세", true)
-        val c = Store.current(this)
+        var c = Store.current(this)
+        // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다
+        if (c != null && c.fare.isEmpty()) {
+            val f = Store.fillFromDumps(this, c)
+            if (f.fare.isNotEmpty()) { Store.setCurrent(this, f); c = f }
+        }
         if (c == null) {
             root.addView(card().apply { addView(text("아직 읽어온 콜이 없어요.\n대리 프로그램에서 콜 화면을 열면 자동으로 나타납니다.", 15f, grey)) })
             return
@@ -593,13 +598,15 @@ class MainActivity : Activity() {
             }
             fun addrText(a: String) = text(a.split(" ").joinToString(" ") { w -> w.toList().joinToString("\u2060") }, 15f, white, bold = true).apply { maxLines = 3 }
             addView(pair(text(dot(blue, "●  출발지"), 12f, blue, bold = true), text(dot(red, "●  도착지"), 12f, red, bold = true), 8))
-            addView(pair(addrText(c.originDisplay.ifEmpty { c.originRaw }.ifEmpty { "(없음)" }), addrText(c.destDisplay.ifEmpty { c.destRaw }.ifEmpty { "(없음)" }), 2))
-            addView(pair(
-                navGroup(blue, navBtn(MapLauncher.KAKAO, originIcon(c), "카카오", kakaoYellow, black) { toOrigin(App.KAKAO, c) },
-                    navBtn(MapLauncher.NAVER, originIcon(c), "네이버", naverGreen, white) { toOrigin(App.NAVER, c) }) { callWeb?.evaluateJavascript("focusPoint('o')", null) },
-                navGroup(red, navBtn(MapLauncher.KAKAO, "🚗", "카카오", kakaoYellow, black) { fullRoute(App.KAKAO, c) },
-                    navBtn(MapLauncher.NAVER, "🚗", "네이버", naverGreen, white) { fullRoute(App.NAVER, c) }) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
-                6))
+            // 주소 + [⌖][카카오][네이버]: 칸이 넓으면(폴드 펼친 화면) 버튼을 주소 바로 옆에, 좁으면 주소 아래에
+            val cc = c
+            addView(AddrNavBlock(this@MainActivity,
+                addrText(cc.originDisplay.ifEmpty { cc.originRaw }.ifEmpty { "(없음)" }), addrText(cc.destDisplay.ifEmpty { cc.destRaw }.ifEmpty { "(없음)" }),
+                navGroup(blue, navBtn(MapLauncher.KAKAO, originIcon(cc), "카카오", kakaoYellow, black) { toOrigin(App.KAKAO, cc) },
+                    navBtn(MapLauncher.NAVER, originIcon(cc), "네이버", naverGreen, white) { toOrigin(App.NAVER, cc) }) { callWeb?.evaluateJavascript("focusPoint('o')", null) },
+                navGroup(red, navBtn(MapLauncher.KAKAO, "🚗", "카카오", kakaoYellow, black) { fullRoute(App.KAKAO, cc) },
+                    navBtn(MapLauncher.NAVER, "🚗", "네이버", naverGreen, white) { fullRoute(App.NAVER, cc) }) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
+            ), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
     }
 
@@ -2136,6 +2143,64 @@ class FitAddrText(ctx: android.content.Context, private val addr: String, privat
 }
 
 /** 최대 너비가 있는 가로 줄 (넓은 화면에서 버튼이 너무 벌어지지 않게) */
+/**
+ * 콜 상세 맨 아래: 왼쪽 출발지 / 오른쪽 도착지 — 주소 + [⌖][카카오][네이버].
+ * 칸이 넓으면(폴드 펼친 화면 등) 버튼을 주소 바로 옆(첫 줄 높이)에, 좁으면(일반 폰) 주소 아래에.
+ * 두 칸의 버튼은 늘 같은 높이에 나란히.
+ */
+class AddrNavBlock(ctx: android.content.Context, private val oAddr: View, private val dAddr: View, private val oNav: View, private val dNav: View) : android.view.ViewGroup(ctx) {
+    private val den = ctx.resources.displayMetrics.density
+    private fun dp(v: Int) = (v * den).toInt()
+    /** 버튼이 주소 옆에 있는지 (넓은 화면) */
+    var inline = false; private set
+    private var addrTop = 0
+    private var navTop = 0
+    init { addView(oAddr); addView(dAddr); addView(oNav); addView(dNav) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val colW = (w - dp(16)) / 2
+        val navW = minOf(colW, dp(140))
+        // 주소 칸이 150dp 이상 남을 때만 옆으로 (좁은 폰에서 주소가 한 글자씩 꺾이지 않게)
+        inline = colW - navW - dp(8) >= dp(150)
+        val un = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val navSpec = MeasureSpec.makeMeasureSpec(navW, MeasureSpec.EXACTLY)
+        oNav.measure(navSpec, un); dNav.measure(navSpec, un)
+        val aSpec = MeasureSpec.makeMeasureSpec(if (inline) colW - navW - dp(8) else colW, MeasureSpec.AT_MOST)
+        oAddr.measure(aSpec, un); dAddr.measure(aSpec, un)
+        // 두 줄로 꺾인 주소는 칸 끝까지 차지하므로, 가장 긴 줄 너비로 줄여서 버튼이 주소에 바로 붙게
+        if (inline) for (a in listOf(oAddr, dAddr)) {
+            val lay = (a as? TextView)?.layout ?: continue
+            if (lay.lineCount < 2) continue
+            val widest = (0 until lay.lineCount).maxOf { lay.getLineWidth(it) }
+            val tw = kotlin.math.ceil(widest).toInt() + a.paddingLeft + a.paddingRight
+            if (tw < a.measuredWidth) a.measure(MeasureSpec.makeMeasureSpec(tw, MeasureSpec.EXACTLY), un)
+        }
+        val navH = maxOf(oNav.measuredHeight, dNav.measuredHeight)
+        val addrH = maxOf(oAddr.measuredHeight, dAddr.measuredHeight)
+        val h = if (inline) {
+            // 버튼 가운데 = 주소 첫 줄 가운데
+            val first = (oAddr as? TextView)?.let { it.paddingTop + it.lineHeight / 2 } ?: (addrH / 2)
+            addrTop = dp(2) + maxOf(0, navH / 2 - first); navTop = dp(2) + maxOf(0, first - navH / 2)
+            maxOf(addrTop + addrH, navTop + navH)
+        } else {
+            addrTop = dp(2); navTop = addrTop + addrH + dp(6)
+            navTop + navH
+        }
+        setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val colW = (r - l - dp(16)) / 2
+        listOf(oAddr to oNav, dAddr to dNav).forEachIndexed { i, (a, n) ->
+            val x = i * (colW + dp(16))
+            a.layout(x, addrTop, x + a.measuredWidth, addrTop + a.measuredHeight)
+            val nx = if (inline) x + a.measuredWidth + dp(8) else x
+            n.layout(nx, navTop, nx + n.measuredWidth, navTop + n.measuredHeight)
+        }
+    }
+}
+
 class MaxWidthRow(ctx: android.content.Context, private val maxW: Int) : LinearLayout(ctx) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)

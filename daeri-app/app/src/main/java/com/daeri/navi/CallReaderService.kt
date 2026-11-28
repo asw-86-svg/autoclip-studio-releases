@@ -274,6 +274,11 @@ class CallReaderService : AccessibilityService() {
                 if (assignedScreen) { acceptCurrent(pkg, "배정 완료 화면"); status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록") }
                 return false
             }
+            // 출발·도착 둘 다 주소처럼 안 보이면 콜이 아닌 안내 글자 (로지 밤 12시 '우선배차 소속회사그룹…' 등) → 받은 콜 목록에 안 넣음
+            if (!CallParser.looksLikeAddress(parsed.originRaw) && !CallParser.looksLikeAddress(parsed.destRaw)) {
+                status("⛔ 콜 아님 (주소가 아님): ${parsed.originRaw.take(20)} → ${parsed.destRaw.take(20)}")
+                return false
+            }
             // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 취소·거부 안 하면 배차 → 바로 기록
             val call = if (parsed.autoDispatch) parsed.copy(accepted = true) else parsed
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
@@ -284,7 +289,14 @@ class CallReaderService : AccessibilityService() {
                 status("🚗 ${call.source} 배정 → 자동운행기록에 넣었어요")
             }
             if (call.key == cur?.key) {
-                // 같은 콜: 5분 유지 타이머 다시 시작, 말풍선이 숨겨져 있으면 다시 띄운다
+                // 같은 콜: 처음 읽을 때 화면이 덜 그려져 요금 등을 못 읽었으면 이번에 읽은 것으로 빈 칸만 채운다
+                val now = Store.current(this) ?: cur
+                val filled = now.filledFrom(call)
+                if (filled != now) {
+                    Store.setCurrent(this, filled)
+                    if (now.fare.isEmpty() && filled.fare.isNotEmpty()) status("💰 ${call.source} 요금 읽음: ${filled.fare}")
+                }
+                // 5분 유지 타이머 다시 시작, 말풍선이 숨겨져 있으면 다시 띄운다
                 if (bubbleFor(pkg)) handler.post { keepBubble(); if (bubble == null) { showBubble(); bubbleEta(call) } }
                 return true
             }
