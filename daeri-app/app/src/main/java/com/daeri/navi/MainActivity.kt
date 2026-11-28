@@ -1064,8 +1064,8 @@ class MainActivity : Activity() {
         val todayKey = dayKey(System.currentTimeMillis())
         val all = Store.trips(this)
         val pending = all.filter { !it.confirmed }
-        // 아직 일지에 안 넣은 콜 + 오늘 자동으로 잡혀서 일지에 넣은 콜 (넣어도 사라지지 않게)
-        val shown = all.filter { !it.confirmed || (it.callKey.isNotEmpty() && dayKey(it.time) == todayKey) }.sortedByDescending { it.time }
+        // 아직 일지에 안 넣은 콜만 (일지에 등록하면 여기서 사라지고 운행일지로 감 — 기사님 요청)
+        val shown = pending.sortedByDescending { it.time }
         setTop("자동운행기록", true, if (pending.isNotEmpty()) "목록삭제" else null) {
             confirm("자동운행기록 ${pending.size}개를 지울까요?\n(삭제된 기록에서 30일 동안 되살릴 수 있어요)") {
                 pending.forEach { Store.deleteTrip(this, it.id) }; render()
@@ -1073,7 +1073,7 @@ class MainActivity : Activity() {
         }
         if (shown.isEmpty()) {
             root.addView(card().apply {
-                addView(text("자동으로 잡힌 콜이 없어요.\n대리 앱에서 콜을 수락하면 여기에 쌓여요.", 15f, grey))
+                addView(text("일지에 넣을 콜이 없어요.\n대리 앱에서 콜을 수락하면 여기에 쌓이고, [일지에 추가]를 누르면 운행일지로 옮겨져요.", 15f, grey))
             })
         }
         val f = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA)
@@ -1135,7 +1135,7 @@ class MainActivity : Activity() {
         val done = Store.trips(this).filter { it.confirmed && dayKey(it.time) == today }
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(12), dp(16), dp(14))
-        footer.addView(summaryBlock("일일 합계", done, fixed = dayFix(done)))
+        footer.addView(summaryBlock("오늘 운행일지 합계", done, fixed = dayFix(done)))
     }
 
     // ---------------- 하루 기록 ----------------
