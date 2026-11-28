@@ -277,8 +277,8 @@ object Store {
             id = c.capturedAt, time = c.capturedAt,
             origin = c.originDisplay, via = c.via, dest = c.destDisplay, program = programName(c.source),
             fare = fare,
-            // 입금액(로지)이 있으면 그게 수수료, 없으면 설정한 수수료율로 계산
-            commission = if (deposit > 0) deposit else fare * ctx.commissionRate / 100,
+            // 입금액(로지)이 있으면 그게 수수료, 카카오·T맵은 이미 수수료 빠진 금액이라 0원, 나머지는 수수료율
+            commission = if (deposit > 0) deposit else autoCommission(ctx, programName(c.source), fare),
             callKey = c.key, confirmed = ctx.autoToLog, pkg = c.pkg, kind = if (c.isTakson) "탁송" else "대리",
             recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo,
         ))
@@ -321,7 +321,16 @@ object Store {
         else -> source
     }
 
-    /** 수수료율(%) — 입금액이 없는 콜(카카오 등)의 수수료 자동 계산에 사용. 기본 20% */
+    /** 요금이 수수료를 뺀 금액(실제수익)으로 나오는 앱 — 수수료 0원. 기본: 카카오대리, T맵대리 */
+    var Context.netApps: Set<String>
+        get() = p(this).getStringSet("netApps", null) ?: setOf("카카오대리", "T맵대리")
+        set(v) = p(this).edit().putStringSet("netApps", v).apply()
+
+    /** 이 프로그램 콜의 자동 수수료 (수수료 빠진 앱이면 0) */
+    fun autoCommission(ctx: Context, program: String, fare: Int): Int =
+        if (program in ctx.netApps) 0 else fare * ctx.commissionRate / 100
+
+    /** 수수료율(%) — 입금액이 없는 콜의 수수료 자동 계산에 사용. 기본 20% */
     var Context.commissionRate: Int
         get() = p(this).getInt("commissionRate", 20)
         set(v) = p(this).edit().putInt("commissionRate", v.coerceIn(0, 100)).apply()

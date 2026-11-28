@@ -78,7 +78,7 @@ class ScreenshotTest {
     @Test fun calls() = shot("calls", "calls")
     @Test fun auto() = shot("auto", "auto", 2600)
     @Test fun trash() = shot("trash", "trash")
-    @Test fun settings() = shot("settings", "settings", 4600)
+    @Test fun settings() = shot("settings", "settings", 5200)
     @Test fun log() = shot("log", "log")
     @Test fun search() = shot("search", "search") { it.putExtra("q", "수원") }
     @Test fun searchEmpty() = shot("search_empty", "search")

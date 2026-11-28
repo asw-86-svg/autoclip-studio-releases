@@ -28,6 +28,7 @@ import com.daeri.navi.Store.bubbleMode
 import com.daeri.navi.Store.bubbleVibrate
 import com.daeri.navi.Store.autoToLog
 import com.daeri.navi.Store.commissionRate
+import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
@@ -1345,6 +1346,12 @@ class MainActivity : Activity() {
             }.show()
         }
         program.setOnClickListener(pick); programRow.setOnClickListener(pick)
+        // 프로그램을 바꾸면(예: 카카오대리 ↔ 콜마너) 수수료도 다시 계산 — 직접 고친 수수료는 그대로
+        program.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { fare.text = fare.text }
+        })
         // 대리 / 탁송
         var kind = t?.kind?.ifEmpty { "대리" } ?: "대리"
         val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1385,7 +1392,7 @@ class MainActivity : Activity() {
             addView(formRow("수수료", row(listOf(commission, smallButton("0원", innerBg) { put(commission, 0) }), weights = listOf(2.6f, 1f))))
             addView(formRow("보험료", row(listOf(insurance, smallButton("1000", innerBg) { put(insurance, 1000) }, smallButton("5000", innerBg) { put(insurance, 5000) }), weights = listOf(1.6f, 1f, 1f))))
             addView(formRow("교통비", row(listOf(transport, modeBtn), weights = listOf(1.6f, 1.2f))))
-            addView(text("수수료는 요금의 ${commissionRate}%로 자동 계산돼요 (설정에서 바꿀 수 있어요)", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
+            addView(text("수수료는 요금의 ${commissionRate}%로 자동 계산돼요. ${netApps.sorted().joinToString("·")}는 수수료가 빠진 금액이라 0원 (설정에서 바꿀 수 있어요)", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
         })
 
         // ---- 메모 ----
@@ -1404,7 +1411,7 @@ class MainActivity : Activity() {
             inTv.text = won(i); outTv.text = won(o); netTv.text = won(i - o)
         }
         // 요금을 바꾸면 수수료 자동 계산 (수수료를 직접 고치기 전까지)
-        var commissionTouched = t != null && t.commission != t.fare * commissionRate / 100
+        var commissionTouched = t != null && t.commission != Store.autoCommission(this, t.program, t.fare)
         var settingCommission = false
         val watcher = object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -1423,8 +1430,8 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: android.text.Editable?) {
                 if (!commissionTouched) {
                     settingCommission = true
-                    val c = v(fare) * commissionRate / 100
-                    commission.setText(if (c > 0) c.toString() else "")
+                    val c = Store.autoCommission(this@MainActivity, program.text.toString().trim(), v(fare))
+                    commission.setText(if (c > 0) c.toString() else "0")
                     settingCommission = false
                 }
                 recalc()
@@ -1619,13 +1626,29 @@ class MainActivity : Activity() {
             addView(text("집(복귀) 주소", 13f, grey))
             val home = edit("예) 경기 수원시 팔달구 효원로 241").apply { setText(homeAddress) }
             addView(home)
-            addView(text("수수료율 (%) — 입금액이 안 나오는 콜(카카오 등) 수수료 자동 계산", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            addView(text("수수료율 (%) — 로지 입금액이 없는 콜(콜마너 등) 수수료 자동 계산", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
             val rate = edit("20").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(commissionRate.toString()) }
             addView(rate)
             addView(button("저장", blue) {
                 homeAddress = home.text.toString().trim()
                 rate.text.toString().toIntOrNull()?.let { commissionRate = it }
                 toast("저장했어요")
+            })
+            // 요금이 '수수료 빠진 금액(실제수익)'으로 나오는 앱 → 수수료 0원
+            addView(text("수수료가 이미 빠진 요금으로 나오는 앱 (수수료 0원으로 기록)", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
+            addView(row(listOf("카카오대리", "T맵대리", "콜마너", "I-Driver").map { app ->
+                val on = app in netApps
+                smallButton((if (on) "✓" else "") + app.removeSuffix("대리"), if (on) blue else innerBg) {
+                    netApps = if (on) netApps - app else netApps + app; render()
+                }.apply { textSize = 13f }
+            }))
+            addView(button("이미 넣은 기록도 고치기 (위 앱들 수수료 0원)", innerBg) {
+                val fix = Store.trips(this@MainActivity).filter { it.program in netApps && it.commission > 0 && it.commission == it.fare * commissionRate / 100 }
+                if (fix.isEmpty()) { toast("고칠 기록이 없어요"); return@button }
+                confirm("${fix.size}건의 수수료(자동 계산된 것만)를 0원으로 바꿀까요?\n직접 입력한 수수료는 그대로 둬요. 바뀌기 전 상태는 백업돼요.") {
+                    fix.forEach { Store.upsertTrip(this@MainActivity, it.copy(commission = 0)) }
+                    toast("${fix.size}건 고쳤어요"); render()
+                }
             })
             // 카카오 키는 앱에 들어 있음 — 잘 되는지만 확인
             addView(button("🔑 카카오 연결 시험", innerBg) {

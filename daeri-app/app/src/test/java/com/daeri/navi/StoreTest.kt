@@ -40,7 +40,7 @@ class StoreTest {
         val t = Store.trips(ctx).single()
         assertTrue(t.confirmed)
         assertEquals(32000, t.fare)
-        assertEquals(6400, t.commission)
+        assertEquals(0, t.commission)            // 카카오 '실제수익'은 이미 수수료 빠진 금액
         assertEquals("카카오대리", t.program)
     }
 
@@ -150,5 +150,13 @@ class StoreTest {
         val p = Geo.resolve(ctx, listOf("가락동 다농마트"))!!
         assertEquals(37.49, p.lat, 0.0001)
         assertEquals("다농마트", p.label)
+    }
+
+    @Test fun 수수료_빠진_앱과_아닌_앱() {
+        Store.setCurrent(ctx, call("A동", "B동", "30,000", accepted = true, src = "T맵대리"))
+        Store.setCurrent(ctx, call("C동", "D동", "30,000", accepted = true, src = "콜마너").copy(capturedAt = now + 1))
+        val byProg = Store.trips(ctx).associateBy { it.program }
+        assertEquals(0, byProg.getValue("T맵대리").commission)
+        assertEquals(6000, byProg.getValue("콜마너").commission)   // 20%
     }
 }
