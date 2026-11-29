@@ -648,6 +648,13 @@ class MainActivity : Activity() {
      * 출발지까지: 걸어서 20분 이하면 "도보 714m(약12분)", 넘으면 차로 "🚗 약 N분 · 5.2km".
      * 내 위치를 알면 내 위치 기준, 모르면 콜카드에 적힌 도보 거리로. 백그라운드에서 호출 (길찾기 인터넷 사용).
      */
+    /** 콜을 받았을 때 기준: 콜카드에 적힌 도보 시간(20분 이하) → 대기위치에서 계산 → 콜카드 도보 거리로 어림 */
+    private fun originAtCall(c: CallInfo, o: Geo.Pt): String = when {
+        c.walkMin in 1..Route.WALK_LIMIT_MIN -> originInfo(c, o, null)
+        c.recvLat != 0.0 -> originInfo(c, o, Geo.Pt(c.recvLat, c.recvLng, "", ""))
+        else -> originInfo(c, o, null)
+    }
+
     private fun originInfo(c: CallInfo, o: Geo.Pt, here: Geo.Pt?): String {
         if (here == null) {
             if (c.walkMin in 1..Route.WALK_LIMIT_MIN) return "도보 ${dist((c.walkKm * 1000).toInt())}(약${c.walkMin}분)"
@@ -808,18 +815,22 @@ class MainActivity : Activity() {
                 // 출발지 시간은 여러 번 계산될 수 있다(처음 + 내 위치가 바뀔 때마다).
                 // 늦게 끝난 '예전 위치' 계산이 '지금 위치' 결과를 덮어쓰지 않게 번호를 매겨 가장 나중에 시작한 것만 쓴다
                 val seq = java.util.concurrent.atomic.AtomicInteger(0)
-                fun applyOrigin(n: Int, here: Geo.Pt?, info: String) {
+                fun applyOrigin(n: Int, here: Geo.Pt?, info: String?) {
                     if (callWeb !== web || n != seq.get()) return
-                    if (loaded) web.evaluateJavascript("updateInfo('o',${q(info)});", null) else pending = (pending ?: "") + "updateInfo('o',${q(info)});"
+                    if (info != null) { if (loaded) web.evaluateJavascript("updateInfo('o',${q(info)});", null) else pending = (pending ?: "") + "updateInfo('o',${q(info)});" }
                     if (here != null && o != null) {
                         val walk = Route.walkSec(Route.straightKm(here, o)) <= Route.WALK_LIMIT_MIN * 60
                         originModeLabels.forEach { it.text = if (walk) "🚶" else "🚌" }
                     }
                 }
                 val first = seq.incrementAndGet()
+                // 출발 핀 옆 시간 = 콜을 받았을 때(대기위치) 기준 — 콜카드에 적힌 도보 시간, 없으면 대기위치에서 계산.
+                // 둘 다 모를 때만 지금 위치로 (지금 위치는 지도의 파란 점과 길안내 버튼에만 씀)
+                val atCall = o != null && (c.walkMin > 0 || c.recvLat != 0.0)
                 Thread {
-                    val here0 = hereNow()
-                    val (oInfo, dInfo) = pinInfo(c, o, d, here0)
+                    val here0 = if (atCall) null else hereNow()
+                    val (live, dInfo) = pinInfo(c, o, d, here0)
+                    val oInfo = if (atCall && o != null) originAtCall(c, o) else live
                     runOnUiThread {
                         if (callWeb !== web) return@runOnUiThread
                         applyOrigin(first, here0, oInfo)
@@ -836,6 +847,8 @@ class MainActivity : Activity() {
                     val me = "setMe(${here.lat},${here.lng});"
                     if (loaded) web.evaluateJavascript(me, null) else pending = (pending ?: "") + me
                     val moved = lastCalc?.let { Route.straightKm(it, here) * 1000 } ?: Double.MAX_VALUE
+                    // 콜 받을 때 기준 시간이면 글씨는 그대로 두고 🚶/🚌 표시만 지금 위치로
+                    if (atCall) { applyOrigin(seq.get(), here, null); return@watch }
                     if (o != null && (moved > 100 || System.currentTimeMillis() - lastAt > 60_000)) {
                         lastCalc = here; lastAt = System.currentTimeMillis()
                         val n = seq.incrementAndGet()
