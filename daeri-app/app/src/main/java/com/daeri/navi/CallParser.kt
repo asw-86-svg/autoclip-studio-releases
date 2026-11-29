@@ -83,7 +83,7 @@ object CallParser {
     )
 
     private val PHONE = Regex("""0\d{1,3}[- ]?\d{3,4}[- ]?\d{4}""")
-    private val ROAD = Regex("""([가-힣][가-힣A-Za-z0-9]*(?:로|길))\s?(\d+(?:-\d+)?)""")
+    private val ROAD = Regex("""((?<![0-9])[0-9]{0,2}[가-힣][가-힣A-Za-z0-9]*(?:로|길))\s?(\d+(?:-\d+)?)""")
     private val JIBUN = Regex("""([가-힣][가-힣0-9]*(?:동|리|가))\s?(\d+(?:-\d+)?)""")
     private val PRICE = Regex("""^\d{1,3}(,\d{3})+\s*원?$""")
 
@@ -150,7 +150,7 @@ object CallParser {
         }
         val driveMin = lines.firstNotNullOfOrNull { Regex("""약\s*(\d+)\s*분\s*운행""").find(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
         // 로지 등 목록·팝업의 초록 '탁' 표시 = 탁송 콜
-        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" }
+        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" || Regex("""(^|\))탁\)""").containsMatchIn(norm(it)) }
         // 카카오 단독배정 카드: "프로 단독배정" 줄 / "단독배정 확인·수락" 버튼 (대기 화면의 '적용중'·남은시간 줄은 아님)
         val solo = when {
             lines.any { norm(it) == "프로단독배정" } -> "프로 단독배정"
@@ -163,7 +163,9 @@ object CallParser {
         return parseAll(lines, source, allowFreeText)?.let {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()
-            val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" })
+            // I-Driver "SK)T)후불)탁)30일9시/용인.금어로276" → 앞의 "30일9시" 는 예약 시각
+            val when2 = Regex("""(?:^|[)/])\s*((?:\d{1,2}일\s*)?\d{1,2}시(?:\s*\d{1,2}분)?)(?=\s*[/)])""").find(it.originRaw)?.groupValues?.get(1)
+            val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
             it.copy(recommended = it.recommended || rec, partner = it.partner || partner, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
@@ -247,6 +249,7 @@ object CallParser {
             var nextIdx = i + 1
             var next = lines.getOrNull(nextIdx) ?: continue
             // "♥" 같은 아이콘이 따로 한 칸이면 그 다음 줄을 값으로
+            if (norm(next) == "-") continue   // I-Driver 기타 "-" = 빈 칸
             if (next.none { it in '가'..'힣' || it.isDigit() }) { nextIdx = i + 2; next = lines.getOrNull(nextIdx) ?: continue }
             if ((f == "origin" || f == "dest") && isAddrLike(next)) next = continueAddr(lines, nextIdx + 1, next)
             // "♥" 같은 아이콘이 따로 한 칸이면 그 다음 줄을 값으로
@@ -280,7 +283,7 @@ object CallParser {
         }.orEmpty()
         // 상세배차정보(요금 칸이 있는 화면)만 '배정된 콜'로 본다. "N초 후 자동취소" 같은 확인 화면은 제외
         // 단, "N초 자동배차 중", "자동취소", [거부]/[즉시배차]/[수락] 버튼이 있는 제안·확인 화면은 아직 확정이 아님
-        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "수락")
+        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "수락", "하시겠습니까", "제한시간")
         val isOffer = lines.any { l -> offerWords.any { it in norm(l) } }
         val accepted = !isOffer && (fields.containsKey("fare") || lines.any { norm(it) == "상세배차정보" })
         val phones = extractPhones(summary) +
@@ -384,8 +387,11 @@ object CallParser {
 
     private val MONEY = Regex("""\d{1,3}(,\d{3})+""")
 
+    /** I-Driver "(1,478M)" 처럼 주소 안에 적힌 거리 */
+    private val DIST_TAG = Regex("""\(\s*[\d,.]+\s*(?:M|KM|m|km|Km)\s*\)""")
+
     private fun isAddrLike(l: String): Boolean {
-        val t = l.trim()
+        val t = l.replace(DIST_TAG, "").trim()
         if (norm(t) in UI_WORDS) return false
         if (FARE_K.matches(norm(t))) return false
         if ('|' in t || MONEY.containsMatchIn(t)) return false
@@ -488,7 +494,7 @@ object CallParser {
     // ---------- 주소 정리: 지도 검색에 쓸 후보를 좋은 순서대로 ----------
     fun candidates(raw0: String): List<String> {
         // "부안군번영로57-1", "안성시죽산면칠장로37" 처럼 붙어 있는 시·군·구·읍·면을 띄운다
-        val raw = (reservation(raw0)?.first ?: raw0).replace(GLUED_REGION, "$1 ")
+        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(GLUED_REGION, "$1 ")
         val s = preclean(raw)
         if (s.isEmpty()) return emptyList()
         // "경기 수원 영통구 영통동 경기 수원시 영통구 매영로 366" 처럼 시·도가 두 번 나오면 뒤쪽(더 자세한) 주소를 먼저
@@ -579,6 +585,7 @@ object CallParser {
         s = s.replace(Regex("""\s*약\s*\d+\s*분\s*운행.*$"""), "")   // 카카오 "약 40분 운행"
         // "화성장안면.수정로" 처럼 점으로 이어진 부분
         s = s.replace(Regex("""(?<=[가-힣0-9])\.(?=[가-힣])"""), " ")
+        s = s.replace(Regex("""(?<=[가-힣])\.(?=[0-9])"""), " ")   // "천안.3공단1로96"
         s = s.replace(Regex("""\s+"""), " ").trim()
         return Regex("""[가-힣]+""").replace(s) { splitGlued(it.value) }
     }
@@ -593,7 +600,7 @@ object CallParser {
         return t
     }
 
-    private val JUNK_SEG = Regex("""후불|선불|톨포|톨비|현금|카드|\d+톤|^급|요금|\d+천|\d+원|기사부담""")
+    private val JUNK_SEG = Regex("""후불|선불|톨포|톨비|현금|카드|\d+톤|^급|요금|\d+천|\d+원|기사부담|교통비|^\d+일\s*\d+시|^\d+시""")
 
     private fun stripPrefixes(s: String): String {
         // "탁송)13시출)수원도이치오토월드" → "수원도이치오토월드"
@@ -608,6 +615,8 @@ object CallParser {
 
     private fun cutJunk(s: String): String =
         s.split('/').map { it.trim() }.let { segs ->
+            // "30일9시/용인 금어로276" → 도로명·번지가 있는 조각을 먼저
+            segs.firstOrNull { seg -> seg.isNotEmpty() && !JUNK_SEG.containsMatchIn(seg) && (ROAD.containsMatchIn(seg) || JIBUN.containsMatchIn(seg)) } ?:
             segs.firstOrNull { seg -> seg.isNotEmpty() && seg.any { it in '가'..'힣' } && !JUNK_SEG.containsMatchIn(seg) }
                 ?: segs.first()
         }.split('(').first()

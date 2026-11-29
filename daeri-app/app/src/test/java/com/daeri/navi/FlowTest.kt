@@ -22,11 +22,12 @@ class FlowTest {
     private val KAKAO = "com.kakao.driver"
     private val LOGI = "com.logi.daeri"
     private val TMAP = "com.tmap.driver"
+    private val IDRIVE = "com.idrive.driver"
     private lateinit var svc: CallReaderService
 
     @Before fun setUp() {
         val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
-        for ((pkg, label) in listOf(KAKAO to "카카오T 대리", LOGI to "로지", TMAP to "T맵 대리")) {
+        for ((pkg, label) in listOf(KAKAO to "카카오T 대리", LOGI to "로지", TMAP to "T맵 대리", IDRIVE to "I-Driver")) {
             spm.installPackage(android.content.pm.PackageInfo().apply {
                 packageName = pkg
                 applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label }
@@ -246,5 +247,42 @@ class FlowTest {
         svc.handleScreen(LOGI, listOf("출발지", "안전운행 하세요", "도착지", "좋은 하루 되세요"))
         assertEquals(before, Store.history(ctx).size)
         assertEquals(0, trips().size)
+    }
+
+    /** I-Driver '배차 하시겠습니까?' 탁송 콜 (기사님 화면 사진) → 주소 찾기 글자 / 배차 누르기 전엔 기록 안 함 → [배 차] 누르면 기록 */
+    @Test fun idriveOfferThenDispatch() {
+        val card = listOf("배차 하시겠습니까?", "출발", "SK)T)후불)탁)30일9시/용인.금어로276", "도착", "●[교통비포함]천안.3공단1로96☆",
+            "요금", "55,000", "기타", "원천징수 3.3% 차감", "고객님과의 직선 거리는 15.2KM 입니다.", "제한시간", "2초", "배 차", "취 소")
+        svc.handleScreen(IDRIVE, card)
+        val cur = Store.current(ctx)!!
+        assertEquals("용인시 금어로 276", cur.originQueries.first())
+        assertEquals("천안시 3공단1로 96", cur.destQueries.first())
+        assertTrue(cur.isTakson)
+        assertTrue("[예약] 30일9시" in cur.notes)
+        assertEquals(0, trips().size)
+        svc.handleClick(IDRIVE, listOf("배 차"))
+        val t = trips().single()
+        assertEquals(55000, t.fare); assertEquals("탁송", t.kind)
+    }
+
+    @Test fun idriveOfferCancelled() {
+        val card = listOf("배차 하시겠습니까?", "출발", "SK)T)후불)탁)30일9시/용인.금어로276", "도착", "●[교통비포함]천안.3공단1로96☆",
+            "요금", "55,000", "기타", "원천징수 3.3% 차감", "제한시간", "2초", "배 차", "취 소")
+        svc.handleScreen(IDRIVE, card)
+        svc.handleClick(IDRIVE, listOf("취 소"))
+        assertEquals(0, trips().size)
+    }
+
+    /** I-Driver '6초 자동배차 중' 탁송 콜 — 출발 칸에 거리 "(1,478M)" 가 섞여 있어도 주소 읽기 */
+    @Test fun idriveAutoDispatchWithDistance() {
+        svc.handleScreen(IDRIVE, listOf("6초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(1,478M)NC즉후)탁)1시30분/권선동897-10",
+            "도착", "군포종합폐차장", "요금", "25,000", "기타", "-", "현재위치에서 출발지까지의 거리 : 1.5KM", "※ 거부해도 패널티가 발생하지 않음.",
+            "즉시배차", "바로 배차됩니다", "거부"))
+        val cur = Store.current(ctx)!!
+        assertEquals("권선동 897-10", cur.originQueries.first())
+        assertEquals("군포종합폐차장", cur.destQueries.first())
+        assertTrue(cur.isTakson)
+        assertTrue("현재위치" !in cur.notes)
+        assertEquals(25000, trips().single().fare)   // 자동배차 = 거부 안 하면 배차
     }
 }
