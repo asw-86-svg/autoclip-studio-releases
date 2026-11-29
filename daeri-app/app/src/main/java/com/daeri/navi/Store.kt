@@ -9,7 +9,7 @@ import kotlin.math.abs
 object Store {
     private const val PREFS = "daeri"
     private const val CALLS_FILE = "calls.json"
-    private const val MAX_DUMPS = 40
+    private const val MAX_DUMPS = 80
 
     private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -495,7 +495,9 @@ object Store {
         val msg = if (msg0.firstOrNull()?.isDigit() == true) msg0 else java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date()) + " " + msg0
         // 지난 기록도 남긴다 (최근 50줄) — 콜이 왜 기록 안 됐는지 찾을 때 씀
         val old = p(ctx).getString("statusLog", "").orEmpty()
-        val log = (msg + "\n" + old).lineSequence().take(50).joinToString("\n")
+        // 같은 글이 바로 앞에 또 오면 한 번만 (기록이 한 줄로 도배되지 않게)
+        if (old.lineSequence().firstOrNull()?.substringAfter(' ') == msg.substringAfter(' ')) { p(ctx).edit().putString("status", msg).apply(); return }
+        val log = (msg + "\n" + old).lineSequence().take(150).joinToString("\n")
         p(ctx).edit().putString("status", msg).putString("statusLog", log).apply()
     }
     fun statusLog(ctx: Context): String = p(ctx).getString("statusLog", "").orEmpty()

@@ -271,7 +271,10 @@ class CallReaderService : AccessibilityService() {
             if (!looks) { if (assignedScreen) acceptCurrent(pkg, "배정 완료 화면"); return false }
             val parsed = CallParser.parse(texts, appName(pkg), allowFreeText = false)?.copy(pkg = pkg)
             if (parsed == null || parsed.originRaw.isBlank() || parsed.destRaw.isBlank()) {
-                if (assignedScreen) { acceptCurrent(pkg, "배정 완료 화면"); status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록") }
+                // 이미 수락으로 기록된 콜이면 조용히 (운행 중 배정 화면이 계속 바뀌어 기록이 이 줄로 도배되던 것)
+                if (assignedScreen && Store.current(this)?.let { it.pkg == pkg && it.accepted } != true) {
+                    acceptCurrent(pkg, "배정 완료 화면"); status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록")
+                }
                 return false
             }
             // 출발·도착 둘 다 주소처럼 안 보이면 콜이 아닌 안내 글자 (로지 밤 12시 '우선배차 소속회사그룹…' 등) → 받은 콜 목록에 안 넣음
