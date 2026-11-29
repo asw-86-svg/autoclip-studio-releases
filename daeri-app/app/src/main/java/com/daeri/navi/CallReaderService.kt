@@ -32,6 +32,8 @@ import kotlin.math.abs
 class CallReaderService : AccessibilityService() {
 
     companion object {
+        /** 이벤트 없이도 화면을 다시 읽는 간격 */
+        const val POLL_MS = 500L
         /** 제휴 콜이면 "출 → 도" 의 '도' 옆에 빨간 (제) */
         fun bubbleText(lines: List<String>, partner: Boolean): CharSequence {
             val sb = android.text.SpannableStringBuilder()
@@ -95,15 +97,30 @@ class CallReaderService : AccessibilityService() {
     private val bg = Handler(scanThread.looper)
     @Volatile private var pendingAt = 0L
     private val scanTask = Runnable { pendingAt = 0L; scan() }
+
+    /**
+     * 안전망: 이벤트가 안 와도 0.5초마다 화면에 떠 있는 대리 앱 창을 다시 읽는다.
+     * (다른 앱이 앞에 있을 때 카카오가 위에 띄우는 단독배정 카드처럼, 알림 없이 잠깐 떴다 사라지는 콜을 놓치지 않게)
+     */
+    /** 지금 읽기가 0.5초 안전망에서 온 것인지 (이때는 숨겨진 말풍선을 다시 띄우지 않음) */
+    @Volatile private var polling = false
+    private val pollTask = object : Runnable {
+        override fun run() {
+            if (!detectPaused) { polling = true; runCatching { scan() }; polling = false }
+            bg.postDelayed(this, POLL_MS)
+        }
+    }
     private var bubble: TextView? = null
 
     override fun onServiceConnected() {
         instance = this
+        bg.removeCallbacks(pollTask); bg.postDelayed(pollTask, POLL_MS)
         // 앱을 다시 켰을 때 지난 콜로 빈 '출/도' 말풍선을 띄우지 않는다 (새 콜이 오면 뜸)
     }
 
     override fun onDestroy() {
         hideBubble()
+        bg.removeCallbacks(pollTask)
         scanThread.quitSafely()
         instance = null
         super.onDestroy()
@@ -137,11 +154,13 @@ class CallReaderService : AccessibilityService() {
         // 대리 앱이 알림으로만 콜을 알려줄 때 (화면이 홈이어도)
         if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             if (pkg != null) readNotification(event, pkg)
+            // 대리 앱 알림이 오면 콜 카드가 같이 뜨는 경우가 많다 → 바로 화면도 읽기
+            schedule(0L)
             return
         }
-        // 새 화면·팝업이 뜨면 거의 바로(0.08초), 화면 안 내용이 바뀌는 건 모아서 0.45초에 한 번
+        // 새 화면·팝업이 뜨면 바로(기다림 없이), 화면 안 내용이 바뀌는 건 모아서 0.15초에 한 번
         val windowChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        schedule(if (windowChange) 80L else 450L)
+        schedule(if (windowChange) 0L else 150L)
     }
 
     private fun schedule(delay: Long) {
@@ -197,6 +216,20 @@ class CallReaderService : AccessibilityService() {
                 ex.getCharSequence(k)?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it }
             }
             ex.getCharSequenceArray("android.textLines")?.forEach { l -> l?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it } }
+        }
+        // 알림 모양을 앱이 직접 그린 경우(카카오 단독배정 등): 그 안의 글자까지 꺼내 읽는다
+        (event.parcelableData as? android.app.Notification)?.let { n ->
+            @Suppress("DEPRECATION")
+            listOfNotNull(n.contentView, n.bigContentView, n.headsUpContentView).forEach { rv ->
+                runCatching {
+                    val v = rv.apply(applicationContext, android.widget.FrameLayout(applicationContext))
+                    fun walk(x: android.view.View) {
+                        if (x is android.widget.TextView) x.text?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it }
+                        if (x is android.view.ViewGroup) for (i in 0 until x.childCount) walk(x.getChildAt(i))
+                    }
+                    walk(v)
+                }
+            }
         }
         val uniq = texts.distinct()
         if (uniq.isEmpty()) return
@@ -300,7 +333,8 @@ class CallReaderService : AccessibilityService() {
                     if (now.fare.isEmpty() && filled.fare.isNotEmpty()) status("💰 ${call.source} 요금 읽음: ${filled.fare}")
                 }
                 // 5분 유지 타이머 다시 시작, 말풍선이 숨겨져 있으면 다시 띄운다
-                if (bubbleFor(pkg)) handler.post { keepBubble(); if (bubble == null) { showBubble(); bubbleEta(call) } }
+                // (0.5초 안전망 읽기는 말풍선을 건드리지 않음 — 시간이 지나 숨긴 말풍선이 계속 다시 뜨지 않게)
+                if (bubbleFor(pkg) && !polling) handler.post { keepBubble(); if (bubble == null) { showBubble(); bubbleEta(call) } }
                 return true
             }
             Store.setCurrent(this, call)

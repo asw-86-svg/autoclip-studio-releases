@@ -932,7 +932,7 @@ class MainActivity : Activity() {
                 addView(space(10))
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(10), dp(10), dp(10))
+                    setPadding(dp(12), dp(6), dp(10), dp(6))
                     background = rounded(innerBg, 12)
                     addView(addressBox(h, oneLine = true, showRecv = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(android.widget.ImageView(this@MainActivity).apply {
@@ -940,7 +940,7 @@ class MainActivity : Activity() {
                         scaleType = android.widget.ImageView.ScaleType.CENTER
                         background = rounded(cardBg, 14, line)
                         setOnClickListener { openCall(h) }
-                    }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(8) })
+                    }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(8) })
                 })
             })
         }
@@ -2117,11 +2117,11 @@ class MainActivity : Activity() {
         val d = c.destDisplay.ifEmpty { c.destRaw.replace('\n', ' ') }.ifEmpty { "(없음)" }
         listOfNotNull(dot(blue, "●  $o"), c.via.takeIf { it.isNotBlank() }?.let { dot(0xFFF5A623.toInt(), "●  $it 경유") }, dot(red, "●  $d")).forEach { s ->
             addView(text(s, 15f, white).apply {
-                if (oneLine) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, dp(5)) }
+                if (oneLine) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, dp(1)) }
             })
         }
         // 콜 받은 곳 (내 위치)
-        if (showRecv && c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 13f, grey).apply { maxLines = 1; setPadding(0, dp(3), 0, dp(2)) })
+        if (showRecv && c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 13f, grey).apply { maxLines = 1; setPadding(0, dp(2), 0, 0) })
     }
 
     /** 맨 앞 ● 만 색칠 */
