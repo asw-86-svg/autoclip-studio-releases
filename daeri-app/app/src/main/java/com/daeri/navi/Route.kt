@@ -79,6 +79,17 @@ object Route {
     fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt): String =
         drive(ctx, o, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" }
 
+    /** 도착지가 집에서 이 거리(직선 km) 안이면 '집방향' 콜 */
+    const val HOME_NEAR_KM = 5.0
+
+    /** 도착지 → 집: 걸어서 20분 이하면 "🚶약N분", 넘으면 "🚌약N분" + 거리 (대중교통은 어림값) */
+    fun homeLabel(d: Geo.Pt, home: Geo.Pt): String {
+        val km = straightKm(d, home)
+        val t = toOrigin(km)
+        val min = (t.sec + 59) / 60
+        return (if (t.walk) "🚶약${min}분" else "🚌약${min}분") + " · " + distText((km * 1250).toInt())
+    }
+
     /** 걸어서 이만큼(분) 이하면 도보, 넘으면 대중교통으로 안내 */
     const val WALK_LIMIT_MIN = 20
 

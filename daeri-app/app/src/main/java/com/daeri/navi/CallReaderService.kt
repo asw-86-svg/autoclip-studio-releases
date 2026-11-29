@@ -461,6 +461,15 @@ class CallReaderService : AccessibilityService() {
                     red = perHour >= limit
                     if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
                 }
+                // 3줄: 도착지 → 집 (설정에 집 주소가 있을 때)
+                runCatching {
+                    val home = Store.homePt(this)
+                    val d = if (home != null) Geo.resolve(this, call.destQueries, allowArea = true) else null
+                    if (home != null && d != null) {
+                        val near = Route.straightKm(d, home) <= Route.HOME_NEAR_KM
+                        lines += "도 → 집 " + Route.homeLabel(d, home).substringBefore(" · ") + if (near) " 🏠" else ""
+                    }
+                }
                 if (lines.any { "못 찾음" in it }) status("📍 위치 못 찾음 (출발 ${call.originQueries.firstOrNull()} / 도착 ${call.destQueries.firstOrNull()}) ${Geo.lastError}")
                 handler.post {
                     if (Store.current(this)?.key == call.key) { timeLines = lines; bubbleRed = red; renderBubble() }

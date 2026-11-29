@@ -400,6 +400,12 @@ object Store {
         get() = p(this).getString("home", "").orEmpty()
         set(v) = p(this).edit().putString("home", v).apply()
 
+    private fun homeQueries(ctx: Context) = ctx.homeAddress.trim().let { h -> if (h.isEmpty()) emptyList() else CallParser.candidates(h).ifEmpty { listOf(h) } }
+    /** 설정한 집 위치 (한 번 찾으면 저장됨, 인터넷 사용 — 백그라운드에서) */
+    fun homePt(ctx: Context): Geo.Pt? = homeQueries(ctx).takeIf { it.isNotEmpty() }?.let { runCatching { Geo.resolve(ctx, it, allowArea = true) }.getOrNull() }
+    /** 저장된 집 위치만 (화면 그릴 때) */
+    fun homePtCached(ctx: Context): Geo.Pt? = homeQueries(ctx).takeIf { it.isNotEmpty() }?.let { Geo.cachedOnly(ctx, it) }
+
     var Context.kakaoKey: String
         get() = p(this).getString("kakaoKey", "").orEmpty().ifBlank { BuiltIn.rest }
         set(v) = p(this).edit().putString("kakaoKey", v).apply()

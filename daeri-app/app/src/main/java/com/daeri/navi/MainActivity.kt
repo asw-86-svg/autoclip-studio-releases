@@ -363,6 +363,13 @@ class MainActivity : Activity() {
             addView(menuItem("🚗", "자동운행기록", if (pending > 0) "$pending" else null) { go(Screen.AUTO) })
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
+            addView(divider())
+            addView(menuItem("🏠", "집으로 (대중교통 길안내)", null) {
+                if (homeAddress.isBlank()) { toast("설정에서 집(복귀) 주소를 먼저 저장해 주세요"); go(Screen.SETTINGS) }
+                else AlertDialog.Builder(this@MainActivity).setTitle("집으로: $homeAddress")
+                    .setItems(arrayOf("카카오맵으로", "네이버지도로")) { _, i -> goHome(if (i == 0) App.KAKAO else App.NAVER) }
+                    .setNegativeButton("닫기", null).show()
+            })
             // '직접 입력'·'설정' 메뉴는 뺌 (설정은 오른쪽 위, 문자·카톡 콜은 공유하기로 넣을 수 있음)
         })
 
@@ -585,6 +592,7 @@ class MainActivity : Activity() {
                 if (c.homeCall) addView(homeBadge())
                 if (c.partner) addView(partnerBadge())
                 if (c.tcall) addView(tcallBadge())
+                if (homeBound(c)) addView(homeDirBadge())
                 addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
@@ -598,6 +606,21 @@ class MainActivity : Activity() {
             if (c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
             // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
             if (c.via.isNotBlank()) addView(text(dot(0xFFF5A623.toInt(), "●  경유: ${c.via}"), 14f, white, bold = true).apply { setPadding(0, dp(6), 0, 0) })
+            // 도착지 → 집 (설정에 집 주소가 있을 때, 찾는 대로 채움)
+            if (homeAddress.isNotBlank()) {
+                val homeLine = text("", 13f, 0xFF7FD4A0.toInt(), bold = true).apply { setPadding(0, dp(4), 0, 0); visibility = View.GONE }
+                addView(homeLine)
+                val cc = c
+                Thread {
+                    val home = Store.homePt(this@MainActivity)
+                    val d = home?.let { runCatching { Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true) }.getOrNull() }
+                    if (home != null && d != null) {
+                        val near = Route.straightKm(d, home) <= Route.HOME_NEAR_KM
+                        val s = "🏠 도착지 → 집: " + Route.homeLabel(d, home) + if (near) "  (집방향)" else ""
+                        runOnUiThread { if (homeLine.isAttachedToWindow || !isFinishing) { homeLine.text = s; homeLine.visibility = View.VISIBLE } }
+                    }
+                }.start()
+            }
             // 지도: 출발(파란 핀) / 도착(빨간 핀)
             addView(mapView(c))
 
@@ -911,6 +934,7 @@ class MainActivity : Activity() {
                             if (h.homeCall) addView(homeBadge())
                             if (h.partner) addView(partnerBadge())
                             if (h.tcall) addView(tcallBadge())
+                            if (homeBound(h)) addView(homeDirBadge())
                             if (!h.accepted) addView(badge("수락 전", innerBg, grey).apply {
                                 textSize = 11f; maxLines = 1
                                 setPadding(dp(7), dp(2), dp(7), dp(2))
@@ -984,6 +1008,19 @@ class MainActivity : Activity() {
     private fun partnerBadge() = TextView(this).apply {
         text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2E8B57.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 도착지가 집에서 5km 안인 콜 (저장된 위치만 써서 바로 판단) */
+    private fun homeBound(c: CallInfo): Boolean {
+        val home = Store.homePtCached(this) ?: return false
+        val d = Geo.cachedOnly(this, c.destQueries) ?: return false
+        return Route.straightKm(d, home) <= Route.HOME_NEAR_KM
+    }
+
+    private fun homeDirBadge() = TextView(this).apply {
+        text = "🏠집방향"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2D6A4F.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
@@ -1793,7 +1830,7 @@ class MainActivity : Activity() {
         })
 
         root.addView(card().apply {
-            addView(text("집(복귀) 주소", 13f, grey))
+            addView(text("집(복귀) 주소 — 콜마다 도착지→집 시간, 집방향 콜 표시(5km 안), 홈의 '집으로' 길안내에 씀", 13f, grey))
             val home = edit("예) 경기 수원시 팔달구 효원로 241").apply { setText(homeAddress) }
             addView(home)
             addView(text("수수료율 (%) — 로지 입금액이 없는 콜(콜마너 등) 수수료 자동 계산", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
@@ -1801,6 +1838,8 @@ class MainActivity : Activity() {
             addView(rate)
             addView(button("저장", blue) {
                 homeAddress = home.text.toString().trim()
+                // 집 위치를 미리 찾아 저장 → 받은 콜 목록의 '집방향' 표시가 바로 나옴
+                Thread { Store.homePt(this@MainActivity) }.start()
                 rate.text.toString().toIntOrNull()?.let { commissionRate = it }
                 toast("저장했어요")
             })

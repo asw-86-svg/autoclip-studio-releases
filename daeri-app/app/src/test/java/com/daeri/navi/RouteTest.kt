@@ -45,4 +45,15 @@ class RouteTest {
         // 수수료 20% 먼저: 55,000 − 11,000 − 5,000 = 39,000 ÷ 2시간 = 19,500원 (2만 미만 → 파랑)
         assertEquals(19500, Route.hourly(55000, 5000, 7200, "탁송 톨포", commission = 11000))
     }
+
+    /** 도착지 → 집: 가까우면 도보, 멀면 대중교통 어림 시간 + 거리 */
+    @Test fun homeLabel() {
+        val home = Geo.Pt(37.2600, 127.0300, "", "")
+        val near = Geo.Pt(37.2650, 127.0300, "", "")      // 약 0.55km
+        val far = Geo.Pt(37.1500, 127.0700, "", "")       // 약 12.8km
+        assertTrue(Route.homeLabel(near, home), Route.homeLabel(near, home).startsWith("🚶"))
+        assertTrue(Route.homeLabel(far, home), Route.homeLabel(far, home).startsWith("🚌"))
+        assertTrue(Route.straightKm(near, home) <= Route.HOME_NEAR_KM)
+        assertTrue(Route.straightKm(far, home) > Route.HOME_NEAR_KM)
+    }
 }
