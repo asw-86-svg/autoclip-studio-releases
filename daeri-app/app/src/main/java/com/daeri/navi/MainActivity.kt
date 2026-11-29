@@ -76,6 +76,12 @@ class MainActivity : Activity() {
     private var callWeb: android.webkit.WebView? = null
     /** 콜 상세의 실시간 위치 끄기 */
     private var stopWatch: (() -> Unit)? = null
+    /** 콜 상세를 보는 동안 받은 '지금' 내 위치 (오래된 위치로 계산한 결과가 덮어쓰지 않게) */
+    @Volatile private var liveHere: Geo.Pt? = null
+    /** 출발지 버튼의 작은 🚶/🚌 표시 — 내 위치가 바뀌면 바로 고침 */
+    private val originModeLabels = mutableListOf<TextView>()
+    /** 지금 위치(실시간) → 없으면 5분 안의 최근 위치 */
+    private fun hereNow(): Geo.Pt? = liveHere ?: Loc.lastPt(this, 5)
     private var day: Calendar = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, -6) }
     private var showDump = false
     private var callsShown = 50
@@ -163,7 +169,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Store.onChange = null
-        stopWatch?.invoke(); stopWatch = null
+        stopWatch?.invoke(); stopWatch = null; liveHere = null
     }
 
     override fun onResume() {
@@ -256,7 +262,7 @@ class MainActivity : Activity() {
         // 콜 상세는 지도를 크게 — 아래 여백 줄임
         root.setPadding(dp(12), dp(12), dp(12), if (screen == Screen.CALL) dp(6) else dp(24))
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
-        stopWatch?.invoke(); stopWatch = null; callWeb = null
+        stopWatch?.invoke(); stopWatch = null; callWeb = null; liveHere = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
         // 미리보기(화면 확인용): 퇴근 리포트만 그린다
@@ -553,6 +559,7 @@ class MainActivity : Activity() {
     // ---------------- 콜 상세 ----------------
     private fun renderCallScreen() {
         setTop("콜 상세", true)
+        originModeLabels.clear()
         var c = Store.current(this)
         // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다
         if (c != null && c.fare.isEmpty()) {
@@ -728,7 +735,7 @@ class MainActivity : Activity() {
             contentDescription = "$name $mode"
             addView(android.widget.ImageView(this@MainActivity).apply { setImageDrawable(icon) },
                 android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            addView(TextView(this@MainActivity).apply { text = mode; textSize = 8f },
+            addView(TextView(this@MainActivity).apply { text = mode; textSize = 8f; if (mode == "🚶" || mode == "🚌") originModeLabels += this },
                 android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.BOTTOM))
         }
     }
@@ -792,11 +799,25 @@ class MainActivity : Activity() {
                 if (isFinishing || callWeb !== web) return@runOnUiThread
                 if (loaded) web.evaluateJavascript(call, null) else pending = (pending ?: "") + call
                 // 핀을 보낸 다음에 시간 계산 (순서가 뒤바뀌지 않게)
+                // 출발지 시간은 여러 번 계산될 수 있다(처음 + 내 위치가 바뀔 때마다).
+                // 늦게 끝난 '예전 위치' 계산이 '지금 위치' 결과를 덮어쓰지 않게 번호를 매겨 가장 나중에 시작한 것만 쓴다
+                val seq = java.util.concurrent.atomic.AtomicInteger(0)
+                fun applyOrigin(n: Int, here: Geo.Pt?, info: String) {
+                    if (callWeb !== web || n != seq.get()) return
+                    if (loaded) web.evaluateJavascript("updateInfo('o',${q(info)});", null) else pending = (pending ?: "") + "updateInfo('o',${q(info)});"
+                    if (here != null && o != null) {
+                        val walk = Route.walkSec(Route.straightKm(here, o)) <= Route.WALK_LIMIT_MIN * 60
+                        originModeLabels.forEach { it.text = if (walk) "🚶" else "🚌" }
+                    }
+                }
+                val first = seq.incrementAndGet()
                 Thread {
-                    val (oInfo, dInfo) = pinInfo(c, o, d, Loc.lastPt(this))
+                    val here0 = hereNow()
+                    val (oInfo, dInfo) = pinInfo(c, o, d, here0)
                     runOnUiThread {
                         if (callWeb !== web) return@runOnUiThread
-                        val u = "updateInfo('o',${q(oInfo)});updateInfo('d',${q(dInfo)});"
+                        applyOrigin(first, here0, oInfo)
+                        val u = "updateInfo('d',${q(dInfo)});"
                         if (loaded) web.evaluateJavascript(u, null) else pending = (pending ?: "") + u
                     }
                 }.start()
@@ -805,14 +826,16 @@ class MainActivity : Activity() {
                 var lastCalc: Geo.Pt? = null; var lastAt = 0L
                 stopWatch = Loc.watch(this) { here ->
                     if (callWeb !== web) return@watch
+                    liveHere = here
                     val me = "setMe(${here.lat},${here.lng});"
                     if (loaded) web.evaluateJavascript(me, null) else pending = (pending ?: "") + me
                     val moved = lastCalc?.let { Route.straightKm(it, here) * 1000 } ?: Double.MAX_VALUE
                     if (o != null && (moved > 100 || System.currentTimeMillis() - lastAt > 60_000)) {
                         lastCalc = here; lastAt = System.currentTimeMillis()
+                        val n = seq.incrementAndGet()
                         Thread {
                             val info = originInfo(c, o, here)
-                            runOnUiThread { if (callWeb === web && loaded) web.evaluateJavascript("updateInfo('o',${q(info)});", null) }
+                            runOnUiThread { applyOrigin(n, here, info) }
                         }.start()
                     }
                 }
@@ -1928,10 +1951,11 @@ class MainActivity : Activity() {
 
     /** 출발지 버튼 표시: 걸어갈 거리면 🚶, 아니면 🚌 (모르면 🚌) */
     private fun originIcon(c: CallInfo): String {
+        val here = hereNow()
+        val o = Geo.cachedOnly(this, c.originQueries)
+        if (here != null && o != null) return if (Route.walkSec(Route.straightKm(here, o)) <= Route.WALK_LIMIT_MIN * 60) "🚶" else "🚌"
         if (c.walkMin > 0) return if (c.walkMin <= Route.WALK_LIMIT_MIN) "🚶" else "🚌"
-        val here = Loc.lastPt(this) ?: return "🚌"
-        val o = Geo.cachedOnly(this, c.originQueries) ?: return "🚌"
-        return if (Route.walkSec(Route.straightKm(here, o)) <= Route.WALK_LIMIT_MIN * 60) "🚶" else "🚌"
+        return "🚌"
     }
 
     /** 출발지까지: 걸어서 20분 이하면 도보 길안내, 넘으면 대중교통 (콜카드 도보 시간 → 없으면 내 위치로 계산) */
@@ -1939,10 +1963,11 @@ class MainActivity : Activity() {
         if (c.originQueries.isEmpty()) { toast("주소가 없어요"); return }
         resolveAsync(c.originQueries) { pt ->
             if (pt == null) { toast("정확한 위치를 못 찾아 지도 검색으로 엽니다"); MapLauncher.search(this, app, c.originQueries.first()); return@resolveAsync }
-            val here = Loc.lastPt(this)
+            // 지금 내 위치 기준 (콜카드의 도보 시간은 콜이 왔을 때 기준이라 그다음)
+            val here = hereNow()
             val walk = when {
-                c.walkMin > 0 -> c.walkMin <= Route.WALK_LIMIT_MIN
                 here != null -> Route.walkSec(Route.straightKm(here, pt)) <= Route.WALK_LIMIT_MIN * 60
+                c.walkMin > 0 -> c.walkMin <= Route.WALK_LIMIT_MIN
                 else -> false
             }
             MapLauncher.route(this, app, null, pt, if (walk) Mode.WALK else Mode.TRANSIT)

@@ -187,8 +187,8 @@ class CallParserTest {
             "즉시배차", "바로 배차됩니다", "거부")
         assertTrue(CallParser.looksLikeCall(lines.joinToString("\n")))
         val c = CallParser.parse(lines, "I-Driver", allowFreeText = false)!!
-        assertEquals("당진시 밤절로 2-8", c.originQueries.first())
-        assertEquals("평택시 원원정길 15-17", c.destQueries.first())
+        assertEquals("당진 밤절로 2-8", c.originQueries.first()); assertTrue("당진시 밤절로 2-8" in c.originQueries)
+        assertEquals("평택 원원정길 15-17", c.destQueries.first())
         assertEquals("40,000", c.fare)
         assertTrue("제안 화면은 운행 확정 아님", !c.accepted)
         assertTrue("자동배차 중 화면", c.autoDispatch)
@@ -389,5 +389,11 @@ class CallParserTest {
         assertTrue(CallParser.looksLikeCall("출발지\n...\n도착지"))
         assertTrue(CallParser.looksLikeCall("배정 완료"))
         assertTrue(!CallParser.looksLikeCall("카카오톡 채팅방"))
+    }
+
+    /** 병점은 '시'가 아님 — 카드에 적힌 그대로 "병점 기산로 31-6" 을 먼저 (주소 칸에 '병점시'로 안 보이게) */
+    @Test fun shortAreaNameKeptAsWritten() {
+        val q = CallParser.candidates("SK)탁)30일13시/병점.기산로31-6")
+        assertEquals("병점 기산로 31-6", q.first())
     }
 }

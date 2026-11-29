@@ -255,8 +255,8 @@ class FlowTest {
             "요금", "55,000", "기타", "원천징수 3.3% 차감", "고객님과의 직선 거리는 15.2KM 입니다.", "제한시간", "2초", "배 차", "취 소")
         svc.handleScreen(IDRIVE, card)
         val cur = Store.current(ctx)!!
-        assertEquals("용인시 금어로 276", cur.originQueries.first())
-        assertEquals("천안시 3공단1로 96", cur.destQueries.first())
+        assertEquals("용인 금어로 276", cur.originQueries.first())
+        assertEquals("천안 3공단1로 96", cur.destQueries.first())
         assertTrue(cur.isTakson)
         assertTrue("[예약] 30일9시" in cur.notes)
         assertEquals(0, trips().size)

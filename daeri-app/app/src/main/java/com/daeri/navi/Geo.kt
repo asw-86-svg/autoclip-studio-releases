@@ -16,6 +16,8 @@ object Geo {
 
     private val cache = ConcurrentHashMap<String, Pt>()
     private val misses = ConcurrentHashMap.newKeySet<String>()
+    /** 이번 찾기에서 인터넷·카카오 오류가 있었는지 (오류였으면 '없는 주소'로 기억하지 않고 다음에 다시 찾는다) */
+    private val netErr = ThreadLocal<Boolean>()
 
     /** 후보들을 순서대로 시도해서 처음 찾은 좌표를 돌려준다. 네트워크를 쓰므로 백그라운드에서 호출. */
     /**
@@ -65,10 +67,13 @@ object Geo {
             cache[ck]?.let { return it }
             if (ck in misses) continue
             // 카카오 키가 있으면 카카오 먼저, 그래도 못 찾거나 키 오류면 휴대폰 기본 위치 찾기로
-            val pt = (if (key.isNotEmpty()) kakao(key, "address", q) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null)
+            netErr.set(false)
+            fun tryKakao() = if (key.isNotEmpty()) kakao(key, "address", q) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
+            // 인터넷이 잠깐 끊겼으면 한 번 더
+            val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
                 ?: (near?.let { geocoder(ctx, q, it) } ?: geocoder(ctx, q))
             if (pt != null) { cache[ck] = pt; return pt }
-            misses += ck
+            if (netErr.get() != true) misses += ck
         }
         if (!allowArea) return null
         // 가게 이름은 못 찾았지만 동네 이름은 있으면 그 동네 위치로 (대략)
@@ -136,6 +141,7 @@ object Geo {
         if (code != 200) {
             val err = runCatching { con.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
             lastError = kakaoError(code, err)
+            netErr.set(true)
             return null
         }
         val body = con.inputStream.bufferedReader().use { it.readText() }
@@ -143,6 +149,7 @@ object Geo {
         val label = doc.optString("place_name").ifEmpty { doc.optString("address_name") }
         Pt(doc.getString("y").toDouble(), doc.getString("x").toDouble(), label, q)
     }.onFailure {
+        netErr.set(true)
         lastError = "카카오 연결 오류(인터넷 확인): ${it.javaClass.simpleName} ${it.message.orEmpty().take(60)}"
     }.getOrNull()
 

@@ -537,8 +537,9 @@ object CallParser {
                     val shortCity = clean.substring(0, m.range.first).trim().split(" ").lastOrNull()
                         ?.takeIf { pre.isEmpty() && it.length in 2..3 && it.all { ch -> ch in '가'..'힣' } && !isRegionToken(it) && !it.endsWith("동") }
                     if (shortCity != null) {
-                        out += "${shortCity}시 $road $num"
+                        // "병점 기산로"(병점은 시가 아님)처럼 카드에 적힌 그대로를 먼저 — 주소 칸에도 이게 보임
                         out += "$shortCity $road $num"
+                        out += "${shortCity}시 $road $num"
                     }
                     out += "$pre $road $num".trim()
                     // '당진시대덕1로' → '대덕1로' 처럼 도로명 앞에 붙은 시·군 이름 제거
