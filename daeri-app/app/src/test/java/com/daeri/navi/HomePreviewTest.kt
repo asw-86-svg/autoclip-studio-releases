@@ -1,0 +1,77 @@
+package com.daeri.navi
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import com.daeri.navi.Store.homeAddress
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.json.JSONObject
+import java.io.File
+
+/** 집(복귀) 주소 기능 미리보기: 콜 상세 '도착지 → 집', 🏠집방향 표시, 말풍선 3줄, 홈 '집으로' 메뉴 */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp-xxhdpi")
+class HomePreviewTest {
+    private val ctx get() = RuntimeEnvironment.getApplication()
+    private val out = File("build/screens").apply { mkdirs() }
+
+    /** 찾은 위치를 미리 저장 (인터넷 없이 미리보기) */
+    private fun geo(queries: List<String>, lat: Double, lng: Double) {
+        val k = queries.take(3).joinToString("|")
+        ctx.getSharedPreferences("geo", android.content.Context.MODE_PRIVATE).edit()
+            .putString(k, JSONObject().put("lat", lat).put("lng", lng).put("label", queries.first()).put("q", queries.first()).put("t", System.currentTimeMillis()).toString()).commit()
+    }
+
+    private fun setup() {
+        ctx.homeAddress = "곡반정동 518-5"
+        geo(CallParser.candidates("곡반정동 518-5"), 37.2470, 127.0230)
+    }
+
+    private fun render(name: String, open: String, h: Int, w: Int = 1080) {
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", open)).setup().get()
+        val root = act.window.decorView
+        repeat(3) {
+            Thread.sleep(400)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, w, h)
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val callHome = CallInfo("카카오T 대리", "인계동 영포화로 인계점", "수원시 권선구 권선동 964", listOf("인계동 영포화로 인계점"),
+        listOf("수원시 권선구 권선동 964"), "24,800", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "수원시 팔달구 인계동")
+    private val callFar = CallInfo("카카오T 대리", "진안동 월드메르디앙1단지아파트", "평택시 신장동 송탄소방서", listOf("진안동 월드메르디앙1단지아파트"),
+        listOf("평택시 신장동 송탄소방서"), "28,000", pkg = "com.kakao.driver", partner = true, recvArea = "화성시 병점구 진안동", capturedAt = System.currentTimeMillis() - 600_000)
+
+    @Test fun homePreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        setup()
+        geo(callHome.originQueries, 37.2640, 127.0310); geo(callHome.destQueries, 37.2560, 127.0110)
+        geo(callFar.originQueries, 37.2050, 127.0350); geo(callFar.destQueries, 37.0800, 127.0600)
+        Store.setCurrent(ctx, callFar)
+        Store.setCurrent(ctx, callHome)
+        render("home_call", "call", 2400)
+        render("home_calls", "calls", 1900)
+        render("home_menu", "home", 3300)
+        // 말풍선 3줄
+        val v = CallReaderService.makeBubbleView(ctx)
+        v.text = CallReaderService.bubbleText(listOf("출 - 🚶5분", "출 → 도 🚗18분", "도 → 집 🚶약19분 🏠"), partner = false)
+        v.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        val bmp = Bitmap.createBitmap(v.measuredWidth + 40, v.measuredHeight + 40, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF202020.toInt()); c.translate(20f, 20f); v.draw(c)
+        File(out, "home_bubble.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

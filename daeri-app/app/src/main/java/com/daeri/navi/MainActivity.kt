@@ -583,17 +583,20 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(appIcon(c, size = 36))
                 // 앱 이름은 빼고 아이콘만 (사용자 요청)
-                addView(badge(if (c.accepted) "배정" else "수락 전", innerBg, grey).apply {
-                    textSize = 11f; setPadding(dp(6), dp(1), dp(6), dp(1))
-                    layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
-                })
-                addView(kindBadge(c.isTakson, small = true))
-                if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
-                if (c.homeCall) addView(homeBadge())
-                if (c.partner) addView(partnerBadge())
-                if (c.tcall) addView(tcallBadge())
-                if (homeBound(c)) addView(homeDirBadge())
-                addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+                // 표시들은 남는 칸 안에서만 (요금은 절대 안 잘리게)
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(badge(if (c.accepted) "배정" else "수락 전", innerBg, grey).apply {
+                        textSize = 11f; setPadding(dp(6), dp(1), dp(6), dp(1)); maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
+                    })
+                    addView(kindBadge(c.isTakson, small = true))
+                    if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
+                    if (c.homeCall) addView(homeBadge())
+                    if (c.partner) addView(partnerBadge())
+                    if (c.tcall) addView(tcallBadge())
+                    if (homeBound(c)) addView(homeDirBadge())
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
                 if (c.fare.isNotEmpty()) addView(text(if (fareWon > 0) "${won(fareWon)}원" else c.fare, 20f, blue, bold = true).apply { maxLines = 1 })
@@ -1019,7 +1022,7 @@ class MainActivity : Activity() {
     }
 
     private fun homeDirBadge() = TextView(this).apply {
-        text = "🏠집방향"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        text = "🏠"; textSize = 11f; contentDescription = "집방향"; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2D6A4F.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
