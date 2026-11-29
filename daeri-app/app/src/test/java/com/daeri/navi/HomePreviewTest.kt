@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import com.daeri.navi.Store.homeAddress
+import com.daeri.navi.Store.homeDirMode
+import com.daeri.navi.Store.homeDirFrom
+import com.daeri.navi.Store.homeDirTo
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,5 +76,14 @@ class HomePreviewTest {
         val bmp = Bitmap.createBitmap(v.measuredWidth + 40, v.measuredHeight + 40, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); c.drawColor(0xFF202020.toInt()); c.translate(20f, 20f); v.draw(c)
         File(out, "home_bubble.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** 시간 지정(22시~04시) 설정 화면 + 홈 화면 켜기/끄기 줄 */
+    @Test fun homeDirSettings() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        setup()
+        ctx.homeDirMode = 2; ctx.homeDirFrom = 22; ctx.homeDirTo = 4
+        render("homedir_settings", "settings", 6000)
+        render("homedir_home", "home", 3300)
     }
 }

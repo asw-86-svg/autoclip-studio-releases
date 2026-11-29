@@ -31,6 +31,10 @@ import com.daeri.navi.Store.commissionRate
 import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
+import com.daeri.navi.Store.homeDirMode
+import com.daeri.navi.Store.homeDirFrom
+import com.daeri.navi.Store.homeDirTo
+import com.daeri.navi.Store.homeDirLastOn
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
 import com.daeri.navi.Store.detectPaused
@@ -71,6 +75,8 @@ class MainActivity : Activity() {
     private var logMonth: Calendar = Calendar.getInstance()
     private var logListMode = false
     private var hourOpen = false
+    /** 설정의 집방향 시작/끝 시각 목록 중 펼쳐진 것 ("from" / "to" / null) */
+    private var homeHourOpen: String? = null
     private var reportPreview = false
     /** 콜 상세 지도 (⊙ 버튼으로 출발/도착 확대) */
     private var callWeb: android.webkit.WebView? = null
@@ -364,6 +370,8 @@ class MainActivity : Activity() {
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
             addView(divider())
+            addView(homeDirRow())
+            addView(divider())
             addView(menuItem("🏠", "집으로 (대중교통 길안내)", null) {
                 if (homeAddress.isBlank()) { toast("설정에서 집(복귀) 주소를 먼저 저장해 주세요"); go(Screen.SETTINGS) }
                 else AlertDialog.Builder(this@MainActivity).setTitle("집으로: $homeAddress")
@@ -610,7 +618,7 @@ class MainActivity : Activity() {
             // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
             if (c.via.isNotBlank()) addView(text(dot(0xFFF5A623.toInt(), "●  경유: ${c.via}"), 14f, white, bold = true).apply { setPadding(0, dp(6), 0, 0) })
             // 도착지 → 집 (설정에 집 주소가 있을 때, 찾는 대로 채움)
-            if (homeAddress.isNotBlank()) {
+            if (homeAddress.isNotBlank() && Store.homeDirActive(this@MainActivity, c.capturedAt)) {
                 val homeLine = text("", 13f, 0xFF7FD4A0.toInt(), bold = true).apply { setPadding(0, dp(4), 0, 0); visibility = View.GONE }
                 addView(homeLine)
                 val cc = c
@@ -1016,6 +1024,7 @@ class MainActivity : Activity() {
 
     /** 도착지가 집에서 5km 안인 콜 (저장된 위치만 써서 바로 판단) */
     private fun homeBound(c: CallInfo): Boolean {
+        if (!Store.homeDirActive(this, c.capturedAt)) return false
         val home = Store.homePtCached(this) ?: return false
         val d = Geo.cachedOnly(this, c.destQueries) ?: return false
         return Route.straightKm(d, home) <= Route.HOME_NEAR_KM
@@ -1836,6 +1845,30 @@ class MainActivity : Activity() {
             addView(text("집(복귀) 주소 — 콜마다 도착지→집 시간, 집방향 콜 표시(5km 안), 홈의 '집으로' 길안내에 씀", 13f, grey))
             val home = edit("예) 경기 수원시 팔달구 효원로 241").apply { setText(homeAddress) }
             addView(home)
+            // 집방향 표시(🏠, 도착지→집 시간): 끔 / 항상 / 시간 지정 — 홈 화면에서도 켜고 끌 수 있음
+            addView(text("집방향 표시 (🏠 · 도착지→집 시간)", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            fun keepHome() { home.text.toString().trim().let { if (it != homeAddress) homeAddress = it } }
+            addView(row(listOf("끔" to 0, "항상" to 1, "시간 지정" to 2).map { (label, m) ->
+                button(label, if (homeDirMode == m) blue else innerBg, white) { keepHome(); homeDirMode = m; homeHourOpen = null; render() }
+                    .apply { textSize = 15f; minHeight = dp(46) }
+            }))
+            if (homeDirMode == 2) {
+                fun pick(which: String, cur: Int) = button((if (which == "from") "시작 " else "끝 ") + "%02d시  ".format(cur) + if (homeHourOpen == which) "▲" else "▼", innerBg) {
+                    keepHome(); homeHourOpen = if (homeHourOpen == which) null else which; render()
+                }.apply { textSize = 15f; minHeight = dp(46); background = rounded(innerBg, 12, line) }
+                addView(row(listOf(pick("from", homeDirFrom), pick("to", homeDirTo))))
+                homeHourOpen?.let { which ->
+                    val cur = if (which == "from") homeDirFrom else homeDirTo
+                    // 0~23시를 6칸씩 4줄로
+                    for (r in 0 until 4) addView(row((r * 6 until r * 6 + 6).map { h ->
+                        button("%02d".format(h), if (h == cur) blue else innerBg, white) {
+                            if (which == "from") homeDirFrom = h else homeDirTo = h
+                            homeHourOpen = null; render()
+                        }.apply { textSize = 14f; minHeight = dp(40) }
+                    }))
+                }
+                addView(text("%02d시부터 %02d시 전까지 받은 콜에만 🏠 표시 (자정을 넘겨도 돼요, 예: 22시~04시)".format(homeDirFrom, homeDirTo), 12f, grey))
+            }
             addView(text("수수료율 (%) — 로지 입금액이 없는 콜(콜마너 등) 수수료 자동 계산", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
             val rate = edit("20").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(commissionRate.toString()) }
             addView(rate)
@@ -2137,6 +2170,30 @@ class MainActivity : Activity() {
     private fun divider() = View(this).apply {
         setBackgroundColor(line)
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { leftMargin = dp(84); rightMargin = dp(16) }
+    }
+
+    private fun homeDirText() = when (homeDirMode) {
+        1 -> "켜짐 (항상)"
+        2 -> "켜짐 (%02d시~%02d시)".format(homeDirFrom, homeDirTo)
+        else -> "꺼짐"
+    }
+
+    /** 홈 화면: 🏠 집방향 표시 [켜기/끄기] — 켜면 설정에서 고른 방식(항상 / 시간 지정)으로 */
+    private fun homeDirRow() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        addView(iconBox("🧭"))
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0)
+            addView(text("집방향 표시", 18f, white, bold = true))
+            addView(text(homeDirText() + if (homeAddress.isBlank()) " · 설정에 집 주소 필요" else "", 13f, if (homeDirMode != 0) 0xFF7FD4A0.toInt() else grey))
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val on = homeDirMode != 0
+        addView(button(if (on) "끄기" else "켜기", if (on) innerBg else blue, white) {
+            homeDirMode = if (on) 0 else homeDirLastOn
+            toast("집방향 표시 " + homeDirText()); render()
+        }.apply { textSize = 15f; minHeight = dp(44); background = rounded(if (on) innerBg else blue, 12, if (on) line else null) },
+            LinearLayout.LayoutParams(dp(84), WRAP_CONTENT))
     }
 
     private fun menuItem(emoji: String, label: String, badgeText: String?, onClick: () -> Unit) = LinearLayout(this).apply {

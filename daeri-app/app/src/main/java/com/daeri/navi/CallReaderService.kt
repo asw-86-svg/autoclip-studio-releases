@@ -463,7 +463,7 @@ class CallReaderService : AccessibilityService() {
                 }
                 // 3줄: 도착지 → 집 (설정에 집 주소가 있을 때)
                 runCatching {
-                    val home = Store.homePt(this)
+                    val home = if (Store.homeDirActive(this)) Store.homePt(this) else null
                     val d = if (home != null) Geo.resolve(this, call.destQueries, allowArea = true) else null
                     if (home != null && d != null) {
                         val near = Route.straightKm(d, home) <= Route.HOME_NEAR_KM

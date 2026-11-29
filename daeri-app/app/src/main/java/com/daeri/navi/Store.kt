@@ -400,6 +400,30 @@ object Store {
         get() = p(this).getString("home", "").orEmpty()
         set(v) = p(this).edit().putString("home", v).apply()
 
+    /** 집방향 표시: 0 끔 / 1 항상 / 2 시간 지정 (homeDirFrom 시 ~ homeDirTo 시 전까지) */
+    var Context.homeDirMode: Int
+        get() = p(this).getInt("homeDirMode", 1)
+        set(v) { p(this).edit().putInt("homeDirMode", v).apply(); if (v != 0) p(this).edit().putInt("homeDirLastOn", v).apply() }
+    /** 홈 화면에서 켤 때 돌아갈 방식 (항상 / 시간 지정) */
+    val Context.homeDirLastOn: Int get() = p(this).getInt("homeDirLastOn", 1)
+    var Context.homeDirFrom: Int
+        get() = p(this).getInt("homeDirFrom", 0)
+        set(v) = p(this).edit().putInt("homeDirFrom", v.coerceIn(0, 23)).apply()
+    var Context.homeDirTo: Int
+        get() = p(this).getInt("homeDirTo", 6)
+        set(v) = p(this).edit().putInt("homeDirTo", v.coerceIn(0, 23)).apply()
+
+    /** 이 시각(콜 받은 시각 등)에 집방향 표시를 보여줄지 */
+    fun homeDirActive(ctx: Context, at: Long = System.currentTimeMillis()): Boolean = when (ctx.homeDirMode) {
+        1 -> true
+        2 -> {
+            val h = java.util.Calendar.getInstance().apply { timeInMillis = at }.get(java.util.Calendar.HOUR_OF_DAY)
+            val f = ctx.homeDirFrom; val t = ctx.homeDirTo
+            when { f == t -> true; f < t -> h in f until t; else -> h >= f || h < t }   // 22시~04시 처럼 자정을 넘겨도
+        }
+        else -> false
+    }
+
     private fun homeQueries(ctx: Context) = ctx.homeAddress.trim().let { h -> if (h.isEmpty()) emptyList() else CallParser.candidates(h).ifEmpty { listOf(h) } }
     /** 설정한 집 위치 (한 번 찾으면 저장됨, 인터넷 사용 — 백그라운드에서) */
     fun homePt(ctx: Context): Geo.Pt? = homeQueries(ctx).takeIf { it.isNotEmpty() }?.let { runCatching { Geo.resolve(ctx, it, allowArea = true) }.getOrNull() }

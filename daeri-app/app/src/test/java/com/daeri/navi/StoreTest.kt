@@ -187,4 +187,18 @@ class StoreTest {
         Store.setCurrent(ctx, c.copy(capturedAt = now + 1000))   // 같은 콜 다시 읽음
         assertEquals("도보 150m(약2분)", Store.current(ctx)!!.oInfoAtCall)
     }
+
+    /** 집방향 표시: 끔 / 항상 / 시간 지정(자정 넘김 포함) */
+    @Test fun homeDirWindow() {
+        fun at(h: Int) = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, 30) }.timeInMillis
+        with(Store) {
+            ctx.homeDirMode = 0; assertTrue(!homeDirActive(ctx, at(2)))
+            ctx.homeDirMode = 1; assertTrue(homeDirActive(ctx, at(14)))
+            ctx.homeDirMode = 2; ctx.homeDirFrom = 1; ctx.homeDirTo = 5
+            assertTrue(homeDirActive(ctx, at(3))); assertTrue(!homeDirActive(ctx, at(5))); assertTrue(!homeDirActive(ctx, at(23)))
+            ctx.homeDirFrom = 22; ctx.homeDirTo = 4
+            assertTrue(homeDirActive(ctx, at(23))); assertTrue(homeDirActive(ctx, at(2))); assertTrue(!homeDirActive(ctx, at(12)))
+            ctx.homeDirMode = 0; assertEquals(2, ctx.homeDirLastOn)   // 홈에서 다시 켜면 시간 지정으로
+        }
+    }
 }
