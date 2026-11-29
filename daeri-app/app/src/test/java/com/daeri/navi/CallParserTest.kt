@@ -396,4 +396,15 @@ class CallParserTest {
         val q = CallParser.candidates("SK)탁)30일13시/병점.기산로31-6")
         assertEquals("병점 기산로 31-6", q.first())
     }
+
+    /** 주소 앞 출발 시각 → 예약 표시 (로지 "13시출", I-Driver "30일9시", "1시30분") */
+    @Test fun timeNoteFromPrefix() {
+        assertEquals("13시출", CallParser.timeNote("탁송)13시출)수원도이치오토월드"))
+        assertEquals("30일9시", CallParser.timeNote("SK)T)후불)탁)30일9시/용인.금어로276"))
+        assertEquals("1시30분", CallParser.timeNote("자배)(1,478M)NC즉후)탁)1시30분/권선동897-10"))
+        assertEquals(null, CallParser.timeNote("권선동897-10"))
+        assertEquals(null, CallParser.timeNote("수원시 권선구 매송고색로 882"))
+        val c = CallParser.parse(listOf("출발지", "탁송)13시출)수원도이치오토월드", "도착지", "경기 오산시 지곶길 33-12", "요금", "30,000"), "로지")!!
+        assertTrue(c.notes, "[예약] 13시출" in c.notes)
+    }
 }

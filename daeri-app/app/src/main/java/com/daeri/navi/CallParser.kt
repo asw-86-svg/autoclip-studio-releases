@@ -163,8 +163,8 @@ object CallParser {
         return parseAll(lines, source, allowFreeText)?.let {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()
-            // I-Driver "SK)T)후불)탁)30일9시/용인.금어로276" → 앞의 "30일9시" 는 예약 시각
-            val when2 = Regex("""(?:^|[)/])\s*((?:\d{1,2}일\s*)?\d{1,2}시(?:\s*\d{1,2}분)?)(?=\s*[/)])""").find(it.originRaw)?.groupValues?.get(1)
+            // 주소 앞에 적힌 출발 시각: I-Driver "SK)T)후불)탁)30일9시/…", 로지 "탁송)13시출)…", "1시30분/…"
+            val when2 = timeNote(it.originRaw) ?: timeNote(it.destRaw)
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
             it.copy(recommended = it.recommended || rec, partner = it.partner || partner, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
@@ -189,6 +189,11 @@ object CallParser {
         }
         return ""
     }
+
+    /** "30일9시", "13시출", "1시30분", "18:00", "30일18시-19시출발" 처럼 시각만 적힌 조각 */
+    private val TIME_SEG = Regex("""^(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
+    fun timeNote(raw: String): String? =
+        clean(raw).split(')', '/', ']', '[').map { it.trim() }.firstOrNull { TIME_SEG.matches(it) }
 
     private val GLUED_REGION = Regex("""([가-힣]{1,4}(?:시|군|구|읍|면))(?=[가-힣]{2,}(?:로|길)\s*\d)""")
 
