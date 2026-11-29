@@ -374,9 +374,7 @@ class MainActivity : Activity() {
             addView(divider())
             addView(menuItem("🏠", "집으로 (대중교통 길안내)", null) {
                 if (homeAddress.isBlank()) { toast("설정에서 집(복귀) 주소를 먼저 저장해 주세요"); go(Screen.SETTINGS) }
-                else AlertDialog.Builder(this@MainActivity).setTitle("집으로: $homeAddress")
-                    .setItems(arrayOf("카카오맵으로", "네이버지도로")) { _, i -> goHome(if (i == 0) App.KAKAO else App.NAVER) }
-                    .setNegativeButton("닫기", null).show()
+                else homeAppPicker()
             })
             // '직접 입력'·'설정' 메뉴는 뺌 (설정은 오른쪽 위, 문자·카톡 콜은 공유하기로 넣을 수 있음)
         })
@@ -2170,6 +2168,34 @@ class MainActivity : Activity() {
     private fun divider() = View(this).apply {
         setBackgroundColor(line)
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { leftMargin = dp(84); rightMargin = dp(16) }
+    }
+
+    /** 집으로: 카카오맵 / 네이버지도 앱 아이콘을 눌러서 고르기 */
+    private fun homeAppPicker() {
+        var dlg: AlertDialog? = null
+        fun appTile(pkg: String, name: String, app: App) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = rounded(innerBg, 16)
+            val icon = iconCache.getOrPut(pkg) { runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull() }
+            if (icon != null) addView(android.widget.ImageView(this@MainActivity).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(64), dp(64)))
+            else addView(text(name.take(1), 30f, white, bold = true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(64), dp(64)))
+            addView(text(name, 13f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+            setOnClickListener { dlg?.dismiss(); goHome(app) }
+            contentDescription = "$name 으로 집까지 길안내"
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(8))
+            addView(text("🏠 집으로", 18f, white, bold = true))
+            addView(text(homeAddress, 13f, grey).apply { setPadding(0, 0, 0, dp(14)) })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(appTile(MapLauncher.KAKAO, "카카오맵", App.KAKAO), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+                addView(appTile(MapLauncher.NAVER, "네이버지도", App.NAVER), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            })
+        }
+        dlg = AlertDialog.Builder(this).setView(body).setNegativeButton("닫기", null).show()
     }
 
     private fun homeDirText() = when (homeDirMode) {

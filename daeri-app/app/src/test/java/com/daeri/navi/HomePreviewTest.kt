@@ -86,4 +86,27 @@ class HomePreviewTest {
         render("homedir_settings", "settings", 6000)
         render("homedir_home", "home", 3300)
     }
+
+    /** '집으로' 누르면 뜨는 앱 아이콘 고르기 창 */
+    @Test fun homeAppPicker() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        setup()
+        val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        for ((pkg, file) in listOf(MapLauncher.KAKAO to "kakaomap", MapLauncher.NAVER to "navermap")) {
+            spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+            spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$file.png"))))
+        }
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "home")).setup().get()
+        val m = MainActivity::class.java.getDeclaredMethod("homeAppPicker").apply { isAccessible = true }
+        m.invoke(act)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val dlg = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val v = dlg.window!!.decorView
+        val w = 960
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, w, v.measuredHeight)
+        val bmp = Bitmap.createBitmap(w, v.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
+        File(out, "home_picker.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }
