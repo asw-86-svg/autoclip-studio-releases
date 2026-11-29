@@ -85,7 +85,7 @@
       },
       fit: function () {
         if (lastPts.length == 1) map.setView([lastPts[0][0], lastPts[0][1]], 15);
-        else if (lastPts.length == 2) map.fitBounds([[lastPts[0][0], lastPts[0][1]], [lastPts[1][0], lastPts[1][1]]], {padding: [50, 50]});
+        else if (lastPts.length >= 2) map.fitBounds(lastPts.map(function (p) { return [p[0], p[1]]; }), {padding: [50, 50]});
       }
     };
     if (queued) { var q = queued; queued = null; setPoints.apply(null, q); }
@@ -127,7 +127,7 @@
           },
           fit: function () {
             if (lastPts.length == 1) { map.setLevel(4); map.setCenter(new km.LatLng(lastPts[0][0], lastPts[0][1])); }
-            else if (lastPts.length == 2) {
+            else if (lastPts.length >= 2) {
               var b = new km.LatLngBounds();
               lastPts.forEach(function (p) { b.extend(new km.LatLng(p[0], p[1])); });
               map.setBounds(b, 90, 70, 50, 70);
@@ -153,6 +153,17 @@
     if (why) { msg.textContent = (olat == null ? '출발지' : '도착지') + ' 위치를 못 찾았어요\n' + why; msg.style.whiteSpace = 'pre-line'; msg.style.top = 'auto'; msg.style.bottom = '8px'; msg.style.background = 'rgba(0,0,0,.6)'; msg.style.padding = '6px'; }
     else msg.style.display = 'none';
     lastPts = pts;
+    impl.fit();
+    var vq = viaQ; viaQ = [];
+    vq.forEach(function (v) { addVia(v[0], v[1], v[2]); });
+  }
+
+  // 경유지: setPoints 다음에 addVia(위도, 경도, 이름) — 주황 핀, 출발·도착·경유가 다 보이게 다시 맞춤
+  var viaQ = [];
+  function addVia(lat, lng, name) {
+    if (!impl || queued) { viaQ.push([lat, lng, name]); return; }
+    lastPts.push([lat, lng, '#F5A623', '경유', name || '', 'v' + lastPts.length, '']);
+    impl.set(lastPts);
     impl.fit();
   }
 

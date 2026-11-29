@@ -15,6 +15,7 @@ const OUT = process.argv[3] || 'map.png';
   });
   await p.goto('https://appassets.androidplatform.net/assets/map.html?dark=' + (process.env.DARK || '1') + (KEY ? '&kakao=' + KEY : ''));
   await p.evaluate(() => setPoints(37.25071, 127.07859, 37.20566, 127.11239, '', '수원시 영통구 영통동 1012-4', '화성시 동탄구 영천동 701-12', '도보 710m(약12분)', '약 23분 운행'));
+  if (process.env.VIA) await p.evaluate(() => addVia(37.2335, 127.0905, '망포동'));
   await p.evaluate(() => { setMe(37.2470, 127.0750); updateInfo('o', '도보 450m(약8분)'); });
   const me = await p.evaluate(() => document.querySelectorAll('.me').length);
   console.log('me-dot:', me);

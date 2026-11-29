@@ -48,6 +48,7 @@ echo "$all" | grep -q 'me-dot: 1' && ok "내 위치 점" || bad "내 위치 점 
 echo "$all" | grep -q 'focus-callout: 1' && ok "⌖ 확대 + 주소 말풍선" || bad "⌖ 확대 말풍선 안 보임"
 r=$(node tools/map_check.js "BADKEY" "$OUT/map_bad.png" 2>&1 | grep '^{' | head -1); echo "$r" | grep -q '"leaflet":true' && echo "$r" | grep -q '"pins":2' && ok "잘못된 키 → 기본 지도로 바뀜" || bad "잘못된 키: $r"
 r=$(node tools/map_check.js "$JS" "$OUT/map_kakao.png" 2>&1 | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"pins":2' && ok "카카오 지도 + 핀 2개" || bad "카카오 지도: $r (인터넷 막힘이면 휴대폰에서 확인)"
+r=$(VIA=1 node tools/map_check.js "$JS" "$OUT/map_via.png" 2>&1 | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"pins":3' && ok "카카오 지도 + 경유 핀 (3개)" || bad "경유 핀: $r"
 
 echo "4) 카카오 주소 찾기 (내장 REST 키)"
 REST=$(python3 - <<'PY'

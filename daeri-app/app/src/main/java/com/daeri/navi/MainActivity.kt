@@ -594,6 +594,8 @@ class MainActivity : Activity() {
                 addView(text("🗓 예약 " + r.removePrefix("[예약]").trim(), 13f, 0xFFF5A623.toInt(), bold = true).apply { setPadding(0, dp(6), 0, 0) })
             }
             if (c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
+            // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
+            if (c.via.isNotBlank()) addView(text(dot(0xFFF5A623.toInt(), "●  경유: ${c.via}"), 14f, white, bold = true).apply { setPadding(0, dp(6), 0, 0) })
             // 지도: 출발(파란 핀) / 도착(빨간 핀)
             addView(mapView(c))
 
@@ -794,7 +796,11 @@ class MainActivity : Activity() {
             fun q(t: String) = "'" + t.replace("\\", "").replace("'", "").replace("\n", " ") + "'"
             // 핀부터 바로 찍고, 걸리는 시간(길찾기)은 계산되는 대로 붙인다
             val quick = pinInfoQuick(c)
-            val call = "setPoints(${js(o)},${js(d)},'$why',${q(c.originDisplay.ifEmpty { c.originRaw })},${q(c.destDisplay.ifEmpty { c.destRaw })},${q(quick.first)},${q(quick.second)});"
+            // 경유지: "서정동, 가수동" → 한 곳씩 찾아서 주황 핀 (동네 이름만 있으면 대략 위치)
+            val vias = c.via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.length >= 2 }.take(3).mapNotNull { v ->
+                runCatching { Geo.resolve(this, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()?.let { p -> "addVia(${p.lat},${p.lng},${q(v)});" }
+            }
+            val call = "setPoints(${js(o)},${js(d)},'$why',${q(c.originDisplay.ifEmpty { c.originRaw })},${q(c.destDisplay.ifEmpty { c.destRaw })},${q(quick.first)},${q(quick.second)});" + vias.joinToString("")
             runOnUiThread {
                 if (isFinishing || callWeb !== web) return@runOnUiThread
                 if (loaded) web.evaluateJavascript(call, null) else pending = (pending ?: "") + call
@@ -2075,7 +2081,7 @@ class MainActivity : Activity() {
         setPadding(0, dp(4), 0, dp(4))
         val o = c.originDisplay.ifEmpty { c.originRaw.replace('\n', ' ') }.ifEmpty { "(없음)" }
         val d = c.destDisplay.ifEmpty { c.destRaw.replace('\n', ' ') }.ifEmpty { "(없음)" }
-        listOf(dot(blue, "●  $o"), dot(red, "●  $d")).forEach { s ->
+        listOfNotNull(dot(blue, "●  $o"), c.via.takeIf { it.isNotBlank() }?.let { dot(0xFFF5A623.toInt(), "●  $it 경유") }, dot(red, "●  $d")).forEach { s ->
             addView(text(s, 15f, white).apply {
                 if (oneLine) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, dp(5)) }
             })

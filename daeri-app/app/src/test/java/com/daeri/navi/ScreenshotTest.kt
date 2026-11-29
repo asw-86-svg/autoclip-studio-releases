@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -222,6 +222,12 @@ class ScreenshotTest {
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerCallTmap() = callKakaoAt("in_call_tmap", 2460, 2115,
         CallInfo("T맵대리", "구월동 제은교회", "수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔", listOf("구월동 제은교회"),
             listOf("수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔"), "32,800", pkg = "com.tmap.driver", recvArea = "남동구 구월동"))
+
+    /** 경유지 있는 카카오 콜 (기사님 화면 사진의 콜 + 경유) */
+    @Test fun callVia() = callKakaoAt("call_via", 2673, 1080,
+        CallInfo("카카오T 대리", "인계동 영포화로 인계점", "경기 화성 병점구 기산동 행복마을참누리에듀파크아파트", listOf("인계동 영포화로 인계점"),
+            listOf("경기 화성 병점구 기산동 행복마을참누리에듀파크아파트"), "24,800", accepted = true, pkg = "com.kakao.driver", solo = "프로 단독배정",
+            via = "망포동", recvArea = "수원시 팔달구 인계동"))
 
     private fun callKakaoAt(name: String, h: Int, w: Int, call: CallInfo? = null) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
