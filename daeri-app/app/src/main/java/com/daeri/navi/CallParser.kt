@@ -26,6 +26,8 @@ data class CallInfo(
     val recommended: Boolean = false,
     /** 카카오 '제휴' 콜 */
     val partner: Boolean = false,
+    /** 카카오 'T 전화' 콜 (카드에 "T 전화 | 약 17분 운행") */
+    val tcall: Boolean = false,
     /** 경유지 ("서정동, 가수동 경유") */
     val via: String = "",
     /** 콜카드에 적힌 출발지까지 도보 시간(분)·거리(km) — 카카오 "도보 1.0km / 약 16분" */
@@ -54,7 +56,7 @@ data class CallInfo(
     fun filledFrom(o: CallInfo): CallInfo = if (o.key != key) this else copy(
         fare = fare.ifEmpty { o.fare }, deposit = deposit.ifEmpty { o.deposit },
         phones = phones.ifEmpty { o.phones }, notes = notes.ifBlank { o.notes }, pkg = pkg.ifEmpty { o.pkg },
-        recommended = recommended || o.recommended, partner = partner || o.partner, via = via.ifEmpty { o.via },
+        recommended = recommended || o.recommended, partner = partner || o.partner, tcall = tcall || o.tcall, via = via.ifEmpty { o.via },
         walkMin = if (walkMin > 0) walkMin else o.walkMin, walkKm = if (walkMin > 0) walkKm else o.walkKm,
         driveMin = if (driveMin > 0) driveMin else o.driveMin,
         solo = solo.ifEmpty { o.solo }, homeCall = homeCall || o.homeCall,
@@ -137,6 +139,8 @@ object CallParser {
         if (isListScreen(lines)) return null
         val rec = lines.any { "추천가" in norm(it) }
         val partner = lines.any { "제휴" in norm(it) }
+        // 'T 전화 | 약 17분 운행' 줄 (제휴 자리와 같음)
+        val tcall = lines.any { norm(it).let { n -> n == "T전화" || (n.startsWith("T전화") && ("운행" in n || '|' in n)) } }
         // 콜카드에 시간이 적혀 있으면 그대로 쓴다
         val walk = lines.firstNotNullOfOrNull { Regex("""도보\s*([\d.]+)\s*(km|m)\s*[/(]?\s*약?\s*(\d+)\s*분""", RegexOption.IGNORE_CASE).find(it) }
         var walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0
@@ -171,7 +175,7 @@ object CallParser {
             // 주소 앞에 적힌 출발 시각: I-Driver "SK)T)후불)탁)30일9시/…", 로지 "탁송)13시출)…", "1시30분/…"
             val when2 = timeNote(it.originRaw) ?: timeNote(it.destRaw)
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
-            it.copy(recommended = it.recommended || rec, partner = it.partner || partner, fare = it.fare.ifEmpty { fareNear(lines) },
+            it.copy(recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }

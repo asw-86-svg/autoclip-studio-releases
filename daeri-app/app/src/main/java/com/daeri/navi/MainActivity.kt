@@ -584,6 +584,7 @@ class MainActivity : Activity() {
                 if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
                 if (c.homeCall) addView(homeBadge())
                 if (c.partner) addView(partnerBadge())
+                if (c.tcall) addView(tcallBadge())
                 addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
@@ -909,6 +910,7 @@ class MainActivity : Activity() {
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
                             if (h.homeCall) addView(homeBadge())
                             if (h.partner) addView(partnerBadge())
+                            if (h.tcall) addView(tcallBadge())
                             if (!h.accepted) addView(badge("수락 전", innerBg, grey).apply {
                                 textSize = 11f; maxLines = 1
                                 setPadding(dp(7), dp(2), dp(7), dp(2))
@@ -982,6 +984,13 @@ class MainActivity : Activity() {
     private fun partnerBadge() = TextView(this).apply {
         text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2E8B57.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 카카오 'T 전화' 콜 표시 (하늘색) */
+    private fun tcallBadge() = TextView(this).apply {
+        text = "T전화"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF1E88E5.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
@@ -1305,6 +1314,7 @@ class MainActivity : Activity() {
                         setPadding(dp(6), dp(1), dp(6), dp(1)); background = rounded(0xFF2E8B57.toInt(), 6)
                         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
                     })
+                    if (t.tcall) addView(tcallBadge().apply { textSize = 10f; setPadding(dp(6), dp(1), dp(6), dp(1)) })
                 })
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(LinearLayout(this@MainActivity).apply {
@@ -1609,7 +1619,7 @@ class MainActivity : Activity() {
                 commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode,
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
-                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false,
+                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false,
             ))
             toast(if (t != null && !t.confirmed) "운행일지에 추가했어요" else "저장했어요")
             go(editBack)

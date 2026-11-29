@@ -297,4 +297,16 @@ class FlowTest {
         assertEquals("평택시 신장동 송탄소방서", cur.destRaw)
         assertEquals(28000, CallParser.won(cur.fare))
     }
+
+    /** 카카오 'T 전화' 콜카드 (기사님 화면 사진) → T전화 표시, 수락하면 운행기록에도 */
+    @Test fun kakaoTcall() {
+        svc.handleScreen(KAKAO, listOf("콜 대기", "콜 수요 지도", "리스트 설정", "프로 단독배정 적용중.", "출발", "도보 8.4km(약168분 )", "도착", "약 17분 운행",
+            "출발", "수원시권선구 권선동 권선동 964", "도착", "화성시병점구 진안동 월드메르디앙1단지아파트", "T 전화 | 약 17분 운행",
+            "실제 \n 수익", "카드 | 확정 | 16,000", "무료보험", "닫기", "수락"))
+        val cur = Store.current(ctx)!!
+        assertTrue(cur.tcall); assertTrue(!cur.partner)
+        assertEquals(16000, CallParser.won(cur.fare))
+        svc.handleClick(KAKAO, listOf("수락"))
+        assertTrue(trips().single().tcall)
+    }
 }
