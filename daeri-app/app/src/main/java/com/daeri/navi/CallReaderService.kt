@@ -322,6 +322,13 @@ class CallReaderService : AccessibilityService() {
                 Store.setRecvLoc(this, call.key, area, here.lat, here.lng)
                 // 콜 포인트: 받은 곳 + 출발지(손님 위치) 동네
                 val o = runCatching { Geo.resolve(this, call.originQueries, allowArea = true) }.getOrNull()
+                // 콜 받을 때 시간: 대기위치 → 출발지 (콜카드에 도보 시간이 있으면 그걸 씀), 출발지 → 도착지 (콜카드에 운행 시간이 있으면 그걸 씀)
+                runCatching {
+                    val d = runCatching { Geo.resolve(this, call.destQueries) }.getOrNull()
+                    val oInfo = if (o != null && !o.label.endsWith("(대략)") && call.walkMin !in 1..Route.WALK_LIMIT_MIN) Route.originLabel(this, here, o) else ""
+                    val dInfo = if (o != null && d != null && call.driveMin == 0) Route.destLabel(this, o, d) else ""
+                    if (oInfo.isNotEmpty() || dInfo.isNotEmpty()) Store.setTimesAtCall(this, call.key, oInfo, dInfo)
+                }
                 val oArea = o?.let { runCatching { Geo.areaName(this, it.lat, it.lng) }.getOrDefault("") }.orEmpty()
                 runCatching {
                     CallPoints.upsert(this, call) { p ->

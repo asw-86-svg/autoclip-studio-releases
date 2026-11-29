@@ -175,4 +175,16 @@ class StoreTest {
         Store.deleteTrip(ctx, 77)
         assertEquals(1, Store.trash(ctx).size)
     }
+
+    /** 콜 받을 때 계산한 시간은 저장되고, 나중에 같은 콜을 다시 읽어도 바뀌지 않는다 */
+    @Test fun timesAtCallKept() {
+        val c = call("인계동 영포화로 인계점", "경기 화성 병점구 기산동 행복마을참누리에듀파크아파트", "24,800", accepted = false)
+        Store.setCurrent(ctx, c)
+        Store.setTimesAtCall(ctx, c.key, "도보 150m(약2분)", "약 20분 운행 · 9.8km")
+        Store.setTimesAtCall(ctx, c.key, "🚗 약 13분 · 6.2km", "약 35분 운행 · 9.8km")   // 나중 값은 무시
+        assertEquals("도보 150m(약2분)", Store.current(ctx)!!.oInfoAtCall)
+        assertEquals("약 20분 운행 · 9.8km", Store.history(ctx).first().dInfoAtCall)
+        Store.setCurrent(ctx, c.copy(capturedAt = now + 1000))   // 같은 콜 다시 읽음
+        assertEquals("도보 150m(약2분)", Store.current(ctx)!!.oInfoAtCall)
+    }
 }

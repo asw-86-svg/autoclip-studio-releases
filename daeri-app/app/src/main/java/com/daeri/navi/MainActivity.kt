@@ -636,6 +636,7 @@ class MainActivity : Activity() {
         val oInfo = if (o != null) originInfo(c, o, here) else ""
         val dInfo = when {
             c.driveMin > 0 -> "약 ${c.driveMin}분 운행"
+            c.dInfoAtCall.isNotEmpty() -> c.dInfoAtCall
             o != null && d != null -> Route.drive(this, o, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${dist(r.meters)}" }
             else -> ""
         }
@@ -651,6 +652,7 @@ class MainActivity : Activity() {
     /** 콜을 받았을 때 기준: 콜카드에 적힌 도보 시간(20분 이하) → 대기위치에서 계산 → 콜카드 도보 거리로 어림 */
     private fun originAtCall(c: CallInfo, o: Geo.Pt): String = when {
         c.walkMin in 1..Route.WALK_LIMIT_MIN -> originInfo(c, o, null)
+        c.oInfoAtCall.isNotEmpty() -> c.oInfoAtCall
         c.recvLat != 0.0 -> originInfo(c, o, Geo.Pt(c.recvLat, c.recvLng, "", ""))
         else -> originInfo(c, o, null)
     }
@@ -826,7 +828,7 @@ class MainActivity : Activity() {
                 val first = seq.incrementAndGet()
                 // 출발 핀 옆 시간 = 콜을 받았을 때(대기위치) 기준 — 콜카드에 적힌 도보 시간, 없으면 대기위치에서 계산.
                 // 둘 다 모를 때만 지금 위치로 (지금 위치는 지도의 파란 점과 길안내 버튼에만 씀)
-                val atCall = o != null && (c.walkMin > 0 || c.recvLat != 0.0)
+                val atCall = o != null && (c.walkMin > 0 || c.recvLat != 0.0 || c.oInfoAtCall.isNotEmpty())
                 Thread {
                     val here0 = if (atCall) null else hereNow()
                     val (live, dInfo) = pinInfo(c, o, d, here0)

@@ -273,6 +273,14 @@ object Store {
         if (tr.any { it.callKey == key && !it.confirmed }) saveTrips(ctx, tr.map { if (it.callKey == key && !it.confirmed) it.copy(via = via) else it })
     }
 
+    /** 콜 받을 때 계산한 시간 글씨 저장 (지금 콜 + 받은 콜 목록). 이미 있으면 덮어쓰지 않음 */
+    fun setTimesAtCall(ctx: Context, key: String, oInfo: String, dInfo: String) {
+        fun CallInfo.fill() = if (key == this.key) copy(oInfoAtCall = oInfoAtCall.ifEmpty { oInfo }, dInfoAtCall = dInfoAtCall.ifEmpty { dInfo }) else this
+        current(ctx)?.let { c -> val n = c.fill(); if (n != c) p(ctx).edit().putString("current", toJson(n).toString()).apply() }
+        val hist = history(ctx)
+        if (hist.any { it.key == key && (it.oInfoAtCall.isEmpty() || it.dInfoAtCall.isEmpty()) }) writeHistory(ctx, hist.map { it.fill() })
+    }
+
     /** 콜 받은 곳 저장: 지금 콜·받은 콜 목록·(이미 기록됐으면) 운행일지까지. 이미 있으면 덮어쓰지 않음 */
     fun setRecvLoc(ctx: Context, key: String, area: String, lat: Double, lng: Double) {
         fun CallInfo.fill() = if (key == this.key && recvLat == 0.0) copy(recvArea = area, recvLat = lat, recvLng = lng) else this
@@ -503,6 +511,7 @@ object Store {
         put("accepted", c.accepted); put("deposit", c.deposit); put("pkg", c.pkg); put("auto", c.autoDispatch); put("rec", c.recommended); put("partner", c.partner); put("via", c.via)
         put("walkMin", c.walkMin); put("walkKm", c.walkKm); put("driveMin", c.driveMin)
         put("recvArea", c.recvArea); put("recvLat", c.recvLat); put("recvLng", c.recvLng); put("solo", c.solo); put("home", c.homeCall)
+        put("oAt", c.oInfoAtCall); put("dAt", c.dInfoAtCall)
         put("phones", JSONArray().apply { c.phones.forEach { put(JSONArray(listOf(it.first, it.second))) } })
     }
 
@@ -518,6 +527,7 @@ object Store {
         walkMin = o.optInt("walkMin"), walkKm = o.optDouble("walkKm", 0.0), driveMin = o.optInt("driveMin"),
         recvArea = o.optString("recvArea"), recvLat = o.optDouble("recvLat", 0.0), recvLng = o.optDouble("recvLng", 0.0),
         solo = o.optString("solo"), homeCall = o.optBoolean("home"),
+        oInfoAtCall = o.optString("oAt"), dInfoAtCall = o.optString("dAt"),
         phones = o.optJSONArray("phones")?.let { a ->
             (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
         }.orEmpty(),

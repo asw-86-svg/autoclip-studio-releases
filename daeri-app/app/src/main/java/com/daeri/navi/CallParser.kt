@@ -38,6 +38,8 @@ data class CallInfo(
     val homeCall: Boolean = false,
     /** 콜을 받았을 때 내 위치 (동네 이름 + 좌표, 모르면 빈칸/0) */
     val recvArea: String = "", val recvLat: Double = 0.0, val recvLng: Double = 0.0,
+    /** 콜을 받았을 때 계산해 둔 시간: 대기위치 → 출발지, 출발지 → 도착지 (나중에 열어도 그때 시간 그대로) */
+    val oInfoAtCall: String = "", val dInfoAtCall: String = "",
 ) {
     val key: String get() = "$originRaw|$destRaw"
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
@@ -58,6 +60,7 @@ data class CallInfo(
         solo = solo.ifEmpty { o.solo }, homeCall = homeCall || o.homeCall,
         recvArea = if (recvLat != 0.0) recvArea else o.recvArea,
         recvLat = if (recvLat != 0.0) recvLat else o.recvLat, recvLng = if (recvLat != 0.0) recvLng else o.recvLng,
+        oInfoAtCall = oInfoAtCall.ifEmpty { o.oInfoAtCall }, dInfoAtCall = dInfoAtCall.ifEmpty { o.dInfoAtCall },
     )
 }
 

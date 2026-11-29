@@ -65,6 +65,20 @@ object Route {
         return (net * 3600L / driveSec).toInt()
     }
 
+    fun distText(m: Int) = if (m < 1000) "${(m + 5) / 10 * 10}m" else String.format(java.util.Locale.KOREA, "%.1fkm", m / 1000.0)
+
+    /** 출발지까지: 걸어서 20분 이하면 "도보 714m(약12분)", 넘으면 차로 "🚗 약 N분 · 5.2km" (길찾기 인터넷 사용) */
+    fun originLabel(ctx: Context, here: Geo.Pt, o: Geo.Pt): String {
+        val km = straightKm(here, o)
+        val walk = walkSec(km)
+        return if (walk <= WALK_LIMIT_MIN * 60) "도보 ${distText((km * 1250).toInt())}(약${(walk + 59) / 60}분)"
+        else drive(ctx, here, o).let { r -> "🚗 약 ${(r.sec + 59) / 60}분 · ${distText(r.meters)}" }
+    }
+
+    /** 출발 → 도착: "약 23분 운행 · 18.2km" (길찾기 인터넷 사용) */
+    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt): String =
+        drive(ctx, o, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" }
+
     /** 걸어서 이만큼(분) 이하면 도보, 넘으면 대중교통으로 안내 */
     const val WALK_LIMIT_MIN = 20
 
