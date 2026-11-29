@@ -78,6 +78,8 @@ object CallParser {
         "실제수익" to "fare",
         // T맵 대리 콜카드: 실수익 / 이동(도보 N분) / 출발 / 도착
         "실수익" to "fare",
+        // 카카오 콜카드 '경유 / 매산동'
+        "경유" to "via", "경유지" to "via",
     )
 
     private val PROVINCES = setOf(
@@ -299,7 +301,7 @@ object CallParser {
         return CallInfo(
             source.ifEmpty { "배차정보" }, originRaw.orEmpty(), destRaw.orEmpty(),
             oq, dq, fare, phones.distinctBy { it.second }, notes,
-            accepted = accepted, deposit = fields["deposit"].orEmpty(),
+            accepted = accepted, deposit = fields["deposit"].orEmpty(), via = fields["via"].orEmpty(),
             autoDispatch = lines.any { l -> norm(l).let { "자동취소" in it || "자동배차중" in it } },
         )
     }

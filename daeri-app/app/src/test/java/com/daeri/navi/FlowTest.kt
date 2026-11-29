@@ -285,4 +285,16 @@ class FlowTest {
         assertTrue("현재위치" !in cur.notes)
         assertEquals(25000, trips().single().fare)   // 자동배차 = 거부 안 하면 배차
     }
+
+    /** 카카오 제휴 + 경유 콜카드 (기사님 화면 사진) → 제휴 표시, 경유 매산동 */
+    @Test fun kakaoPartnerWithVia() {
+        svc.handleScreen(KAKAO, listOf("콜 대기", "콜 수요 지도", "리스트 설정", "프로 단독배정 적용중...", "출발", "도보 9.5km(약190분 )", "도착", "약 43분 운행",
+            "출발", "수원시권선구 평동 평동SDR골프아카데미", "경유", "매산동", "도착", "평택시 신장동 송탄소방서", "제휴 | 약 43분 운행",
+            "실제 \n 수익", "현금 | 확정 | 28,000", "닫기", "수락"))
+        val cur = Store.current(ctx)!!
+        assertTrue(cur.partner)
+        assertEquals("매산동", cur.via)
+        assertEquals("평택시 신장동 송탄소방서", cur.destRaw)
+        assertEquals(28000, CallParser.won(cur.fare))
+    }
 }

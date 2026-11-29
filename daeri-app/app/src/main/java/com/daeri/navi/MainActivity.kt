@@ -583,6 +583,7 @@ class MainActivity : Activity() {
                 addView(kindBadge(c.isTakson, small = true))
                 if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
                 if (c.homeCall) addView(homeBadge())
+                if (c.partner) addView(partnerBadge())
                 addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
@@ -907,6 +908,7 @@ class MainActivity : Activity() {
                             addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
                             if (h.homeCall) addView(homeBadge())
+                            if (h.partner) addView(partnerBadge())
                             if (!h.accepted) addView(badge("수락 전", innerBg, grey).apply {
                                 textSize = 11f; maxLines = 1
                                 setPadding(dp(7), dp(2), dp(7), dp(2))
@@ -973,6 +975,13 @@ class MainActivity : Activity() {
     private fun homeBadge() = TextView(this).apply {
         text = "귀가지원"; textSize = 11f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF138A7E.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 카카오 '제휴' 콜 표시 (초록) */
+    private fun partnerBadge() = TextView(this).apply {
+        text = "제휴"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2E8B57.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
