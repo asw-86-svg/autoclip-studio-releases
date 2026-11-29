@@ -27,6 +27,12 @@ jobs:
           gradle-version: "8.9"
           # 이 브랜치에서도 받은 라이브러리를 저장해 두고 다음 빌드에 재사용 → Maven 서버에 덜 요청 (429 '요청 너무 많음' 줄이기)
           cache-read-only: false
+      # 화면 검사 도구(Robolectric)가 쓰는 안드로이드 파일(android-all)을 저장해 두고 다시 씀
+      # → 매번 Maven 서버에서 받다가 '요청 너무 많음(429)'·끊김으로 검사 100개가 한꺼번에 실패하던 것 방지
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-v1
       # 화면 검사 도구(Robolectric)가 처음에 안드로이드 파일을 인터넷에서 받는데, 가끔 받다가 끊겨서
       # 검사가 전부 실패로 나온다 → 3번까지 다시 시도 (진짜 검사 실패면 3번 다 실패해서 그대로 실패로 남음)
       - name: 테스트 + APK 빌드
