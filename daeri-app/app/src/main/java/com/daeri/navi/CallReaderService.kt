@@ -40,7 +40,14 @@ class CallReaderService : AccessibilityService() {
             lines.forEachIndexed { i, l ->
                 if (i > 0) sb.append("\n")
                 val mark = "출 → 도"
-                if (partner && l.startsWith(mark)) {
+                if (l.startsWith("경유 ")) {
+                    // 경유 줄: '경유' 글자를 노란 바탕으로 크게 눈에 띄게
+                    val st = sb.length
+                    sb.append(" 경유 ")
+                    sb.setSpan(android.text.style.BackgroundColorSpan(0xFFFFC400.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(android.text.style.ForegroundColorSpan(0xFF000000.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.append(" ").append(l.removePrefix("경유 "))
+                } else if (partner && l.startsWith(mark)) {
                     sb.append(mark)
                     val st = sb.length
                     sb.append("(제)")
@@ -50,6 +57,12 @@ class CallReaderService : AccessibilityService() {
             }
             return sb
         }
+
+        /** 경유지를 말풍선용으로 짧게: "인천 송림동 297-29, 서정동" → "송림동 · 서정동" */
+        fun shortVia(via: String): String =
+            via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ") { v ->
+                v.split(" ").firstOrNull { t -> Regex("""[가-힣](동|읍|면|리|가)$""").containsMatchIn(t) } ?: v.split(" ").take(2).joinToString(" ")
+            }
 
         /** 말풍선 모양 (캡처 테스트에서도 같은 모양을 쓰려고 따로 둠) */
         val BUBBLE_BLUE = 0xEE1E6FE0.toInt()
@@ -439,6 +452,8 @@ class CallReaderService : AccessibilityService() {
                     o == null -> lines += "출 - 위치 못 찾음"
                     else -> lines += "출 - 내 위치 모름"
                 }
+                // 경유지가 있으면 둘째 줄에 크게 (로지는 출발지 칸에 '>'로 붙어 있어 보기 어려움)
+                if (call.via.isNotBlank()) lines += "경유 " + shortVia(call.via)
                 // 2줄: 출발→도착 — 콜카드에 "약 18분 운행"이 있으면 그대로
                 var route: Route.Info? = null
                 if (call.driveMin > 0 && !call.isTakson) lines += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
