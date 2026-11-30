@@ -428,4 +428,11 @@ class CallParserTest {
         val c = CallParser.parse(listOf("출발지", "탁송)고색동326-5>수원도이치오토>\n상세:경기 수원시 권선구 고색동 326-5", "도착지", "충남 아산시 둔포면)아산시 둔포면"), "로지")!!
         assertEquals("", c.via)
     }
+
+    /** 번지가 지도에 없을 때를 대비해 가게 이름 후보도 (로지 "탁송)ⓓ탁/m원주태평양매매단지 =2", 기사님 화면 사진) */
+    @Test fun placeNameCandidateAfterJunk() {
+        val q = CallParser.candidates("탁송)ⓓ탁/m원주태평양매매단지  =2\n상세:강원 원주시 지정면 보통리 76-1 태평양중고자동차매매단지")
+        assertEquals("강원 원주시 지정면 보통리 76-1", q.first())
+        assertTrue(q.toString(), "원주태평양매매단지" in q)
+    }
 }

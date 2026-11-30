@@ -61,6 +61,17 @@ object Geo {
         val near = Loc.lastPt(ctx)
         // 업체/건물 이름이 있는 콜이면 "화성시 만세구" 같은 동네 이름 후보로 대충 찍지 않는다
         val specific = queries.firstOrNull()?.let { !isAreaOnly(it) } == true
+        // 1) 카카오로 후보를 차례로 (번지가 카카오에 없으면 가게 이름 후보로) — 2) 그래도 없으면 휴대폰 기본 위치 찾기
+        //    (전에는 첫 후보를 카카오가 못 찾으면 바로 휴대폰 기본 찾기가 엉뚱한 곳을 잡았음)
+        if (key.isNotEmpty()) for (q in queries.take(5)) {
+            if (specific && isAreaOnly(q)) continue
+            val ck = "$key|$q|" + (near?.let { "${(it.lat * 10).toInt()},${(it.lng * 10).toInt()}" } ?: "")
+            cache[ck]?.let { return it }
+            if (ck in misses) continue
+            netErr.set(false)
+            val pt = kakao(key, "address", q) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q)
+            if (pt != null) { cache[ck] = pt; return pt }
+        }
         for (q in queries.take(5)) {
             if (specific && isAreaOnly(q)) continue
             val ck = "$key|$q|" + (near?.let { "${(it.lat * 10).toInt()},${(it.lng * 10).toInt()}" } ?: "")

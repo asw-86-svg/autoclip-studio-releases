@@ -657,7 +657,11 @@ object CallParser {
         s.split('/').map { it.trim() }.let { segs ->
             // "30일9시/용인 금어로276" → 도로명·번지가 있는 조각을 먼저
             segs.firstOrNull { seg -> seg.isNotEmpty() && !JUNK_SEG.containsMatchIn(seg) && (ROAD.containsMatchIn(seg) || JIBUN.containsMatchIn(seg)) } ?:
-            segs.firstOrNull { seg -> seg.isNotEmpty() && seg.any { it in '가'..'힣' } && !JUNK_SEG.containsMatchIn(seg) }
+            // 그다음엔 한글이 가장 많은 조각 ("ⓓ탁/m원주태평양매매단지 =2" → 뒤 조각; 같으면 앞 조각)
+            segs.filter { seg -> seg.isNotEmpty() && seg.any { it in '가'..'힣' } && !JUNK_SEG.containsMatchIn(seg) }
+                .let { ok -> ok.firstOrNull { it.count { ch -> ch in '가'..'힣' } >= 4 } ?: ok.maxByOrNull { it.count { ch -> ch in '가'..'힣' } } }
+                // 앞뒤에 붙은 영문 한 글자·"=2" 같은 표시는 뗀다
+                ?.replace(Regex("""^[A-Za-z](?=[가-힣])"""), "")?.replace(Regex("""\s*=\s*\d+\s*$"""), "")
                 ?: segs.first()
         }.split('(').first()
             .replace(Regex("""\s*\d+\s*동\s*$"""), "") // 아파트 동 번호
