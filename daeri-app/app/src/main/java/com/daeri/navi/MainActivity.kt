@@ -686,7 +686,8 @@ class MainActivity : Activity() {
     /** 콜을 받았을 때 기준: 콜카드에 적힌 도보 시간(20분 이하) → 대기위치에서 계산 → 콜카드 도보 거리로 어림 */
     private fun originAtCall(c: CallInfo, o: Geo.Pt): String = when {
         c.walkMin in 1..Route.WALK_LIMIT_MIN -> originInfo(c, o, null)
-        c.oInfoAtCall.isNotEmpty() -> c.oInfoAtCall
+        // (예전 버전이 '🚗 차'로 저장해 둔 것은 쓰지 않고 대기위치로 다시 계산)
+        c.oInfoAtCall.isNotEmpty() && !c.oInfoAtCall.startsWith("🚗") -> c.oInfoAtCall
         c.recvLat != 0.0 -> originInfo(c, o, Geo.Pt(c.recvLat, c.recvLng, "", ""))
         else -> originInfo(c, o, null)
     }
@@ -694,13 +695,13 @@ class MainActivity : Activity() {
     private fun originInfo(c: CallInfo, o: Geo.Pt, here: Geo.Pt?): String {
         if (here == null) {
             if (c.walkMin in 1..Route.WALK_LIMIT_MIN) return "도보 ${dist((c.walkKm * 1000).toInt())}(약${c.walkMin}분)"
-            if (c.walkMin > Route.WALK_LIMIT_MIN) return Route.estimate(c.walkKm / 1.25).let { "🚗 약 ${(it.sec + 59) / 60}분 · ${dist(it.meters)}" }
+            if (c.walkMin > Route.WALK_LIMIT_MIN) return Route.transitLabel(c.walkKm / 1.25)
             return ""
         }
         val km = Route.straightKm(here, o)
         val walk = Route.walkSec(km)
         return if (walk <= Route.WALK_LIMIT_MIN * 60) "도보 ${dist((km * 1250).toInt())}(약${(walk + 59) / 60}분)"
-        else Route.drive(this, here, o).let { r -> "🚗 약 ${(r.sec + 59) / 60}분 · ${dist(r.meters)}" }
+        else Route.transitLabel(km)   // 걸어서 20분 넘으면 대중교통 (기사님은 차가 없음)
     }
 
     /** 주소 + 오른쪽 ⊙ 버튼 (누르면 지도에서 그 위치로 확대) */

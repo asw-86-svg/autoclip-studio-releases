@@ -86,8 +86,12 @@ object Route {
         val km = straightKm(here, o)
         val walk = walkSec(km)
         return if (walk <= WALK_LIMIT_MIN * 60) "도보 ${distText((km * 1250).toInt())}(약${(walk + 59) / 60}분)"
-        else drive(ctx, here, o).let { r -> "🚗 약 ${(r.sec + 59) / 60}분 · ${distText(r.meters)}" }
+        else transitLabel(km)
     }
+
+    /** 걸어가기 먼 출발지: 대중교통 어림 시간 "🚌 약 N분 · 3.0km" (실제 시간표 아님) */
+    fun transitLabel(straightKm: Double): String =
+        "🚌 약 ${(transitSec(straightKm) + 59) / 60}분 · ${distText((straightKm * 1300).toInt())}"
 
     /** 출발 → 도착: "약 23분 운행 · 18.2km" (길찾기 인터넷 사용) */
     fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList()): String =
