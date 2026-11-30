@@ -1148,6 +1148,7 @@ class MainActivity : Activity() {
         })
         val cells = ((firstDow + days + 6) / 7) * 7
         var rowView = LinearLayout(this)
+        val allCells = ArrayList<View>()
         for (i in 0 until cells) {
             if (i % 7 == 0) {
                 rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1175,8 +1176,19 @@ class MainActivity : Activity() {
                 cell.setOnClickListener { day = c2; go(Screen.DAY) }
             }
             rowView.addView(cell, LinearLayout.LayoutParams(0, dp(84), 1f))
+            allCells += cell
         }
         root.addView(grid)
+        // 화면 아래 남는 공간만큼 달력 칸을 키워서 합계 칸 바로 위까지 채운다 (칸 높이 84 → 최대 150)
+        grid.post {
+            val extra = scroll.height - root.height
+            val rows = cells / 7
+            if (scroll.height > 0 && extra > dp(4) && rows > 0) {
+                val h = (dp(84) + extra / rows).coerceAtMost(dp(150))
+                allCells.forEach { c -> c.layoutParams = (c.layoutParams as LinearLayout.LayoutParams).apply { height = h } }
+                grid.requestLayout()
+            }
+        }
         root.addView(text("날짜를 누르면 그날 기록을 보고 직접 입력할 수 있어요 (칸 숫자는 순익)", 12f, grey).apply { setPadding(dp(4), dp(8), 0, 0) })
     }
 
