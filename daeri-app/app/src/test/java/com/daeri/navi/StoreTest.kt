@@ -201,4 +201,13 @@ class StoreTest {
             ctx.homeDirMode = 0; assertEquals(2, ctx.homeDirLastOn)   // 홈에서 다시 켜면 시간 지정으로
         }
     }
+
+    @Test fun trashPurgeSelectedAndAll() {
+        for (i in 1L..4L) { Store.upsertTrip(ctx, Store.Trip(id = 500 + i, time = now, origin = "a$i", dest = "b", program = "로지", fare = 20000)); Store.deleteTrip(ctx, 500 + i) }
+        assertEquals(4, Store.trash(ctx).size)
+        Store.purgeTrash(ctx, setOf(501L, 503L))
+        assertEquals(listOf(502L, 504L), Store.trash(ctx).map { it.trip.id }.sorted())
+        Store.emptyTrash(ctx)
+        assertEquals(0, Store.trash(ctx).size)
+    }
 }

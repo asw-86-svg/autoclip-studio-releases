@@ -1471,17 +1471,41 @@ class MainActivity : Activity() {
     }
 
     // ---------------- 삭제된 기록 (30일 보관, 되살리기) ----------------
+    /** 휴지통에서 골라 둔 기록 (선택 삭제용) */
+    private val trashPicked = HashSet<Long>()
+
     private fun renderTrash() {
-        setTop("휴지통", true)
         val list = Store.trash(this)
-        root.addView(text("지운 기록은 30일 동안 여기 남아 있어요. [되살리기]를 누르면 원래 날짜로 돌아가요.", 13f, grey).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
+        trashPicked.retainAll(list.map { it.trip.id }.toSet())
+        if (list.isEmpty()) setTop("휴지통", true)
+        else setTop("휴지통 (${list.size})", true, "전체삭제") {
+            confirm("휴지통의 기록 ${list.size}건을 전부 완전히 지울까요?\n되살릴 수 없어요.") { Store.emptyTrash(this); trashPicked.clear(); toast("휴지통을 비웠어요"); render() }
+        }
+        root.addView(text("지운 기록은 30일 동안 여기 남아 있어요. [되살리기]를 누르면 원래 날짜로 돌아가요.\n기록을 눌러 고른 뒤 [선택 삭제]로 한꺼번에 지울 수 있어요.", 13f, grey).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
         if (list.isEmpty()) { root.addView(card().apply { addView(text("삭제된 기록이 없어요.", 15f, grey)) }); return }
+        val allPicked = trashPicked.size == list.size
+        root.addView(row(listOf(
+            button(if (allPicked) "선택 해제" else "전체 선택", innerBg) {
+                if (allPicked) trashPicked.clear() else trashPicked.addAll(list.map { it.trip.id }); render()
+            },
+            button("선택 삭제 (${trashPicked.size})", if (trashPicked.isEmpty()) innerBg else 0xFF4A2A2C.toInt(), if (trashPicked.isEmpty()) grey else white) {
+                if (trashPicked.isEmpty()) toast("지울 기록을 눌러서 골라 주세요")
+                else confirm("고른 ${trashPicked.size}건을 완전히 지울까요?\n되살릴 수 없어요.") {
+                    Store.purgeTrash(this, trashPicked.toSet()); trashPicked.clear(); toast("지웠어요"); render()
+                }
+            },
+        )))
+        root.addView(space(10))
         val f = SimpleDateFormat("MM-dd HH:mm", Locale.KOREA)
         list.forEach { x ->
             val t = x.trip
+            val picked = t.id in trashPicked
             root.addView(card().apply {
+                if (picked) background = rounded(cardBg, 20, blue)
+                setOnClickListener { val y = scroll.scrollY; if (!trashPicked.remove(t.id)) trashPicked += t.id; render(); scroll.post { scroll.scrollTo(0, y) } }
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(text(if (picked) "☑" else "☐", 20f, if (picked) blue else grey).apply { setPadding(0, 0, dp(8), 0) })
                     addView(text(f.format(Date(t.time)) + "  " + t.program, 14f, grey), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(text("순익 ${won(t.net)}", 15f, white, bold = true))
                 })

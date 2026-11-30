@@ -258,6 +258,10 @@ object Store {
     }
 
     fun purgeTrash(ctx: Context, id: Long) = saveTrash(ctx, trash(ctx).filter { it.trip.id != id })
+    /** 휴지통에서 고른 것만 완전히 지우기 */
+    fun purgeTrash(ctx: Context, ids: Set<Long>) = saveTrash(ctx, trash(ctx).filter { it.trip.id !in ids })
+    /** 휴지통 비우기 (전부 완전 삭제) */
+    fun emptyTrash(ctx: Context) = saveTrash(ctx, emptyList())
 
     /** 배차취소·거부된 콜: 자동운행기록에서 빼고, 받은 콜 목록에선 '수락 전'으로 되돌린다 */
     fun unrecordCall(ctx: Context, key: String) {
