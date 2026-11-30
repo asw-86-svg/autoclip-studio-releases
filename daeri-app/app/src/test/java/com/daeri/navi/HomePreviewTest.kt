@@ -109,4 +109,16 @@ class HomePreviewTest {
         val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
         File(out, "home_picker.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** 꿀콜 표시: 받은 콜 목록 + 콜 상세 */
+    @Test fun honeyPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val now = System.currentTimeMillis()
+        Store.setCurrent(ctx, CallInfo("I-Driver", "자배)탁)수원.고색동1191", "인천.간석동235-12", listOf("수원 고색동 1191"), listOf("인천 간석동 235-12"), "40,000",
+            pkg = "com.idrive.driver", notes = "[탁송]", recvArea = "수원시 권선구 고색동", capturedAt = now - 900_000))
+        Store.setCurrent(ctx, CallInfo("로지", "탁송)경기 양평군 양평읍 중앙로 208", "경기 수원시 고색동 도이치오토월드", listOf("경기 양평군 양평읍 중앙로 208"),
+            listOf("경기 수원시 고색동 도이치오토월드"), "50,000", pkg = "com.logi", honey = true, recvArea = "양평군 양평읍", capturedAt = now))
+        render("honey_calls", "calls", 1400)
+        render("honey_call", "call", 2400)
+    }
 }
