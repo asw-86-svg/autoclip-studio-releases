@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -237,6 +237,9 @@ class ScreenshotTest {
             listOf("수원시 권선구 고색동 수원금호리첸시아퍼스티지1단지오피스텔"), "32,800", pkg = "com.tmap.driver", recvArea = "남동구 구월동"))
 
     /** 경유지 있는 카카오 콜 (기사님 화면 사진의 콜 + 경유) */
+    @Test fun callHoney() = callKakaoAt("call_honey", 2673, 1080,
+        CallInfo("로지", "탁송)경기 양평군 양평읍 중앙로 208", "경기 수원시 고색동 도이치오토월드", listOf("경기 양평군 양평읍 중앙로 208"),
+            listOf("경기 수원시 고색동 도이치오토월드"), "50,000", pkg = "com.logi", honey = true, recvArea = "양평군 양평읍"))
     @Test fun callTcall() = callKakaoAt("call_tcall", 2673, 1080,
         CallInfo("카카오T 대리", "수원시권선구 권선동 권선동 964", "화성시병점구 진안동 월드메르디앙1단지아파트", listOf("수원시 권선구 권선동 964"),
             listOf("화성시 병점구 진안동 월드메르디앙1단지아파트"), "16,000", pkg = "com.kakao.driver", tcall = true, solo = "프로 단독배정", recvArea = "수원시 권선구 권선동"))

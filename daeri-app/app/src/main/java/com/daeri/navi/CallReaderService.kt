@@ -505,6 +505,7 @@ class CallReaderService : AccessibilityService() {
                     val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
                     val perHour = Route.hourly(fareWon, route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes, fee)
                     red = perHour >= limit
+                    if (red) Store.setHoney(this, call.key)
                     if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
                 }
                 // 3줄: 도착지 → 집 (설정에 집 주소가 있을 때)

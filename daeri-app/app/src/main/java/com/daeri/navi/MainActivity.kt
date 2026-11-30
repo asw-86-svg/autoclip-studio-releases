@@ -597,6 +597,7 @@ class MainActivity : Activity() {
                         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
                     })
                     addView(kindBadge(c.isTakson, small = true))
+                    if (c.honey) addView(honeyBadge())
                     if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
                     if (c.homeCall) addView(homeBadge())
                     if (c.partner) addView(partnerBadge())
@@ -940,6 +941,7 @@ class MainActivity : Activity() {
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
+                            if (h.honey) addView(honeyBadge())
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
                             if (h.homeCall) addView(homeBadge())
                             if (h.partner) addView(partnerBadge())
@@ -1032,6 +1034,13 @@ class MainActivity : Activity() {
     private fun homeDirBadge() = TextView(this).apply {
         text = "🏠"; textSize = 11f; contentDescription = "집방향"; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF2D6A4F.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 꿀콜 (탁송 시간당 기준 이상 = 빨간 말풍선) */
+    private fun honeyBadge() = TextView(this).apply {
+        text = "꿀"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(8), dp(2), dp(8), dp(2)); background = rounded(red, 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
