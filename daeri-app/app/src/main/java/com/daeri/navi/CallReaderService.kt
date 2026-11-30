@@ -105,7 +105,7 @@ class CallReaderService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    // 화면 읽기는 뒤쪽 전용 스레드에서 (대리내비·대리앱 화면이 버벅이지 않게)
+    // 화면 읽기는 뒤쪽 전용 스레드에서 (콜단지·대리앱 화면이 버벅이지 않게)
     private val scanThread = android.os.HandlerThread("daeri-scan").apply { start() }
     private val bg = Handler(scanThread.looper)
     @Volatile private var pendingAt = 0L

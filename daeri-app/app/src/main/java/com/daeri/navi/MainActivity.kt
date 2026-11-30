@@ -293,9 +293,11 @@ class MainActivity : Activity() {
     private fun setTop(title: String, back: Boolean, right: String? = null, onRight: (() -> Unit)? = null) {
         topBar.removeAllViews()
         topBar.addView(TextView(this).apply {
-            text = if (back) "‹" else ""; textSize = 34f; setTextColor(blue); gravity = Gravity.CENTER
+            text = if (back) "‹" else ""; textSize = 34f; setTextColor(blue); gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(14), 0, 0, 0)
             if (back) setOnClickListener { onBackPressed() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            // 왼쪽 칸을 오른쪽 칸과 같은 너비로 → 제목이 화면 한가운데
+        }, LinearLayout.LayoutParams(dp(96), dp(48)))
         topBar.addView(TextView(this).apply {
             text = title; textSize = 20f; setTextColor(blue); setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -308,7 +310,7 @@ class MainActivity : Activity() {
 
     // ---------------- 홈 ----------------
     private fun renderHome() {
-        setTop("대리내비 v" + versionName(), false, "설정") { go(Screen.SETTINGS) }
+        setTop("콜단지 v" + versionName(), false, "설정") { go(Screen.SETTINGS) }
 
         if (!serviceEnabled()) root.addView(accessibilityWarning())
 
@@ -433,7 +435,7 @@ class MainActivity : Activity() {
     }
 
     private fun clockIn(today: String) {
-        if (!serviceEnabled()) { toast("먼저 접근성에서 대리내비를 켜주세요"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return }
+        if (!serviceEnabled()) { toast("먼저 접근성에서 콜단지를 켜주세요"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return }
         // 이미 출근 중이 아니었으면 출근 시각 기록 (같은 영업일에 다시 누르면 처음 시각 유지)
         if (!(workStart > 0 && dayKey(workStart) == today)) workStart = System.currentTimeMillis()
         detectPaused = false
@@ -640,8 +642,15 @@ class MainActivity : Activity() {
                 addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
                 addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             }
-            fun addrText(a: String) = text(a.split(" ").joinToString(" ") { w -> w.toList().joinToString("\u2060") }, 15f, white, bold = true).apply { maxLines = 3 }
-            addView(pair(text(dot(blue, "●  출발지"), 12f, blue, bold = true), text(dot(red, "●  도착지"), 12f, red, bold = true), 8))
+            // 주소를 누르면 복사 (내비·문자에 붙여넣기)
+            fun addrText(a: String) = text(a.split(" ").joinToString(" ") { w -> w.toList().joinToString("\u2060") }, 15f, white, bold = true).apply {
+                maxLines = 3
+                setOnClickListener {
+                    (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("주소", a))
+                    toast("복사했어요: $a")
+                }
+            }
+            addView(pair(text(dot(blue, "●  출발지  (누르면 복사)"), 12f, blue, bold = true), text(dot(red, "●  도착지  (누르면 복사)"), 12f, red, bold = true), 8))
             // 주소 + [⌖][카카오][네이버]: 칸이 넓으면(폴드 펼친 화면) 버튼을 주소 바로 옆에, 좁으면 주소 아래에
             val cc = c
             addView(AddrNavBlock(this@MainActivity,
@@ -1803,7 +1812,7 @@ class MainActivity : Activity() {
                 },
                 button("분석하기", blue) { if (parseAndSet(et.text.toString(), "직접 입력")) go(Screen.CALL) },
             )))
-            addView(text("문자나 카톡에서 '공유 → 대리내비'로 보내도 돼요.", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
+            addView(text("문자나 카톡에서 '공유 → 콜단지'로 보내도 돼요.", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
         })
     }
 
@@ -2024,7 +2033,7 @@ class MainActivity : Activity() {
     private fun accessibilityWarning() = card(0xFF3A1717.toInt()).apply {
         addView(text("⚠️ 자동 읽기(접근성)가 꺼져 있어요", 17f, white, bold = true))
         addView(text(
-            "1) [접근성 설정 열기] → 설치된 앱 → '대리내비' 켜기\n" +
+            "1) [접근성 설정 열기] → 설치된 앱 → '콜단지' 켜기\n" +
                 "2) 회색으로 눌리지 않으면: [앱 정보 열기] → 오른쪽 위 ⋮ → '제한된 설정 허용' 후 1)번 다시",
             14f, white,
         ))
