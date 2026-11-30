@@ -309,4 +309,29 @@ class FlowTest {
         svc.handleClick(KAKAO, listOf("수락"))
         assertTrue(trips().single().tcall)
     }
+
+    /** I-Driver 예약 탁송 "자배)(52M)[예약 30일 10:00]탁)완후)11시출/수원시 권선구 평동" (기사님 화면 사진) */
+    @Test fun idriveReservationPrefix() {
+        svc.handleScreen(IDRIVE, listOf("1초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(52M)[예약 30일 10:00]탁)완후)11시출/수원시 권선구 평동",
+            "도착", "아산시 배방읍 동방1로11", "요금", "40,000", "기타", "원천징수 3.3% 차감", "현재위치에서 출발지까지의 거리 : 100.0M",
+            "※ 거부해도 패널티가 발생하지 않음.", "즉시배차", "바로 배차됩니다", "거부"))
+        val cur = Store.current(ctx)!!
+        assertEquals("수원시 권선구 평동", cur.originQueries.first())
+        assertEquals("아산시 배방읍 동방1로 11", cur.destQueries.first())
+        assertTrue(cur.notes, "[예약] 30일 10:00 · 11시출" in cur.notes)
+        assertTrue(cur.isTakson)
+    }
+
+    /** I-Driver 경유 콜: "자배)(1,693M)SS완후)경)탁)수원 탑동 858-3.>인천 송림동 297-29" — '경)' = 경유 (기사님 화면 사진) */
+    @Test fun idriveViaMark() {
+        svc.handleScreen(IDRIVE, listOf("2초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(1,693M)SS완후)경)탁)수원 탑동 858-3.>인천 송림동 297-29",
+            "도착", "부천 삼정동 366-1/톨포", "요금", "45,000", "기타", "원천징수 3.3% 차감", "현재위치에서 출발지까지의 거리 : 1.7KM",
+            "※ 거부해도 패널티가 발생하지 않음.", "즉시배차", "바로 배차됩니다", "거부"))
+        val cur = Store.current(ctx)!!
+        assertEquals("인천 송림동 297-29", cur.via)
+        assertTrue(cur.originQueries.first(), cur.originQueries.first().contains("탑동 858-3"))
+        assertTrue(cur.originQueries.none { "송림동" in it })
+        assertEquals("부천 삼정동 366-1", cur.destQueries.first())
+        assertTrue(cur.isTakson)
+    }
 }

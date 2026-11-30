@@ -161,7 +161,7 @@ object CallParser {
         }
         val driveMin = lines.firstNotNullOfOrNull { Regex("""약\s*(\d+)\s*분\s*운행""").find(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
         // 로지 등 목록·팝업의 초록 '탁' 표시 = 탁송 콜
-        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" || Regex("""(^|\))탁\)""").containsMatchIn(norm(it)) }
+        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" || Regex("""(^|[)\]/])탁\)""").containsMatchIn(norm(it)) }
         // 카카오 단독배정 카드: "프로 단독배정" 줄 / "단독배정 확인·수락" 버튼 (대기 화면의 '적용중'·남은시간 줄은 아님)
         val solo = when {
             lines.any { norm(it) == "프로단독배정" } -> "프로 단독배정"
@@ -179,7 +179,9 @@ object CallParser {
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
             // 로지 "탁송)수원 탑동 858-3.>인천 송림동 297-29>" + '경유지가 있는 오더입니다' → '>' 뒤가 경유지
             // ('경유지' 안내가 없으면 "고색동326-5>수원도이치오토>" 처럼 같은 곳의 다른 이름이라 경유가 아님)
-            val viaNotice = lines.any { l -> norm(l).let { n -> "경유지가있는" in n || "경유지있음" in n } }
+            // I-Driver 는 출발지 앞에 "경)" 표시 (탁) = 탁송 처럼)
+            val viaNotice = lines.any { l -> norm(l).let { n -> "경유지가있는" in n || "경유지있음" in n } } ||
+                Regex("""(^|[)\]/])경\)""").containsMatchIn(norm(it.originRaw))
             val arrowVias = if (viaNotice && it.via.isEmpty())
                 it.originRaw.lineSequence().first().split('>').map { v -> v.trim().trimEnd('.', ' ') }.filter { v -> v.isNotEmpty() }
                     .drop(1).filter { v -> looksLikeAddress(v) }
@@ -211,9 +213,10 @@ object CallParser {
     }
 
     /** "30일9시", "13시출", "1시30분", "18:00", "30일18시-19시출발" 처럼 시각만 적힌 조각 */
-    private val TIME_SEG = Regex("""^(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
+    private val TIME_SEG = Regex("""^(?:예약\s*)?(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
     fun timeNote(raw: String): String? =
-        clean(raw).split(')', '/', ']', '[').map { it.trim() }.firstOrNull { TIME_SEG.matches(it) }
+        clean(raw).split(')', '/', ']', '[').map { it.trim() }.filter { TIME_SEG.matches(it) }
+            .map { it.removePrefix("예약").trim() }.distinct().joinToString(" · ").ifEmpty { null }
 
     private val GLUED_REGION = Regex("""([가-힣]{1,4}(?:시|군|구|읍|면))(?=[가-힣]{2,}(?:로|길)\s*\d)""")
 
@@ -519,7 +522,8 @@ object CallParser {
     // ---------- 주소 정리: 지도 검색에 쓸 후보를 좋은 순서대로 ----------
     fun candidates(raw0: String): List<String> {
         // "부안군번영로57-1", "안성시죽산면칠장로37" 처럼 붙어 있는 시·군·구·읍·면을 띄운다
-        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(GLUED_REGION, "$1 ")
+        // "[예약 30일 10:00]", "[교통비포함]" 처럼 괄호로 닫힌 안내는 주소가 아니므로 통째로 뺀다
+        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(Regex("""\[[^\[\]]*]"""), " ").replace(GLUED_REGION, "$1 ")
         val s = preclean(raw)
         if (s.isEmpty()) return emptyList()
         // "경기 수원 영통구 영통동 경기 수원시 영통구 매영로 366" 처럼 시·도가 두 번 나오면 뒤쪽(더 자세한) 주소를 먼저
