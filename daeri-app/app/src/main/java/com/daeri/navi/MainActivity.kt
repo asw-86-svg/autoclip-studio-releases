@@ -1736,9 +1736,17 @@ class MainActivity : Activity() {
 
     private fun formRow(label: CharSequence, v: View) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
         addView(text(label, 15f, 0xFFBBBBC0.toInt(), bold = true).apply { gravity = Gravity.CENTER_VERTICAL },
             LinearLayout.LayoutParams(dp(80), WRAP_CONTENT))
+        // 줄 간격을 좁게: 입력칸·버튼 높이 50 → 42
+        fun slim(x: View) {
+            if (x is EditText) { x.minHeight = dp(42); x.minimumHeight = dp(42); x.setPadding(dp(12), dp(6), dp(12), dp(6)) }
+            else if (x is Button) { x.minHeight = dp(42); x.minimumHeight = dp(42) }
+            else if (x is TextView) { x.minHeight = minOf(x.minHeight.takeIf { it > 0 } ?: dp(42), dp(42)); x.minimumHeight = 0 }
+            if (x is android.view.ViewGroup) for (i in 0 until x.childCount) slim(x.getChildAt(i))
+        }
+        slim(v)
         // 이름과 입력칸 높이를 맞추려고 안쪽 위 여백을 없앤다
         if (v is LinearLayout && v.orientation == LinearLayout.HORIZONTAL) {
             for (i in 0 until v.childCount) (v.getChildAt(i).layoutParams as? LinearLayout.LayoutParams)?.topMargin = 0
