@@ -290,7 +290,7 @@ class MainActivity : Activity() {
         lastScreen = screen
     }
 
-    private fun setTop(title: String, back: Boolean, right: String? = null, onRight: (() -> Unit)? = null) {
+    private fun setTop(title: CharSequence, back: Boolean, right: String? = null, onRight: (() -> Unit)? = null) {
         topBar.removeAllViews()
         topBar.addView(TextView(this).apply {
             text = if (back) "‹" else ""; textSize = 34f; setTextColor(blue); gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -313,7 +313,13 @@ class MainActivity : Activity() {
 
     // ---------------- 홈 ----------------
     private fun renderHome() {
-        setTop("콜단지 v" + versionName(), false, "설정") { go(Screen.SETTINGS) }
+        // 앱 이름은 크게·글자 사이를 넓게, 버전은 작고 흐리게
+        val name = "콜\u2009단\u2009지"
+        setTop(android.text.SpannableString("$name  v" + versionName()).apply {
+            setSpan(android.text.style.RelativeSizeSpan(1.3f), 0, name.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(0.6f), name.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.ForegroundColorSpan(0xFF6E8FC7.toInt()), name.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }, false, "설정") { go(Screen.SETTINGS) }
 
         if (!serviceEnabled()) root.addView(accessibilityWarning())
 
@@ -324,7 +330,16 @@ class MainActivity : Activity() {
         val netToday = tToday.sumOf { it.net } - dayFix(tToday)
         val goal = Store.goal(this, today)
         root.addView(card().apply {
-            addView(text("오늘의 운행", 14f, grey, bold = true))
+            // 마스코트(콜단지) + 한마디
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(mascot(52))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+                    addView(text("오늘의 운행", 14f, grey, bold = true))
+                    addView(text(if (working) "오늘도 꿀콜만 담아 가요!" else "출근 누르면 콜을 읽어 드려요", 15f, white, bold = true))
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
             if (working) {
                 // 목표까지 남은 금액: 모자라면 빨간 -금액 ⬇, 넘으면 파란 +금액 ⬆
                 val diff = netToday - (goal ?: 0)
@@ -937,7 +952,11 @@ class MainActivity : Activity() {
             confirm("받은 콜 목록 ${hist.size}개를 모두 지울까요?\n(운행일지는 지워지지 않아요)") { Store.clearHistory(this); render() }
         }
         if (hist.isEmpty()) {
-            root.addView(card().apply { addView(text("아직 받은 콜이 없어요.", 15f, grey)) })
+            root.addView(card().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(mascot(110).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL } })
+                addView(text("아직 받은 콜이 없어요.\n콜이 오면 여기에 차곡차곡 담아 둘게요.", 15f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
+            })
             return
         }
         val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.KOREA)
@@ -1054,6 +1073,12 @@ class MainActivity : Activity() {
         text = "꿀"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(8), dp(2), dp(8), dp(2)); background = rounded(red, 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 마스코트 그림 (콜단지 캐릭터) */
+    private fun mascot(sizeDp: Int) = android.widget.ImageView(this).apply {
+        setImageResource(R.drawable.mascot); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
     }
 
     /** 카카오 'T 전화' 콜 표시 (하늘색) */

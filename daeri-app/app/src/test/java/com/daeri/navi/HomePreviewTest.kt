@@ -121,4 +121,12 @@ class HomePreviewTest {
         render("honey_calls", "calls", 1400)
         render("honey_call", "call", 2400)
     }
+
+    /** 마스코트: 홈 화면(퇴근 상태) + 빈 받은 콜 목록 */
+    @Test fun mascotPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        Store.clearHistory(ctx)
+        render("mascot_home", "home", 1500)
+        render("mascot_calls_empty", "calls", 1100)
+    }
 }
