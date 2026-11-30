@@ -139,7 +139,7 @@ class HomePreviewTest {
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(now))
         Store.upsertTrip(ctx, Store.Trip(id = 1, time = now, origin = "인계동", dest = "망포동", program = "카카오대리", fare = 24800))
         Store.addTransit(ctx, today, 1500, "버스"); Store.addTransit(ctx, today, 3000, "킥보드")
-        render("transit_home", "home", 2000)
+        render("transit_home", "home", 2600)
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "home")).setup().get()
         MainActivity::class.java.getDeclaredMethod("clockOut", String::class.java).apply { isAccessible = true }.invoke(act, today)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
