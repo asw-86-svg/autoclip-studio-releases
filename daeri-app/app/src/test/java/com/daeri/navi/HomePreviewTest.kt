@@ -8,6 +8,7 @@ import com.daeri.navi.Store.homeAddress
 import com.daeri.navi.Store.homeDirMode
 import com.daeri.navi.Store.homeDirFrom
 import com.daeri.navi.Store.homeDirTo
+import com.daeri.navi.Store.dayStartHour
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,5 +129,26 @@ class HomePreviewTest {
         Store.clearHistory(ctx)
         render("mascot_home", "home", 1500)
         render("mascot_calls_empty", "calls", 1100)
+    }
+
+    /** 교통비: 홈 화면 줄 + 넣기 창 */
+    @Test fun transitPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val now = System.currentTimeMillis()
+        with(Store) { ctx.dayStartHour = 0 }
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(now))
+        Store.upsertTrip(ctx, Store.Trip(id = 1, time = now, origin = "인계동", dest = "망포동", program = "카카오대리", fare = 24800))
+        Store.addTransit(ctx, today, 1500, "버스"); Store.addTransit(ctx, today, 3000, "킥보드")
+        render("transit_home", "home", 2000)
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "home")).setup().get()
+        MainActivity::class.java.getDeclaredMethod("clockOut", String::class.java).apply { isAccessible = true }.invoke(act, today)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val v = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        val w = 960
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, w, v.measuredHeight)
+        val bmp = Bitmap.createBitmap(w, v.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
+        File(out, "transit_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

@@ -219,4 +219,16 @@ class StoreTest {
         assertTrue(!Geo.bareDong("인계동공영주차장"))
         assertTrue(!Geo.bareDong("가락동 다농마트"))
     }
+
+    @Test fun transitCostPerDay() {
+        Store.addTransit(ctx, "2026-11-30", 1500, "버스")
+        Store.addTransit(ctx, "2026-11-30", 12000, "택시")
+        Store.addTransit(ctx, "2026-11-29", 3000, "킥보드")
+        Store.addTransit(ctx, "2026-11-30", 0, "버스")   // 0원은 안 넣음
+        assertEquals(13500, Store.transitSum(ctx, "2026-11-30"))
+        assertEquals(16500, Store.transitMonthSum(ctx, "2026-11"))
+        Store.removeTransit(ctx, "2026-11-30", 0)
+        assertEquals(listOf("택시"), Store.transit(ctx, "2026-11-30").map { it.mode })
+        assertEquals(0, Store.transitSum(ctx, "2026-12-01"))
+    }
 }

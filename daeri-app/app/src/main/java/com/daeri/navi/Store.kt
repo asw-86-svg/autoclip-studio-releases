@@ -222,6 +222,39 @@ object Store {
         add.size
     }
 
+    // ---------------- 오늘 교통비 (퇴근·콜 사이 이동: 버스·택시·킥보드…) ----------------
+    data class Transit(val amount: Int, val mode: String, val at: Long)
+
+    private fun transitAll(ctx: Context): JSONObject = runCatching { JSONObject(p(ctx).getString("transit", "{}")) }.getOrDefault(JSONObject())
+
+    /** 그날(영업일 "yyyy-MM-dd")에 쓴 교통비 목록 */
+    fun transit(ctx: Context, day: String): List<Transit> = runCatching {
+        val a = transitAll(ctx).optJSONArray(day) ?: return emptyList()
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Transit(o.optInt("a"), o.optString("m"), o.optLong("t")) } }
+    }.getOrDefault(emptyList())
+
+    fun transitSum(ctx: Context, day: String): Int = transit(ctx, day).sumOf { it.amount }
+    /** 그 달("yyyy-MM") 교통비 합계 */
+    fun transitMonthSum(ctx: Context, ym: String): Int {
+        val all = transitAll(ctx)
+        return all.keys().asSequence().filter { it.startsWith(ym) }.sumOf { transitSum(ctx, it) }
+    }
+
+    private fun saveTransit(ctx: Context, day: String, list: List<Transit>) {
+        val all = transitAll(ctx)
+        if (list.isEmpty()) all.remove(day)
+        else all.put(day, JSONArray().apply { list.forEach { put(JSONObject().put("a", it.amount).put("m", it.mode).put("t", it.at)) } })
+        p(ctx).edit().putString("transit", all.toString()).apply()
+    }
+
+    fun addTransit(ctx: Context, day: String, amount: Int, mode: String) {
+        if (amount <= 0) return
+        saveTransit(ctx, day, transit(ctx, day) + Transit(amount, mode, System.currentTimeMillis()))
+    }
+
+    fun removeTransit(ctx: Context, day: String, index: Int) =
+        saveTransit(ctx, day, transit(ctx, day).filterIndexed { i, _ -> i != index })
+
     // ---------------- 삭제된 기록 (되살리기 가능) ----------------
     data class Trashed(val trip: Trip, val deletedAt: Long, val reason: String)
 
