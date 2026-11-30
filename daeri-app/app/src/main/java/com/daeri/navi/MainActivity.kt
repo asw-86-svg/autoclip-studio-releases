@@ -300,7 +300,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(96), dp(48)))
         topBar.addView(TextView(this).apply {
             text = title; textSize = 20f; setTextColor(blue); setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // 긴 제목("출발지 도착지 정보")도 한 줄에 — 좁은 화면에선 글씨를 조금 줄임
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(13, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         topBar.addView(TextView(this).apply {
             text = right.orEmpty(); textSize = 16f; setTextColor(blue); setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER or Gravity.END
@@ -573,7 +576,7 @@ class MainActivity : Activity() {
 
     // ---------------- 콜 상세 ----------------
     private fun renderCallScreen() {
-        setTop("콜 상세", true)
+        setTop("출발지 도착지 정보", true)
         originModeLabels.clear()
         var c = Store.current(this)
         // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다
