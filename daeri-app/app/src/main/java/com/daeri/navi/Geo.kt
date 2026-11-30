@@ -26,7 +26,9 @@ object Geo {
      */
     fun resolve(ctx: Context, queries: List<String>, allowArea: Boolean = false): Pt? {
         // 전에 찾은 주소면 저장해 둔 위치를 바로 (인터넷 안 씀)
-        val pk = queries.take(3).joinToString("|")
+        // 시·군 없이 동 이름만 있는 주소("청계동 457")는 어느 도시인지가 내 위치에 따라 달라지므로 저장해 두지 않는다
+        // (v2: 전에 다른 도시로 잘못 저장된 것도 안 쓰게 이름표를 바꿈)
+        val pk = queries.take(3).joinToString("|").let { if (queries.any { q -> bareDong(q) } && it.isNotBlank()) "" else it }
         if (pk.isNotBlank()) saved(ctx, pk)?.let { return it }
         val found = resolveNet(ctx, queries, allowArea)
         if (found != null && pk.isNotBlank() && !found.label.endsWith("(대략)")) save(ctx, pk, found)
@@ -36,6 +38,7 @@ object Geo {
     /** 저장해 둔 위치만 (인터넷 안 씀, 화면 그릴 때 바로 쓰는 용) */
     fun cachedOnly(ctx: Context, queries: List<String>): Pt? {
         val pk = queries.take(3).joinToString("|")
+        if (queries.any { bareDong(it) }) return queries.take(5).firstNotNullOfOrNull { q -> cache.entries.firstOrNull { it.key.contains("|$q|") }?.value }
         return if (pk.isBlank()) null else saved(ctx, pk)
     }
 
@@ -61,6 +64,19 @@ object Geo {
         val near = Loc.lastPt(ctx)
         // 업체/건물 이름이 있는 콜이면 "화성시 만세구" 같은 동네 이름 후보로 대충 찍지 않는다
         val specific = queries.firstOrNull()?.let { !isAreaOnly(it) } == true
+        // 0) "청계동 457" 처럼 시·군 없이 동 이름만 있는 주소: 같은 이름의 동이 여러 도시에 있다 (의왕 청계동 / 화성 청계동).
+        //    지금 내가 있는 도시에 그 동이 있으면 그쪽으로 — 번지를 찾으면 그 위치, 번지가 지도에 없으면 그 동 위치(대략)
+        if (key.isNotEmpty() && near != null) runCatching {
+            val q = queries.firstOrNull { bareDong(it) }
+            val city = if (q != null) myCity(ctx, near) else ""
+            if (q != null && city.isNotEmpty()) {
+                val ck0 = "$key|$q|" + "${(near.lat * 10).toInt()},${(near.lng * 10).toInt()}"
+                cache[ck0]?.let { return it }
+                kakao(key, "address", "$city $q")?.let { val r = it.copy(query = q); cache[ck0] = r; return r }
+                val dong = q.trim().split(" ").first()
+                kakao(key, "address", "$city $dong")?.let { val r = it.copy(label = "$city $dong (대략)", query = q); cache[ck0] = r; return r }
+            }
+        }
         // 1) 카카오로 후보를 차례로 (번지가 카카오에 없으면 가게 이름 후보로) — 2) 그래도 없으면 휴대폰 기본 위치 찾기
         //    (전에는 첫 후보를 카카오가 못 찾으면 바로 휴대폰 기본 찾기가 엉뚱한 곳을 잡았음)
         if (key.isNotEmpty()) for (q in queries.take(5)) {
@@ -92,6 +108,21 @@ object Geo {
             ?.joinToString(" ")?.takeIf { it.isNotBlank() } ?: return null
         return (near?.let { geocoder(ctx, area, it) } ?: geocoder(ctx, area))?.copy(label = "$area (대략)")
     }
+
+    /** 시·군·구 없이 "청계동 457", "보통리 76-1" 처럼 동·리 이름 + 번지로 된 주소인지 (가게 이름이 붙은 "가락동 다농마트"는 아님) */
+    fun bareDong(q: String): Boolean {
+        val t = q.trim().split(Regex("""\s+"""))
+        if (t.size < 2 || !Regex("""^[가-힣]{2,5}\d?(동|리|가)$""").matches(t[0])) return false
+        if (!Regex("""^산?\d""").containsMatchIn(t[1])) return false
+        return t.none { Regex("""[가-힣](시|군|구)$""").containsMatchIn(it) || it in PROVINCE_SHORT }
+    }
+
+    private val cityCache = ConcurrentHashMap<String, String>()
+    /** 내가 있는 시·군 이름 ("화성시") */
+    private fun myCity(ctx: Context, near: Pt): String =
+        cityCache.getOrPut("${(near.lat * 20).toInt()},${(near.lng * 20).toInt()}") {
+            areaName(ctx, near.lat, near.lng).split(" ").firstOrNull { Regex("""[가-힣](시|군)$""").containsMatchIn(it) }.orEmpty()
+        }
 
     /**
      * 좌표 → 동네 이름 ("수원시 영통구 영통동"). 카카오 먼저, 안 되면 휴대폰 기본. 백그라운드에서 호출.

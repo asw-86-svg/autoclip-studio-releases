@@ -210,4 +210,13 @@ class StoreTest {
         Store.emptyTrash(ctx)
         assertEquals(0, Store.trash(ctx).size)
     }
+
+    @Test fun bareDongAddress() {
+        assertTrue(Geo.bareDong("청계동 457"))
+        assertTrue(Geo.bareDong("보통리 76-1"))
+        assertTrue(!Geo.bareDong("화성시 청계동 457"))
+        assertTrue(!Geo.bareDong("경기 수원 권선동 964"))
+        assertTrue(!Geo.bareDong("인계동공영주차장"))
+        assertTrue(!Geo.bareDong("가락동 다농마트"))
+    }
 }
