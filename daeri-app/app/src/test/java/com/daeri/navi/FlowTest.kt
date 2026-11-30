@@ -283,7 +283,9 @@ class FlowTest {
         assertEquals("군포종합폐차장", cur.destQueries.first())
         assertTrue(cur.isTakson)
         assertTrue("현재위치" !in cur.notes)
-        assertEquals(25000, trips().single().fare)   // 자동배차 = 거부 안 하면 배차
+        assertEquals(0, trips().size)                // 바로 기록하지 않음
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(9))
+        assertEquals(25000, trips().single().fare)   // 6초 동안 거부 안 함 → 배차 → 기록
     }
 
     /** 카카오 제휴 + 경유 콜카드 (기사님 화면 사진) → 제휴 표시, 경유 매산동 */
@@ -333,5 +335,23 @@ class FlowTest {
         assertTrue(cur.originQueries.none { "송림동" in it })
         assertEquals("부천 삼정동 366-1", cur.destQueries.first())
         assertTrue(cur.isTakson)
+    }
+
+    /** 자동배차 화면에서 [거부] → 시간이 끝나도 기록 안 함 (기사님: 즉시배차 안 눌렀는데 들어옴) */
+    @Test fun idriveAutoDispatchRejected() {
+        svc.handleScreen(IDRIVE, listOf("3초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "기타", "원천징수 3.3% 차감", "즉시배차", "바로 배차됩니다", "거부"))
+        svc.handleClick(IDRIVE, listOf("거부"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        assertEquals(0, trips().size)
+    }
+
+    /** 자동배차 화면에서 [즉시배차] → 바로 기록 */
+    @Test fun idriveAutoDispatchInstant() {
+        svc.handleScreen(IDRIVE, listOf("13초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "즉시배차", "바로 배차됩니다", "거부"))
+        assertEquals(0, trips().size)
+        svc.handleClick(IDRIVE, listOf("즉시배차", "바로 배차됩니다"))
+        assertEquals(40000, trips().single().fare)
     }
 }

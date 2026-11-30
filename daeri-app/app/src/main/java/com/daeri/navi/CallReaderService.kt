@@ -283,6 +283,28 @@ class CallReaderService : AccessibilityService() {
         }
     }
 
+    private val REJECT_WORDS = setOf("거부", "거절", "배차취소", "취소", "넘기기")
+    /** 기사님이 [거부]/[배차취소]를 누른 콜 (자동배차 시간이 끝나도 기록 안 함) */
+    private val rejectedKeys = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** 자동배차 타이머를 이미 건 콜 */
+    private val autoTimers = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * 'N초 자동배차 중'(I-Driver) / 'N초 후 자동취소'(로지) 화면: 바로 기록하지 않고,
+     * [즉시배차]를 누르면 그때, 아무것도 안 누르고 N초가 지나면 그때 자동운행기록에 넣는다. [거부]를 누르면 안 넣음.
+     */
+    private fun startAutoTimer(pkg: String, call: CallInfo, texts: List<String>) {
+        if (!autoTimers.add(call.key)) return
+        val sec = texts.firstNotNullOfOrNull { Regex("""(\d{1,3})\s*초\s*(?:후\s*자동취소|자동배차)""").find(it.replace("\n", " ")) }
+            ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 120) ?: 15
+        handler.postDelayed({
+            val cur = Store.current(this) ?: return@postDelayed
+            if (cur.key != call.key || cur.accepted) return@postDelayed
+            if (call.key in rejectedKeys) { status("↩ ${call.source} 거부 → 기록 안 함: ${call.originDisplay}"); return@postDelayed }
+            acceptCurrent(pkg, "자동배차 시간 끝")
+        }, sec * 1000L + 1500L)
+    }
+
     /** 수락 버튼을 누른 것 (클릭 글자) */
     internal fun handleClick(pkg: String, words: List<String>) {
         // 버튼에 남은 시간이 붙어 있어도 ("2) 콜 수락하기", "콜 수락하기 (5)", "수락 10초") 버튼 이름만 본다
@@ -294,6 +316,11 @@ class CallReaderService : AccessibilityService() {
         // 버튼 하나를 누른 경우만 (카드 전체를 누르면 안쪽에 [수락] 글자가 있어도 무시)
         // 버튼 글자가 수락 버튼 이름과 '정확히' 같을 때만 (확인·화면 글자로 짐작하지 않음)
         if (n.size <= 2 && n.any { it in ACCEPT_WORDS }) acceptCurrent(pkg, "수락 버튼")
+        else if (n.size <= 2 && n.any { it in REJECT_WORDS }) Store.current(this)?.takeIf { it.pkg == pkg }?.let { cur ->
+            rejectedKeys += cur.key
+            // 이미 자동운행기록에 들어갔으면(10분 안) 뺀다
+            if (cur.accepted) cancelCurrent(pkg)
+        }
     }
 
     /** 대리 앱 화면 한 장의 글자를 처리. true = 이번 읽기는 여기서 끝 */
@@ -328,8 +355,10 @@ class CallReaderService : AccessibilityService() {
                 status("⛔ 콜 아님 (주소가 아님): ${parsed.originRaw.take(20)} → ${parsed.destRaw.take(20)}")
                 return false
             }
-            // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 취소·거부 안 하면 배차 → 바로 기록
-            val call = if (parsed.autoDispatch) parsed.copy(accepted = true) else parsed
+            // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 바로 기록하지 않음
+            // → [즉시배차]를 누르거나, 거부 없이 시간이 끝나면 기록 (startAutoTimer). 배정 완료 화면 등은 그대로
+            val call = if (parsed.autoDispatch) parsed.copy(accepted = false) else parsed
+            if (parsed.autoDispatch) startAutoTimer(pkg, parsed, texts)
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)
