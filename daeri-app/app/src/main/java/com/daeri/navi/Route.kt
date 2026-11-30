@@ -104,6 +104,18 @@ object Route {
         return (if (t.walk) "🚶약${min}분" else "🚌약${min}분") + " · " + distText((km * 1250).toInt())
     }
 
+    /** 콜 글자에 '톨별'·'톨비별도' 등이 있으면 톨비는 고객이 따로 냄 (기사 지출 아님) */
+    fun tollSeparate(text: String): Boolean = text.replace(" ", "").let { n -> listOf("톨별", "톨비별도", "톨비고객", "톨고객").any { it in n } }
+
+    /** 출발(→경유)→도착 길의 톨비(원). 주소 글자로 위치를 찾아 계산 — 못 찾으면 null. 백그라운드에서 */
+    fun tollFor(ctx: Context, origin: String, via: String, dest: String): Int? {
+        fun pt(a: String) = runCatching { Geo.resolve(ctx, CallParser.candidates(a).ifEmpty { listOf(a) }) }.getOrNull()
+        val o = pt(origin) ?: return null
+        val d = pt(dest) ?: return null
+        val r = driveVia(ctx, o, resolveVias(ctx, via), d)
+        return if (r.estimated) null else r.toll
+    }
+
     /** 걸어서 이만큼(분) 이하면 도보, 넘으면 대중교통으로 안내 */
     const val WALK_LIMIT_MIN = 20
 

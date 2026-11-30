@@ -90,7 +90,7 @@ object Store {
 
     // ---------------- 운행일지 ----------------
     /**
-     * 운행일지 한 건. 수입 = 요금 + 경유비 + 팁, 지출 = 수수료 + 보험료 + 교통비
+     * 운행일지 한 건. 수입 = 요금 + 경유비 + 팁, 지출 = 수수료 + 보험료 + 톨비(transport 칸)
      */
     data class Trip(
         val id: Long, val time: Long,
@@ -334,6 +334,18 @@ object Store {
             callKey = c.key, confirmed = ctx.autoToLog, pkg = c.pkg, kind = if (c.isTakson) "탁송" else "대리",
             recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo, rec = c.recommended, partner = c.partner, homeCall = c.homeCall, tcall = c.tcall,
         ))
+        // 탁송: 톨비 자동 (기사가 내는 돈). '톨별·톨비별도'면 고객이 내므로 0. 대리는 손님 차라 넣지 않음
+        if (c.isTakson && !Route.tollSeparate(c.originRaw + c.destRaw + c.notes)) {
+            val id = c.capturedAt
+            Thread {
+                val toll = runCatching { Route.tollFor(ctx, c.originDisplay, c.via, c.destDisplay) }.getOrNull() ?: return@Thread
+                if (toll <= 0) return@Thread
+                synchronized(tripLock) {
+                    val t = trips(ctx).firstOrNull { it.id == id } ?: return@Thread
+                    if (t.transport == 0) { upsertTrip(ctx, t.copy(transport = toll)); setStatus(ctx, "🛣 톨비 ${toll}원 자동 입력: ${c.originDisplay} → ${c.destDisplay}"); onChange?.invoke() }
+                }
+            }.start()
+        }
     }
 
     /**

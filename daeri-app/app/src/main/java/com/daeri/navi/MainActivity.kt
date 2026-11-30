@@ -1587,12 +1587,20 @@ class MainActivity : Activity() {
         val insurance = numEdit(t?.insurance)
         val transport = numEdit(t?.transport)
         var transportMode = t?.transportMode.orEmpty()
-        val modeBtn = smallButton(transportMode.ifEmpty { "교통수단" }, innerBg)
+        // 톨비 [자동계산]: 위에 적힌 출발·경유·도착 주소로 길을 찾아 톨비를 넣는다
+        val modeBtn = smallButton("자동계산", innerBg)
         modeBtn.setOnClickListener {
-            val modes = arrayOf("버스", "지하철", "택시", "킥보드", "자전거", "도보", "기타")
-            AlertDialog.Builder(this).setTitle("교통수단").setItems(modes) { _, i ->
-                transportMode = modes[i]; modeBtn.text = transportMode
-            }.show()
+            val (o, vi, d) = Triple(origin.text.toString().trim(), via.text.toString().trim(), dest.text.toString().trim())
+            if (o.isEmpty() || d.isEmpty()) { toast("출발지·도착지를 먼저 적어 주세요"); return@setOnClickListener }
+            modeBtn.text = "계산 중…"
+            Thread {
+                val toll = runCatching { Route.tollFor(this, o, vi, d) }.getOrNull()
+                runOnUiThread {
+                    modeBtn.text = "자동계산"
+                    if (toll == null) toast("톨비를 계산하지 못했어요 (주소·인터넷 확인)")
+                    else { transport.setText(toll.toString()); toast(if (toll > 0) "톨비 ${won(toll)}원" else "톨비 없는 길이에요 (0원)") }
+                }
+            }.start()
         }
         fun add(e: EditText, n: Int) = e.setText(((e.text.toString().toIntOrNull() ?: 0) + n).toString())
         fun put(e: EditText, n: Int) = e.setText(n.toString())
@@ -1608,7 +1616,7 @@ class MainActivity : Activity() {
             addView(formDivider())
             addView(formRow("수수료", row(listOf(commission, smallButton("0원", innerBg) { put(commission, 0) }), weights = listOf(2.6f, 1f))))
             addView(formRow("보험료", row(listOf(insurance, smallButton("1000", innerBg) { put(insurance, 1000) }, smallButton("5000", innerBg) { put(insurance, 5000) }), weights = listOf(1.6f, 1f, 1f))))
-            addView(formRow("교통비", row(listOf(transport, modeBtn), weights = listOf(1.6f, 1.2f))))
+            addView(formRow("톨비", row(listOf(transport, modeBtn), weights = listOf(1.6f, 1.2f))))
             addView(text("수수료는 요금의 ${commissionRate}%로 자동 계산돼요. ${netApps.sorted().joinToString("·")}는 수수료가 빠진 금액이라 0원 (설정에서 바꿀 수 있어요)", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
         })
 

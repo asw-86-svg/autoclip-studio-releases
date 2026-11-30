@@ -56,4 +56,10 @@ class RouteTest {
         assertTrue(Route.straightKm(near, home) <= Route.HOME_NEAR_KM)
         assertTrue(Route.straightKm(far, home) > Route.HOME_NEAR_KM)
     }
+
+    @Test fun tollSeparateWords() {
+        assertTrue(Route.tollSeparate("부천 삼정동 366-1/톨별"))
+        assertTrue(Route.tollSeparate("톨비 별도"))
+        assertTrue(!Route.tollSeparate("부천 삼정동 366-1/톨포"))
+    }
 }
