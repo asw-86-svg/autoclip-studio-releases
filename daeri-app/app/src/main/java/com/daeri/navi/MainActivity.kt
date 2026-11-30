@@ -561,7 +561,7 @@ class MainActivity : Activity() {
                 et.text.toString().filter { it.isDigit() }.toIntOrNull()?.let { Store.setGoal(this, today, it) }
                 after?.invoke(); render()
             }
-            .setNegativeButton("건너뛰기") { _, _ -> after?.invoke(); render() }
+            .setNegativeButton("닫기") { _, _ -> after?.invoke(); render() }
             .show()
     }
 
