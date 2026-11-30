@@ -671,7 +671,7 @@ class MainActivity : Activity() {
         val dInfo = when {
             c.driveMin > 0 -> "약 ${c.driveMin}분 운행"
             c.dInfoAtCall.isNotEmpty() -> c.dInfoAtCall
-            o != null && d != null -> Route.drive(this, o, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${dist(r.meters)}" }
+            o != null && d != null -> Route.destLabel(this, o, d, Route.resolveVias(this, c.via))
             else -> ""
         }
         return oInfo to dInfo

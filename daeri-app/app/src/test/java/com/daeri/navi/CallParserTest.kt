@@ -407,4 +407,25 @@ class CallParserTest {
         val c = CallParser.parse(listOf("출발지", "탁송)13시출)수원도이치오토월드", "도착지", "경기 오산시 지곶길 33-12", "요금", "30,000"), "로지")!!
         assertTrue(c.notes, "[예약] 13시출" in c.notes)
     }
+
+    /** 로지 경유 콜: "탁송)수원 탑동 858-3.>인천 송림동 297-29>" + '경유지가 있는 오더입니다' (기사님 화면 사진) */
+    @Test fun logiArrowVia() {
+        val c = CallParser.parse(listOf("9", "초 후 자동취소", "출발지", "탁송)수원 탑동 858-3.>인천 송림동 297-29>\n\n상세:경기 수원시 권선구 탑동  858-3\n금액: 45000원",
+            "도착지", "경기 부천시 삼정동)부천 삼정동 366-1/톨포", "추가 정보",
+            "경유지가 있는 오더입니다.\n후불오더입니다. 완료후 10분내 입금\n출발:탁송)수원 탑동 858-3.>인천 송림동 297-29>\n\n상세:경기 수원시 권선구 탑동  858-3\n금액: 45000원\n도착:경기 부천시 삼정동)부천 삼정동 366-1/",
+            "상세정보보기", "배차취소", "퀵서치 중지"), "로지", allowFreeText = false)!!
+        assertEquals("인천 송림동 297-29", c.via)
+        assertEquals("경기 수원시 권선구 탑동 858-3", c.originQueries.first())
+        assertTrue(c.originQueries.none { "송림동" in it })
+        assertEquals("부천 삼정동 366-1", c.destQueries.first())
+        assertTrue(c.destQueries.none { "송림동" in it || "탑동" in it })
+        assertEquals(45000, CallParser.won(c.fare))
+        assertTrue(c.isTakson)
+    }
+
+    /** '경유지' 안내가 없으면 '>' 는 같은 곳의 다른 이름 (경유 아님) */
+    @Test fun arrowWithoutViaNoticeIsNotVia() {
+        val c = CallParser.parse(listOf("출발지", "탁송)고색동326-5>수원도이치오토>\n상세:경기 수원시 권선구 고색동 326-5", "도착지", "충남 아산시 둔포면)아산시 둔포면"), "로지")!!
+        assertEquals("", c.via)
+    }
 }

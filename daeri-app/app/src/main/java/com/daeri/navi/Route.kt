@@ -23,6 +23,20 @@ object Route {
         return estimate(straightKm(from, to))
     }
 
+    /** 경유지를 거쳐서: 출발 → 경유1 → 경유2 … → 도착 (구간마다 길찾기해서 더함) */
+    fun driveVia(ctx: Context, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt): Info {
+        if (vias.isEmpty()) return drive(ctx, from, to)
+        val pts = listOf(from) + vias + to
+        val legs = pts.zipWithNext { a, b -> drive(ctx, a, b) }
+        return Info(legs.sumOf { it.sec }, legs.sumOf { it.meters }, legs.sumOf { it.toll }, legs.any { it.estimated })
+    }
+
+    /** 경유지 글자 "인천 송림동 297-29, 서정동" → 위치들 (못 찾은 곳은 빼고). 백그라운드에서 */
+    fun resolveVias(ctx: Context, via: String): List<Geo.Pt> =
+        via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.length >= 2 }.take(3).mapNotNull { v ->
+            runCatching { Geo.resolve(ctx, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()
+        }
+
     private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt): Info? = runCatching {
         val url = URL(
             "https://apis-navi.kakaomobility.com/v1/directions?origin=${from.lng},${from.lat}" +
@@ -76,8 +90,8 @@ object Route {
     }
 
     /** 출발 → 도착: "약 23분 운행 · 18.2km" (길찾기 인터넷 사용) */
-    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt): String =
-        drive(ctx, o, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" }
+    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList()): String =
+        driveVia(ctx, o, vias, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" + if (vias.isNotEmpty()) " (경유)" else "" }
 
     /** 도착지가 집에서 이 거리(직선 km) 안이면 '집방향' 콜 */
     const val HOME_NEAR_KM = 5.0

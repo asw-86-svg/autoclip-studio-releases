@@ -82,6 +82,8 @@ object CallParser {
         "실수익" to "fare",
         // 카카오 콜카드 '경유 / 매산동'
         "경유" to "via", "경유지" to "via",
+        // 로지 '추가 정보' 칸 (경유지 안내, 후불, 출발·도착 다시 적힘) — 주소에 이어 붙지 않게
+        "추가정보" to "memo",
     )
 
     private val PROVINCES = setOf(
@@ -175,7 +177,16 @@ object CallParser {
             // 주소 앞에 적힌 출발 시각: I-Driver "SK)T)후불)탁)30일9시/…", 로지 "탁송)13시출)…", "1시30분/…"
             val when2 = timeNote(it.originRaw) ?: timeNote(it.destRaw)
             val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
-            it.copy(recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
+            // 로지 "탁송)수원 탑동 858-3.>인천 송림동 297-29>" + '경유지가 있는 오더입니다' → '>' 뒤가 경유지
+            // ('경유지' 안내가 없으면 "고색동326-5>수원도이치오토>" 처럼 같은 곳의 다른 이름이라 경유가 아님)
+            val viaNotice = lines.any { l -> norm(l).let { n -> "경유지가있는" in n || "경유지있음" in n } }
+            val arrowVias = if (viaNotice && it.via.isEmpty())
+                it.originRaw.lineSequence().first().split('>').map { v -> v.trim().trimEnd('.', ' ') }.filter { v -> v.isNotEmpty() }
+                    .drop(1).filter { v -> looksLikeAddress(v) }
+            else emptyList()
+            val viaQs = arrowVias.flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()
+            val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || arrowVias.any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
+            it.copy(originQueries = oq, via = it.via.ifEmpty { arrowVias.joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }
@@ -568,7 +579,17 @@ object CallParser {
                 }
                 JIBUN.find(clean)?.let { m ->
                     val pre = regionBefore(clean, m.range.first)
-                    out += "$pre ${m.groupValues[1]} ${trimZero(m.groupValues[2])}".trim()
+                    val dong = m.groupValues[1]; val num = trimZero(m.groupValues[2])
+                    // "부천 삼정동 366-1" 처럼 동 이름 앞에 '시'를 뺀 도시 이름이 있으면 그걸 붙여서 먼저 (삼정동은 여러 도시에 있음)
+                    val shortCity = clean.substring(0, m.range.first).trim().split(" ").lastOrNull()
+                        ?.takeIf { pre.isEmpty() && it.length in 2..3 && it.all { ch -> ch in '가'..'힣' } && !isRegionToken(it) }
+                    // 없으면 앞 칸 "경기 부천시 삼정동)" 의 시·군·구
+                    val cityTok = regionTokens.filter { t -> Regex("""(시|군|구)$""").containsMatchIn(t) }.joinToString(" ")
+                    when {
+                        shortCity != null -> { out += "$shortCity $dong $num"; out += "${shortCity}시 $dong $num" }
+                        pre.isEmpty() && cityTok.isNotEmpty() -> out += "$cityTok $dong $num"
+                    }
+                    out += "$pre $dong $num".trim()
                 }
                 if (clean.isNotEmpty()) {
                     val province = region.split(" ").first().takeIf { it in PROVINCES }
