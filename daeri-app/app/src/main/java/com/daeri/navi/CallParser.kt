@@ -45,7 +45,11 @@ data class CallInfo(
     /** 꿀콜: 탁송 시간당 수익이 설정한 기준 이상 (말풍선이 빨간색으로 뜬 콜) */
     val honey: Boolean = false,
 ) {
-    val key: String get() = "$originRaw|$destRaw"
+    /**
+     * 같은 콜인지 알아보는 글자. I-Driver 는 출발 칸에 "(1,478M)" 처럼 나와의 거리를 적는데,
+     * 내가 움직이면 숫자가 바뀌어 같은 콜이 다시 뜰 때마다 다른 콜로 쌓였다 → 거리 표시는 빼고 비교
+     */
+    val key: String get() = "$originRaw|$destRaw".replace(KEY_DIST, "")
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
     val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it }
     val originDisplay: String get() = originQueries.firstOrNull() ?: originRaw
@@ -67,6 +71,8 @@ data class CallInfo(
         oInfoAtCall = oInfoAtCall.ifEmpty { o.oInfoAtCall }, dInfoAtCall = dInfoAtCall.ifEmpty { o.dInfoAtCall }, honey = honey || o.honey,
     )
 }
+
+private val KEY_DIST = Regex("""\(\s*[\d,.]+\s*(?:M|KM|m|km|Km)\s*\)""")
 
 object CallParser {
 

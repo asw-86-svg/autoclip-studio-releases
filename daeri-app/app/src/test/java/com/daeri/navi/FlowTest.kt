@@ -354,4 +354,16 @@ class FlowTest {
         svc.handleClick(IDRIVE, listOf("즉시배차", "바로 배차됩니다"))
         assertEquals(40000, trips().single().fare)
     }
+
+    /** I-Driver 같은 콜이 다시 뜰 때 거리 숫자만 달라도 한 건으로 (기사님: 똑같은 게 여러 개 나옴) */
+    @Test fun idriveSameCallDifferentDistanceIsOneEntry() {
+        fun card(dist: String) = listOf("5초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)($dist)탁)14:30/양평양근로151",
+            "도착", "분당경매장", "요금", "45,000", "즉시배차", "바로 배차됩니다", "거부")
+        svc.handleScreen(IDRIVE, card("3,012M"))
+        Store.setCurrent(ctx, null)
+        svc.handleScreen(IDRIVE, card("2,950M"))
+        Store.setCurrent(ctx, null)
+        svc.handleScreen(IDRIVE, card("1.2KM"))
+        assertEquals(1, Store.history(ctx).count { "양근로" in it.originRaw })
+    }
 }

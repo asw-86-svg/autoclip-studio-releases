@@ -366,7 +366,13 @@ object Store {
             "anthropic" in src.lowercase() || "claude" in src.lowercase()
         val hist = history(ctx)
         val keepHist = hist.filterNot { bad(it.source) || CallParser.isMenuText(it.originRaw) || CallParser.isMenuText(it.destRaw) }
-        if (keepHist.size != hist.size) writeHistory(ctx, keepHist)
+        // 같은 콜이 여러 번 쌓인 것 합치기 (12시간 안, 같은 출발·도착): 처음 받은 것 하나만 남기고 빈 칸은 채움
+        val merged = ArrayList<CallInfo>()
+        for (c in keepHist.sortedBy { it.capturedAt }) {
+            val i = merged.indexOfLast { it.key == c.key && abs(it.capturedAt - c.capturedAt) < 12 * 3600_000L }
+            if (i >= 0) merged[i] = merged[i].filledFrom(c).copy(accepted = merged[i].accepted || c.accepted) else merged += c
+        }
+        if (merged.size != hist.size) writeHistory(ctx, merged.sortedByDescending { it.capturedAt })
         // 콜 포인트(오래 모으는 자료)는 좁게: 출발·도착 둘 다 주소가 아니고 안내 글자가 섞인 것만
         runCatching { CallPoints.removeIf(ctx) { pt -> pt.key.split("|").let { k -> k.none { CallParser.looksLikeAddress(it) } && k.any { CallParser.isMenuText(it) } } } }
         // 운행일지는 자동 청소에서 지우지 않는다. 단, 일지에 안 넣은 자동 카드 중 요금이 5,000원 미만인
