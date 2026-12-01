@@ -2636,8 +2636,15 @@ class MainActivity : Activity() {
             val (tak, dae) = list.partition { it.isTakson }
             fun line(icon: String, name: String, l: List<Store.Trip>, color: Int) =
                 text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; setPadding(0, dp(3), 0, 0) }
-            addView(line("🚗", "대리", dae, white))
-            addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
+            // 넓은 화면(폴드 펼침)은 한 줄에 나란히, 좁은 화면은 두 줄
+            if (resources.configuration.screenWidthDp >= 560) addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(line("🚗", "대리", dae, white))
+                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()).apply { setPadding(dp(24), dp(3), 0, 0) })
+            }) else {
+                addView(line("🚗", "대리", dae, white))
+                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
+            }
         }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
     }
