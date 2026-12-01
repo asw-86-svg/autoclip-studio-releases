@@ -51,7 +51,10 @@ data class CallInfo(
      */
     val key: String get() = "$originRaw|$destRaw".replace(KEY_DIST, "")
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
-    val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it }
+    val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it } ||
+        // 콜마너는 '탁' 표시가 그림이라 글자로 안 읽힌다 → 주소에 톨비 안내(톨포·톨별·톨비)가 있으면 탁송
+        // (대리는 손님 차라 톨비 얘기가 없음)
+        listOf(originRaw, destRaw).any { a -> a.replace(" ", "").let { n -> "톨포" in n || "톨별" in n || "톨비" in n } }
     val originDisplay: String get() = originQueries.firstOrNull() ?: originRaw
     val destDisplay: String get() = destQueries.firstOrNull() ?: destRaw
 
