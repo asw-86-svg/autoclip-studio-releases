@@ -230,6 +230,34 @@ object Store {
 
     private fun transitAll(ctx: Context): JSONObject = runCatching { JSONObject(p(ctx).getString("transit", "{}")) }.getOrDefault(JSONObject())
 
+    // ---------- 내 지도 메모 (화장실·쪽문·기타 위치에 글) ----------
+    data class Memo(val id: Long, val lat: Double, val lng: Double, val kind: String, val text: String, val at: Long)
+    val MEMO_KINDS = listOf("화장실", "쪽문", "기타")
+    private val memoLock = Any()
+
+    fun memos(ctx: Context): List<Memo> = synchronized(memoLock) {
+        runCatching {
+            val a = JSONArray(ctx.getSharedPreferences("memos", Context.MODE_PRIVATE).getString("list", null)
+                ?: runCatching { java.io.File(ctx.filesDir, "memos.json").readText() }.getOrDefault("[]"))
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> Memo(o.getLong("id"), o.getDouble("lat"), o.getDouble("lng"), o.optString("kind", "기타"), o.optString("text"), o.optLong("at")) } }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeMemos(ctx: Context, list: List<Memo>) {
+        val json = JSONArray(list.map { m -> JSONObject().put("id", m.id).put("lat", m.lat).put("lng", m.lng).put("kind", m.kind).put("text", m.text).put("at", m.at) }).toString()
+        ctx.getSharedPreferences("memos", Context.MODE_PRIVATE).edit().putString("list", json).apply()
+        // 파일로도 한 벌 (저장값이 깨졌을 때 되살리기용)
+        runCatching { java.io.File(ctx.filesDir, "memos.json").writeText(json) }
+    }
+
+    /** 새 글이면 추가, 같은 id 가 있으면 고침 */
+    fun saveMemo(ctx: Context, m: Memo) = synchronized(memoLock) {
+        val list = memos(ctx)
+        writeMemos(ctx, if (list.any { it.id == m.id }) list.map { if (it.id == m.id) m else it } else list + m)
+    }
+
+    fun deleteMemo(ctx: Context, id: Long) = synchronized(memoLock) { writeMemos(ctx, memos(ctx).filter { it.id != id }) }
+
     /** 그날(영업일 "yyyy-MM-dd")에 쓴 교통비 목록 */
     fun transit(ctx: Context, day: String): List<Transit> = runCatching {
         val a = transitAll(ctx).optJSONArray(day) ?: return emptyList()

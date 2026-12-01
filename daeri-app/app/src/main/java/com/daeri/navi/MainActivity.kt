@@ -52,7 +52,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH }
+    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH, MEMO }
 
     // ---------- 색 ----------
     private val black = 0xFF000000.toInt()
@@ -242,6 +242,7 @@ class MainActivity : Activity() {
             "search" -> { screen = Screen.SEARCH; searchQ = i.getStringExtra("q").orEmpty() }
             "settings" -> { screen = Screen.SETTINGS; hourOpen = i.getBooleanExtra("hourOpen", false) }
             "trash" -> screen = Screen.TRASH
+            "memo" -> screen = Screen.MEMO
             "day" -> { day = bizToday(); dayBack = Screen.HOME; screen = Screen.DAY }
             "edit" -> {
                 val id = i.getLongExtra("trip", -1L)
@@ -270,7 +271,7 @@ class MainActivity : Activity() {
         // 콜 상세는 지도를 크게 — 아래 여백 줄임
         root.setPadding(dp(12), dp(12), dp(12), if (screen == Screen.CALL) dp(6) else dp(24))
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
-        stopWatch?.invoke(); stopWatch = null; callWeb = null; liveHere = null
+        stopWatch?.invoke(); stopWatch = null; callWeb = null; liveHere = null; memoWeb = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
         // 미리보기(화면 확인용): 퇴근 리포트만 그린다
@@ -287,6 +288,7 @@ class MainActivity : Activity() {
             Screen.PASTE -> renderPaste()
             Screen.SETTINGS -> renderSettings()
             Screen.SEARCH -> renderSearch()
+            Screen.MEMO -> renderMemo()
         }
         if (lastScreen != screen) { val y = restoreScroll ?: 0; restoreScroll = null; scroll.post { scroll.scrollTo(0, y) } }
         lastScreen = screen
@@ -401,6 +403,8 @@ class MainActivity : Activity() {
             addView(menuItem("🚗", "자동운행기록", if (pending > 0) "$pending" else null) { go(Screen.AUTO) })
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
+            addView(divider())
+            addView(menuItem("📌", "내 지도 메모 (화장실·쪽문)", Store.memos(this@MainActivity).size.takeIf { it > 0 }?.toString()) { go(Screen.MEMO) })
             addView(divider())
             addView(homeDirRow())
             addView(divider())
@@ -2366,6 +2370,135 @@ class MainActivity : Activity() {
         1 -> "켜짐 (항상)"
         2 -> "켜짐 (%02d시~%02d시)".format(homeDirFrom, homeDirTo)
         else -> "꺼짐"
+    }
+
+    // =================== 내 지도 메모 ===================
+    private var memoWeb: android.webkit.WebView? = null
+    private var memoFilter: String? = null   // null = 전체
+    private var memoHere: Geo.Pt? = null
+    /** 방금 저장한 글 — 화면을 다시 그릴 때 그 핀을 크게 보여 준다 */
+    private var memoFocus: Long? = null
+    private val memoIcons = mapOf("화장실" to "🚻", "쪽문" to "🚪", "기타" to "📍")
+    private val memoColors = mapOf("화장실" to 0xFF3D85F0.toInt(), "쪽문" to 0xFF1BA94C.toInt(), "기타" to 0xFFF5A623.toInt())
+
+    private fun memoJs(fit: Boolean): String {
+        val day = SimpleDateFormat("MM.dd", Locale.KOREA)
+        val arr = org.json.JSONArray(Store.memos(this).filter { memoFilter == null || it.kind == memoFilter }.map { m ->
+            org.json.JSONArray(listOf(m.id.toString(), m.lat, m.lng, m.kind, m.text, day.format(Date(m.at))))
+        })
+        return "setMemos($arr,$fit);"
+    }
+
+    /** 지도에 내 위치·핀을 그리고, 십자(지도 가운데)나 현재 위치에 글을 쓴다. 글은 이 휴대폰에만 저장 */
+    private fun renderMemo() {
+        val all = Store.memos(this)
+        setTop("내 지도 메모", true)
+        root.setPadding(dp(12), dp(8), dp(12), dp(6))
+        // 종류 고르기 (보기 거르기)
+        root.addView(row((listOf<String?>(null) + Store.MEMO_KINDS).map { k ->
+            val n = if (k == null) all.size else all.count { it.kind == k }
+            val on = memoFilter == k
+            smallButton((if (k == null) "전체" else "${memoIcons[k]} $k") + " $n", if (on) (memoColors[k] ?: blue) else innerBg, if (on && k == "기타") black else white) {
+                memoFilter = k; render()
+            }.apply { textSize = 13f; setPadding(0, 0, 0, 0) }
+        }))
+        val web = android.webkit.WebView(this)
+        memoWeb = web
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.setBackgroundColor(0xFF1E1E21.toInt())
+        web.setOnTouchListener { v, e ->
+            if (e.action == android.view.MotionEvent.ACTION_DOWN) v.parent.requestDisallowInterceptTouchEvent(true)
+            if (e.action == android.view.MotionEvent.ACTION_UP || e.action == android.view.MotionEvent.ACTION_CANCEL) v.parent.requestDisallowInterceptTouchEvent(false)
+            false
+        }
+        var loaded = false
+        var pending = ""
+        fun js(code: String) { if (loaded) web.evaluateJavascript(code, null) else pending += code }
+        val host = "appassets.androidplatform.net"
+        web.settings.userAgentString = web.settings.userAgentString + " DaeriNavi/" + versionName()
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun shouldInterceptRequest(view: android.webkit.WebView, req: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                if (req.url.host != host) return null
+                val path = req.url.path.orEmpty().removePrefix("/assets/")
+                val mime = when {
+                    path.endsWith(".html") -> "text/html"
+                    path.endsWith(".js") -> "application/javascript"
+                    path.endsWith(".css") -> "text/css"
+                    path.endsWith(".png") -> "image/png"
+                    else -> "application/octet-stream"
+                }
+                return runCatching { android.webkit.WebResourceResponse(mime, "utf-8", assets.open(path)) }.getOrNull()
+            }
+            override fun onPageFinished(view: android.webkit.WebView, url: String) { loaded = true; if (pending.isNotEmpty()) { view.evaluateJavascript(pending, null); pending = "" } }
+        }
+        // 지도 → 앱: 글 고치기 / 십자 위치 받기
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun edit(id: String) { runOnUiThread { Store.memos(this@MainActivity).firstOrNull { it.id.toString() == id }?.let { askMemo(it.lat, it.lng, it) } } }
+            @android.webkit.JavascriptInterface fun picked(lat: Double, lng: Double) { runOnUiThread { askMemo(lat, lng, null) } }
+            @android.webkit.JavascriptInterface fun noLoc() { runOnUiThread { toast("내 위치를 아직 몰라요 (위치 권한·GPS 확인)") } }
+        }, "App")
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        web.loadUrl("https://$host/assets/memo.html?dark=" + (if (dark) "1" else "0") + kakaoJsKey.takeIf { it.isNotBlank() }?.let { "&kakao=" + Uri.encode(it) }.orEmpty())
+        // 처음엔 내 위치로, 모르면 핀들이 다 보이게
+        val known = memoHere ?: Loc.lastPt(this)
+        val focus = memoFocus; memoFocus = null
+        js(memoJs(known == null && focus == null))
+        known?.let { js("setMe(${it.lat},${it.lng},${focus == null});") }
+        focus?.let { js("showMemo('$it');") }
+        Loc.current(this) { here ->
+            if (here != null && memoWeb === web) { val first = memoHere == null && known == null && focus == null; memoHere = here; js("setMe(${here.lat},${here.lng},$first);") }
+        }
+        // 지도 높이: 화면에서 위 제목·버튼, 아래 글쓰기 버튼을 뺀 나머지
+        val h = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(260))
+        root.addView(android.widget.FrameLayout(this).apply {
+            background = rounded(innerBg, 16); clipToOutline = true
+            addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, h).apply { topMargin = dp(8) })
+        root.addView(text("핀을 누르면 글이 보여요. 글은 이 휴대폰에만 저장돼요 (다른 기사님에게는 안 보임).", 12f, grey).apply { setPadding(dp(4), dp(6), dp(4), 0) })
+        // 아래 고정: 글쓰기
+        footer.visibility = View.VISIBLE
+        footer.setPadding(dp(12), dp(8), dp(12), dp(10))
+        footer.addView(row(listOf(
+            button("📍 현재위치에 글쓰기", blue) {
+                val here = memoHere ?: Loc.lastPt(this)
+                if (here != null) askMemo(here.lat, here.lng, null)
+                else { toast("내 위치 찾는 중…"); Loc.current(this) { p -> if (p != null) { memoHere = p; askMemo(p.lat, p.lng, null) } else toast("내 위치를 못 찾았어요. 지도 가운데(＋)에 써 주세요") } }
+            }.apply { textSize = 15f },
+            button("＋ 지도 가운데에 글쓰기", innerBg) { web.evaluateJavascript("pickCenter();", null) }.apply { textSize = 15f },
+        )))
+    }
+
+    /** 글쓰기 / 고치기 창: 종류(화장실·쪽문·기타) + 글. 고칠 때는 [삭제]도 */
+    private fun askMemo(lat: Double, lng: Double, old: Store.Memo?) {
+        var kind = old?.kind ?: memoFilter ?: Store.MEMO_KINDS[0]
+        val et = edit("예) 1층 상가 화장실, 비번 1234*", multi = true).apply { setText(old?.text.orEmpty()) }
+        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun draw() {
+            kindRow.removeAllViews()
+            Store.MEMO_KINDS.forEach { k ->
+                val on = k == kind
+                kindRow.addView(smallButton("${memoIcons[k]} $k", if (on) memoColors[k]!! else innerBg, if (on && k == "기타") black else white) { kind = k; draw() }
+                    .apply { textSize = 14f; minHeight = dp(42); minimumHeight = dp(42) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
+            }
+        }
+        draw()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+            addView(kindRow); addView(et)
+        }
+        val b = AlertDialog.Builder(this).setTitle(if (old == null) "📌 여기에 글쓰기" else "📌 글 고치기").setView(box)
+            .setPositiveButton("저장") { _, _ ->
+                val t = et.text.toString().trim()
+                val m = Store.Memo(old?.id ?: System.currentTimeMillis(), lat, lng, kind, t.ifEmpty { kind }, old?.at ?: System.currentTimeMillis())
+                Store.saveMemo(this, m)
+                if (memoFilter != null && memoFilter != kind) memoFilter = null
+                memoFocus = m.id
+                toast("저장했어요"); render()
+            }
+            .setNegativeButton("닫기", null)
+        if (old != null) b.setNeutralButton("삭제") { _, _ -> confirm("이 글을 지울까요?") { Store.deleteMemo(this, old.id); toast("지웠어요"); render() } }
+        b.show()
     }
 
     /** 홈 화면: 🏠 집방향 표시 [켜기/끄기] — 켜면 설정에서 고른 방식(항상 / 시간 지정)으로 */

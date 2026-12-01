@@ -239,4 +239,17 @@ class StoreTest {
         assertEquals(16980, t.expense)
         assertEquals(58020, t.net)
     }
+
+    @Test fun `지도 메모 저장 고치기 지우기`() {
+        Store.saveMemo(ctx, Store.Memo(11, 37.1, 127.1, "화장실", "1층", 1000))
+        Store.saveMemo(ctx, Store.Memo(12, 37.2, 127.2, "쪽문", "뒷문", 2000))
+        Store.saveMemo(ctx, Store.Memo(11, 37.1, 127.1, "기타", "고침", 1000))
+        val list = Store.memos(ctx).filter { it.id in setOf(11L, 12L) }
+        assertEquals(2, list.size)
+        assertEquals("고침", list.first { it.id == 11L }.text)
+        assertEquals("기타", list.first { it.id == 11L }.kind)
+        Store.deleteMemo(ctx, 11)
+        assertTrue(Store.memos(ctx).none { it.id == 11L })
+        assertEquals(37.2, Store.memos(ctx).first { it.id == 12L }.lat, 0.0001)
+    }
 }

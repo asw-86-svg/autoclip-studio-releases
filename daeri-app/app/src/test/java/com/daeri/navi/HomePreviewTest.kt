@@ -158,4 +158,25 @@ class HomePreviewTest {
         with(Store) { ctx.originApps = listOf(MapLauncher.App.NAVER); ctx.navApps = listOf(MapLauncher.App.KAKAONAVI, MapLauncher.App.TMAP) }
         render("navapps_settings", "settings", 2600)
     }
+
+    /** 내 지도 메모: 화면(지도 칸은 휴대폰에서만 그려짐) + 글쓰기 창 */
+    @Test fun memoPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val now = System.currentTimeMillis()
+        Store.saveMemo(ctx, Store.Memo(1, 37.25071, 127.07859, "화장실", "1층 상가 화장실\n비번 1234*", now))
+        Store.saveMemo(ctx, Store.Memo(2, 37.2517, 127.0772, "쪽문", "아파트 뒤 쪽문 (밤 12시까지)", now))
+        Store.saveMemo(ctx, Store.Memo(3, 37.2498, 127.0801, "기타", "대기하기 좋은 편의점", now))
+        render("memo_screen", "memo", 2673)
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "memo")).setup().get()
+        MainActivity::class.java.getDeclaredMethod("askMemo", Double::class.java, Double::class.java, Store.Memo::class.java).apply { isAccessible = true }
+            .invoke(act, 37.25071, 127.07859, Store.memos(ctx).first())
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val v = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        val w = 960
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, w, v.measuredHeight)
+        val bmp = Bitmap.createBitmap(w, v.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
+        File(out, "memo_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

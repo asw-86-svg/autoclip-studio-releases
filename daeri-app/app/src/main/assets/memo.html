@@ -1,0 +1,137 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  html,body,#map{margin:0;height:100%;background:#1E1E21}
+  .dark #map img, .dark .leaflet-tile{filter:invert(.92) hue-rotate(180deg) saturate(.55) brightness(.92) contrast(.95)}
+  .leaflet-touch .leaflet-bar a{width:48px;height:48px;line-height:46px;font-size:28px;background:#2A2A2E;color:#fff;border-bottom-color:#444}
+  .leaflet-touch .leaflet-bar{border:1px solid #555;border-radius:10px;overflow:hidden}
+  .leaflet-control-attribution{font-size:9px;background:rgba(0,0,0,.4)!important;color:#aaa}
+  .zoom{position:absolute;right:10px;top:10px;z-index:1000;display:none;flex-direction:column;border:1px solid #555;border-radius:10px;overflow:hidden}
+  .zoom a{width:48px;height:48px;line-height:46px;text-align:center;font-size:28px;background:#2A2A2E;color:#fff;border-bottom:1px solid #444;user-select:none}
+  .here{position:absolute;right:10px;bottom:28px;z-index:1000;width:48px;height:48px;border-radius:10px;border:1px solid #555;
+        background:#2A2A2E;color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center}
+  /* 지도 가운데 십자 — [지도 가운데에 글쓰기] 가 찍는 자리 */
+  .cross{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;z-index:900;pointer-events:none;
+         color:#F5A623;font:700 28px/28px sans-serif;text-align:center;text-shadow:0 0 3px #000}
+  .drop{position:relative;width:40px;height:50px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+  .drop span{position:absolute;left:0;right:0;top:10px;text-align:center;color:#fff;font:700 12px sans-serif}
+  .pwrap{display:flex;flex-direction:column;align-items:center}
+  .callout{background:#fff;color:#222;font:700 14px/1.35 sans-serif;padding:8px 12px;border-radius:12px;margin-bottom:8px;
+           box-shadow:0 2px 8px rgba(0,0,0,.4);position:relative;width:max-content;max-width:min(230px,64vw);word-break:keep-all;white-space:pre-wrap}
+  .callout small{display:block;color:#888;font:12px sans-serif;margin-bottom:2px}
+  .callout:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
+  .me{width:16px;height:16px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 8px rgba(47,128,237,.25),0 1px 4px rgba(0,0,0,.5)}
+</style>
+<script src="leaflet/leaflet.js"></script>
+</head><body>
+<div id="map"></div>
+<div class="cross">+</div>
+<div class="zoom" id="zoom"><a id="zin">+</a><a id="zout">−</a></div>
+<div class="here" id="here" title="내 위치로">◎</div>
+<script>
+  // 내 지도 메모: 화장실(WC)·쪽문(문)·기타(★) 핀. 핀을 누르면 글이 뜨고, 글을 누르면 고치기(안드로이드 창)
+  var KIND = {'화장실': ['#3D85F0', 'WC'], '쪽문': ['#1BA94C', '문'], '기타': ['#F5A623', '★']};
+  if (/[?&]dark=1/.test(location.search)) document.documentElement.className = 'dark';
+  var KEY = (location.search.match(/[?&]kakao=([^&]+)/) || [])[1] || '';
+  var impl = null, memos = [], openId = null, meLL = null, queue = [];
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function pinHtml(m) {
+    var k = KIND[m[3]] || KIND['기타'];
+    var svg = '<svg width="40" height="50" viewBox="0 0 40 50"><path d="M20 49C20 49 3 30 3 18a17 17 0 0 1 34 0c0 12-17 31-17 31z" fill="' + k[0] + '" stroke="#fff" stroke-width="2.5"/></svg>';
+    var call = m[0] == openId ? '<div class="callout" onclick="event.stopPropagation();edit(\'' + m[0] + '\')"><small>' + esc(m[3]) + ' · ' + esc(m[5]) + ' · 눌러서 고치기</small>' + esc(m[4]) + '</div>' : '';
+    return '<div class="pwrap" onclick="event.stopPropagation();tap(\'' + m[0] + '\')">' + call + '<div class="drop">' + svg + '<span>' + k[1] + '</span></div></div>';
+  }
+  function tap(id) { openId = openId == id ? null : id; if (impl) impl.set(); }
+  function edit(id) { if (window.App) App.edit(String(id)); }
+  document.getElementById('here').onclick = function () { if (meLL && impl) impl.go(meLL[0], meLL[1], true); else if (window.App) App.noLoc(); };
+
+  function useLeaflet(note) {
+    if (impl) return;
+    var map = L.map('map', {zoomControl: false}).setView([36.5, 127.8], 7);
+    L.control.zoom({position: 'topright'}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' + (note ? ' · ' + note : '')}).addTo(map);
+    var layer = L.layerGroup().addTo(map), meOv = null;
+    map.on('click', function () { if (openId != null) { openId = null; impl.set(); } });
+    impl = {
+      set: function () {
+        layer.clearLayers();
+        memos.forEach(function (m) {
+          var icon = L.divIcon({className: '', html: '<div style="transform:translate(-50%,-100%);position:absolute">' + pinHtml(m) + '</div>', iconSize: [0, 0]});
+          L.marker([m[1], m[2]], {icon: icon, zIndexOffset: m[0] == openId ? 1000 : 0}).addTo(layer);
+        });
+      },
+      go: function (lat, lng, close) { map.setView([lat, lng], close ? 17 : map.getZoom()); },
+      fit: function () {
+        if (memos.length == 1) map.setView([memos[0][1], memos[0][2]], 16);
+        else if (memos.length > 1) map.fitBounds(memos.map(function (m) { return [m[1], m[2]]; }), {padding: [50, 50]});
+      },
+      me: function (lat, lng) {
+        if (meOv) meOv.setLatLng([lat, lng]);
+        else meOv = L.marker([lat, lng], {icon: L.divIcon({className: '', html: '<div class="me" style="transform:translate(-50%,-50%)"></div>', iconSize: [0, 0]}), zIndexOffset: -100}).addTo(map);
+      },
+      center: function () { var c = map.getCenter(); return [c.lat, c.lng]; }
+    };
+    ready();
+  }
+
+  function useKakao() {
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; useLeaflet('카카오 지도 실패(키·도메인 확인)'); } }, 6000);
+    var sc = document.createElement('script');
+    sc.src = 'https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=' + encodeURIComponent(KEY);
+    sc.onerror = function () { if (!done) { done = true; clearTimeout(timer); useLeaflet('카카오 지도 실패(인터넷·키 확인)'); } };
+    sc.onload = function () {
+      if (!window.kakao || !kakao.maps) { sc.onerror(); return; }
+      kakao.maps.load(function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        var km = kakao.maps;
+        var map = new km.Map(document.getElementById('map'), {center: new km.LatLng(36.5, 127.8), level: 13});
+        document.getElementById('zoom').style.display = 'flex';
+        document.getElementById('zin').onclick = function () { map.setLevel(map.getLevel() - 1, {animate: true}); };
+        document.getElementById('zout').onclick = function () { map.setLevel(map.getLevel() + 1, {animate: true}); };
+        km.event.addListener(map, 'click', function () { if (openId != null) { openId = null; impl.set(); } });
+        var objs = [], meOv = null;
+        impl = {
+          set: function () {
+            objs.forEach(function (o) { o.setMap(null); }); objs = [];
+            memos.forEach(function (m) {
+              var ov = new km.CustomOverlay({position: new km.LatLng(m[1], m[2]), content: pinHtml(m), yAnchor: 1, zIndex: m[0] == openId ? 10 : 1, clickable: true});
+              ov.setMap(map); objs.push(ov);
+            });
+          },
+          go: function (lat, lng, close) { if (close) map.setLevel(3); map.setCenter(new km.LatLng(lat, lng)); },
+          fit: function () {
+            if (memos.length == 1) { map.setLevel(4); map.setCenter(new km.LatLng(memos[0][1], memos[0][2])); }
+            else if (memos.length > 1) { var b = new km.LatLngBounds(); memos.forEach(function (m) { b.extend(new km.LatLng(m[1], m[2])); }); map.setBounds(b, 90, 70, 50, 70); }
+          },
+          me: function (lat, lng) {
+            var pos = new km.LatLng(lat, lng);
+            if (meOv) meOv.setPosition(pos);
+            else { meOv = new km.CustomOverlay({position: pos, content: '<div class="me"></div>', yAnchor: 0.5, zIndex: 0}); meOv.setMap(map); }
+          },
+          center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; }
+        };
+        ready();
+      });
+    };
+    document.head.appendChild(sc);
+  }
+  function ready() { var q = queue; queue = []; q.forEach(function (f) { f(); }); }
+  function run(f) { if (impl) f(); else queue.push(f); }
+
+  // ---- 안드로이드에서 호출 ----
+  // setMemos([[id, 위도, 경도, 종류, 글, 날짜], …], 한눈에맞춤)
+  function setMemos(list, fit) { run(function () { memos = list; if (!memos.some(function (m) { return m[0] == openId; })) openId = null; impl.set(); if (fit) impl.fit(); }); }
+  // 내 위치 (파란 점). move=true 면 그 자리로 지도 이동
+  function setMe(lat, lng, move) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (move) impl.go(lat, lng, true); }); }
+  // 메모 하나를 크게 보고 글 펼치기
+  function showMemo(id) { run(function () { var m = memos.filter(function (x) { return x[0] == id; })[0]; if (!m) return; openId = id; impl.set(); impl.go(m[1], m[2], true); }); }
+  // 지도 가운데(십자) 좌표를 안드로이드로
+  function pickCenter() { run(function () { var c = impl.center(); if (window.App) App.picked(c[0], c[1]); }); }
+
+  if (KEY) useKakao(); else useLeaflet();
+</script>
+</body></html>
