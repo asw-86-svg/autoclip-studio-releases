@@ -2217,7 +2217,6 @@ class MainActivity : Activity() {
                         val vias = runCatching { Route.resolveVias(this, c.via) }.getOrDefault(emptyList())
                         runOnUiThread {
                             if (vias.isEmpty()) toast("경유지 위치를 못 찾아 출발→도착만 엽니다")
-                            else if (app == App.KAKAO) toast("카카오맵은 경유지가 안 나올 수 있어요 — 경유지는 네이버지도 버튼이 확실해요")
                             MapLauncher.routeVia(this, app, o, vias, d)
                         }
                     }.start()

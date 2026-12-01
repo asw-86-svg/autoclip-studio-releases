@@ -48,7 +48,7 @@ object MapLauncher {
                 append("dlat=${to.lat}&dlng=${to.lng}&dname=${enc(name(to, "도착"))}&appname=${ctx.packageName}")
             })
             // 카카오맵 앱은 반드시 앱으로 연다 (인터넷 주소로 열면 크롬이 뜸).
-            // 카카오맵 앱 주소에는 공식 경유지 칸이 없어서 vp(경유) 를 같이 넣어 보되, 앱이 무시하면 출발→도착만 나온다
+            // vp(경유) 를 넣으면 카카오맵 앱 길찾기에 경유지가 들어간다 (기사님 휴대폰에서 확인됨)
             App.KAKAO -> open(ctx, app, buildString {
                 append("kakaomap://route?sp=${from.lat},${from.lng}&")
                 vias.take(1).forEach { v -> append("vp=${v.lat},${v.lng}&") }
