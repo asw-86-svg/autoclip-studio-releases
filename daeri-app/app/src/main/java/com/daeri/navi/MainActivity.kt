@@ -2631,14 +2631,13 @@ class MainActivity : Activity() {
             })
         })
         addView(totalsRow(list.sumOf { it.income }, list.sumOf { it.expense } + fixed))
-        // 대리 / 탁송 따로: 몇 콜 · 수입
+        // 대리 / 탁송 따로: 몇 콜 · 매출 · 순익(콜별 수수료·보험료·톨비·원천징수만 뺀 금액 — 고정비·교통비는 나눌 수 없어 안 뺌)
         if (list.isNotEmpty()) {
             val (tak, dae) = list.partition { it.isTakson }
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0)
-                addView(text("🚗 대리 ${dae.size}콜 · ${won(dae.sumOf { it.income })}원", 13f, white, bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(text("🚚 탁송 ${tak.size}콜 · ${won(tak.sumOf { it.income })}원", 13f, 0xFFF5A623.toInt(), bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            })
+            fun line(icon: String, name: String, l: List<Store.Trip>, color: Int) =
+                text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; setPadding(0, dp(3), 0, 0) }
+            addView(line("🚗", "대리", dae, white))
+            addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
         }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
     }
