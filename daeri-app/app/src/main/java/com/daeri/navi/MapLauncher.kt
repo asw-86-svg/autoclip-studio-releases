@@ -57,7 +57,7 @@ object MapLauncher {
             }
         }
         fun pt(p: Geo.Pt, d: String) = org.json.JSONObject().put("name", nm(p, d)).put("x", p.lng).put("y", p.lat)
-        val param = org.json.JSONObject().put("destination", pt(to, "도착")).put("option", org.json.JSONObject().put("coord_type", "wgs84"))
+        val param = org.json.JSONObject().put("destination", pt(to, "도착")).put("option", org.json.JSONObject().put("coord_type", "wgs84").put("route_info", true))  // route_info: 바로 안내하지 않고 전체 경로 화면부터
         if (vias.isNotEmpty()) param.put("via_list", org.json.JSONArray(vias.take(3).map { pt(it, "경유") }))
         val extras = org.json.JSONObject().put("KA", "sdk/1.43.5 os/javascript sdk_type/javascript lang/ko-KR device/Linux_armv8l origin/" + enc(JS_ORIGIN))
         return "kakaonavi-sdk://navigate?param=${enc(param.toString())}&apiver=1.0&appkey=${BuiltIn.js}&extras=${enc(extras.toString())}"
