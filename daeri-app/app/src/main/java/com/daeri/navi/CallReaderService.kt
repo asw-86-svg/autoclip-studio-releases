@@ -358,7 +358,9 @@ class CallReaderService : AccessibilityService() {
             // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 바로 기록하지 않음
             // → [즉시배차]를 누르거나, 거부 없이 시간이 끝나면 기록 (startAutoTimer). 배정 완료 화면 등은 그대로
             val call = if (parsed.autoDispatch) parsed.copy(accepted = false) else parsed
-            if (parsed.autoDispatch) startAutoTimer(pkg, parsed, texts)
+            // 'N초 자동배차 중'(I-Driver)만 시간이 끝나면 배차로 본다.
+            // 로지 'N초 후 자동취소'는 반대로 시간이 끝나면 취소되는 화면 → 타이머 없음 (상세배차정보 화면이 뜨면 그때 배정)
+            if (parsed.autoDispatch && texts.any { "자동배차" in it.replace(" ", "") }) startAutoTimer(pkg, parsed, texts)
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)

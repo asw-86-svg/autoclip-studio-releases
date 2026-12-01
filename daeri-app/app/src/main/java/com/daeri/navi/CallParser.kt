@@ -321,7 +321,7 @@ object CallParser {
         }.orEmpty()
         // 상세배차정보(요금 칸이 있는 화면)만 '배정된 콜'로 본다. "N초 후 자동취소" 같은 확인 화면은 제외
         // 단, "N초 자동배차 중", "자동취소", [거부]/[즉시배차]/[수락] 버튼이 있는 제안·확인 화면은 아직 확정이 아님
-        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "수락", "하시겠습니까", "제한시간")
+        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "수락", "하시겠습니까", "제한시간", "배차요청", "배차신청")
         val isOffer = lines.any { l -> offerWords.any { it in norm(l) } }
         val accepted = !isOffer && (fields.containsKey("fare") || lines.any { norm(it) == "상세배차정보" })
         val phones = extractPhones(summary) +

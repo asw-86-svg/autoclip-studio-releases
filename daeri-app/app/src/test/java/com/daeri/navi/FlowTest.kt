@@ -391,4 +391,18 @@ class FlowTest {
             "0.7", "16분", "복합20K", "탁", "\\.6/즉후)수원도이치오토월드", "(화성시병점구)톨포]병점반정로12", "닫기", "수락"), "콜마너", allowFreeText = false)
         assertTrue(c != null && c.isTakson)
     }
+
+    /** 로지 'N초 후 자동취소' 화면: 아무것도 안 누르면 취소되는 화면 → 시간이 지나도 '배정'으로 바뀌지 않는다 (기사님: 배정 아닌데 배정으로 나옴) */
+    @Test fun logiAutoCancelIsNotAssigned() {
+        svc.handleScreen(LOGI, listOf("9", "초 후 자동취소", "출발지", "탁송)11:30/수원서둔동323-51\n\n상세:경기 수원시 권선구 서둔동 323-51\n금액: 45000원",
+            "도착지", "인천 제물포구 항동7가)항동7가 57-8", "추가 정보", "후불오더입니다.", "상세정보보기", "배차취소", "퀵서치 중지"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
+        assertTrue(!Store.current(ctx)!!.accepted)
+        assertEquals(0, trips().size)
+        // 상세배차정보 화면이 뜨면(배정 확정) 그때 기록
+        svc.handleScreen(LOGI, listOf("상세배차정보", "출발지", "탁송)11:30/수원서둔동323-51\n\n상세:경기 수원시 권선구 서둔동 323-51\n금액: 45000원",
+            "도착지", "인천 제물포구 항동7가)항동7가 57-8", "요금", "45000원", "입금액", "9000원", "경로안내", "완료처리", "배차취소", "닫기"))
+        assertTrue(Store.current(ctx)!!.accepted)
+        assertEquals(45000, trips().single().fare)
+    }
 }
