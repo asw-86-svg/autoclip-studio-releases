@@ -2429,7 +2429,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
             addView(modeRow)
             addView(et)
-            addView(row(listOf(1500, 5000, 10000).map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) } }))
+            addView(row(listOf(1650, 1500, 5000, 10000).map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) }.apply { textSize = 14f } }))
             val had = Store.transit(this@MainActivity, dayKeyStr)
             if (had.isNotEmpty()) {
                 addView(text("이 날 넣은 교통비 (누르면 지움)", 12f, grey).apply { setPadding(0, dp(12), 0, dp(2)) })
