@@ -115,10 +115,12 @@ object Store {
         val homeCall: Boolean = false,
         /** 카카오 T 전화 콜 */
         val tcall: Boolean = false,
+        /** 원천징수 3.3% (업체가 떼고 주는 세금) — 지출에 들어감 */
+        val tax: Int = 0,
     ) {
         val isTakson get() = kind == "탁송"
         val income get() = fare + viaFee + tip
-        val expense get() = commission + insurance + transport
+        val expense get() = commission + insurance + transport + tax
         val net get() = income - expense
         val title get() = listOf(origin, dest).filter { it.isNotBlank() }.joinToString(" → ")
     }
@@ -144,7 +146,7 @@ object Store {
                     o.optString("memo"), o.optString("key"),
                     o.optBoolean("ok", true), o.optString("pkg"), o.optString("kind"),
                     o.optString("recvArea"), o.optDouble("recvLat", 0.0), o.optDouble("recvLng", 0.0),
-                    o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"), o.optBoolean("home"), o.optBoolean("tcall"),
+                    o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"), o.optBoolean("home"), o.optBoolean("tcall"), o.optInt("tax"),
                 ) else {
                     // 예전 형식(수입/지출/제목)에서 옮기기
                     val title = o.optString("title")
@@ -167,6 +169,7 @@ object Store {
         if (t.partner) put("partner", true)
         if (t.tcall) put("tcall", true)
         if (t.homeCall) put("home", true)
+        if (t.tax > 0) put("tax", t.tax)
         if (t.recvArea.isNotEmpty() || t.recvLat != 0.0) { put("recvArea", t.recvArea); put("recvLat", t.recvLat); put("recvLng", t.recvLng) }
     }
 

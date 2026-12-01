@@ -231,4 +231,12 @@ class StoreTest {
         assertEquals(listOf("택시"), Store.transit(ctx, "2026-11-30").map { it.mode })
         assertEquals(0, Store.transitSum(ctx, "2026-12-01"))
     }
+
+    @Test fun `원천징수는 지출에 들어가고 저장된다`() {
+        Store.upsertTrip(ctx, Store.Trip(id = 9901, time = System.currentTimeMillis(), origin = "가", dest = "나", fare = 75000, commission = 15000, tax = 1980))
+        val t = Store.trips(ctx).first { it.id == 9901L }
+        assertEquals(1980, t.tax)
+        assertEquals(16980, t.expense)
+        assertEquals(58020, t.net)
+    }
 }
