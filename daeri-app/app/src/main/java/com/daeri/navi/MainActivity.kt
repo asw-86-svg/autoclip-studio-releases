@@ -1990,7 +1990,7 @@ class MainActivity : Activity() {
             addView(pick(App.values().filter { !it.nav }, originApps) { originApps = it })
             addView(text("도착지까지 (🚗 운행)", 15f, white, bold = true).apply { setPadding(0, dp(10), 0, 0) })
             addView(pick(App.values().toList(), navApps) { navApps = it })
-            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지). 티맵은 경유지가 안 들어가요.", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
+            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지).", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
         })
 
         root.addView(card().apply {
@@ -2248,7 +2248,6 @@ class MainActivity : Activity() {
         resolveAsync(c.originQueries) { o ->
             resolveAsync(c.destQueries) { d ->
                 if (o != null && d != null) {
-                    if (app == App.TMAP && c.via.isNotBlank()) toast("${app.label}에는 경유지를 넣을 수 없어 도착지만 엽니다")
                     // 경유지가 있으면 지도 앱에도 경유지를 넣어서 연다
                     if (c.via.isBlank()) MapLauncher.route(this, app, o, d)
                     else Thread {

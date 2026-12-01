@@ -48,7 +48,14 @@ object MapLauncher {
      */
     private fun naviUri(app: App, to: Geo.Pt, vias: List<Geo.Pt> = emptyList()): String {
         fun nm(p: Geo.Pt, d: String) = p.label.replace(",", " ").ifBlank { d }
-        if (app == App.TMAP) return "tmap://route?goalname=${enc(nm(to, "도착"))}&goalx=${to.lng}&goaly=${to.lat}"
+        if (app == App.TMAP) {
+            // 경유지가 없으면 확인된 주소 그대로. 있으면 티맵 연동 형식(rGo…, rV1…)으로 경유지 2곳까지 넣어 본다
+            if (vias.isEmpty()) return "tmap://route?goalname=${enc(nm(to, "도착"))}&goalx=${to.lng}&goaly=${to.lat}"
+            return buildString {
+                append("tmap://?rGoName=${enc(nm(to, "도착"))}&rGoX=${to.lng}&rGoY=${to.lat}")
+                vias.take(2).forEachIndexed { i, v -> append("&rV${i + 1}Name=${enc(nm(v, "경유"))}&rV${i + 1}X=${v.lng}&rV${i + 1}Y=${v.lat}") }
+            }
+        }
         fun pt(p: Geo.Pt, d: String) = org.json.JSONObject().put("name", nm(p, d)).put("x", p.lng).put("y", p.lat)
         val param = org.json.JSONObject().put("destination", pt(to, "도착")).put("option", org.json.JSONObject().put("coord_type", "wgs84"))
         if (vias.isNotEmpty()) param.put("via_list", org.json.JSONArray(vias.take(3).map { pt(it, "경유") }))
@@ -77,7 +84,7 @@ object MapLauncher {
                 vias.take(1).forEach { v -> append("vp=${v.lat},${v.lng}&") }
                 append("ep=${to.lat},${to.lng}&by=CAR")
             })
-            // 카카오내비는 경유지까지, 티맵은 도착지만
+            // 카카오내비·티맵 모두 경유지까지 넣어서 연다
             App.KAKAONAVI, App.TMAP -> open(ctx, app, naviUri(app, to, vias))
         }
     }
