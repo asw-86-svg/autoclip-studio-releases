@@ -463,11 +463,18 @@ object Store {
         set(v) = p(this).edit().putString("home", v).apply()
 
     /** 집방향 표시: 0 끔 / 1 항상 / 2 시간 지정 (homeDirFrom 시 ~ homeDirTo 시 전까지) */
-    /** 콜 상세의 길안내 버튼에 쓸 앱 (2개까지, 고른 순서대로) */
+    private fun apps(ctx: Context, key: String, def: String, mapOnly: Boolean) = (p(ctx).getString(key, null) ?: def).split(",")
+        .mapNotNull { n -> MapLauncher.App.values().firstOrNull { it.name == n && !(mapOnly && it.nav) } }.distinct().take(2).ifEmpty { listOf(MapLauncher.App.KAKAO) }
+
+    /** 콜 상세 도착지(운행 🚗) 버튼에 쓸 앱 (2개까지) */
     var Context.navApps: List<MapLauncher.App>
-        get() = (p(this).getString("navApps", null) ?: "KAKAO,NAVER").split(",")
-            .mapNotNull { n -> MapLauncher.App.values().firstOrNull { it.name == n } }.distinct().take(2).ifEmpty { listOf(MapLauncher.App.KAKAO) }
+        get() = apps(this, "navApps", "KAKAO,NAVER", false)
         set(v) { p(this).edit().putString("navApps", v.joinToString(",") { it.name }).apply() }
+
+    /** 콜 상세 출발지(가는 길 🚶🚌) 버튼에 쓸 앱 — 도보·대중교통이라 지도 앱만 */
+    var Context.originApps: List<MapLauncher.App>
+        get() = apps(this, "originApps", "KAKAO,NAVER", true)
+        set(v) { p(this).edit().putString("originApps", v.joinToString(",") { it.name }).apply() }
 
     var Context.homeDirMode: Int
         get() = p(this).getInt("homeDirMode", 1)

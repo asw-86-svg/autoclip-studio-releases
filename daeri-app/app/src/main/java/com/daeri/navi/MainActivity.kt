@@ -32,6 +32,7 @@ import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.navApps
+import com.daeri.navi.Store.originApps
 import com.daeri.navi.Store.homeDirMode
 import com.daeri.navi.Store.homeDirFrom
 import com.daeri.navi.Store.homeDirTo
@@ -687,8 +688,8 @@ class MainActivity : Activity() {
             val cc = c
             addView(AddrNavBlock(this@MainActivity,
                 addrText(cc.originDisplay.ifEmpty { cc.originRaw }.ifEmpty { "(없음)" }), addrText(cc.destDisplay.ifEmpty { cc.destRaw }.ifEmpty { "(없음)" }),
-                // 설정에서 고른 길안내 앱 (2개까지). 출발지까지는 도보·대중교통이라 지도 앱만 (내비만 골랐으면 카카오맵)
-                navGroup(blue, *navApps.filter { !it.nav }.ifEmpty { listOf(App.KAKAO) }.map { a ->
+                // 설정에서 고른 길안내 앱 (출발지·도착지 따로, 2개까지)
+                navGroup(blue, *originApps.map { a ->
                     navBtn(a.pkg, originIcon(cc), a.short, appColor(a), appTextColor(a)) { toOrigin(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('o')", null) },
                 navGroup(red, *navApps.map { a ->
                     navBtn(a.pkg, "🚗", a.short, appColor(a), appTextColor(a)) { fullRoute(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
@@ -1962,21 +1963,24 @@ class MainActivity : Activity() {
         })
 
         root.addView(card().apply {
-            addView(text("길안내 앱 — 콜 상세의 지도 버튼에 쓸 앱 (2개까지)", 13f, grey))
-            addView(row(App.values().map { a ->
-                val on = a in navApps
+            fun pick(list: List<App>, cur: List<App>, set: (List<App>) -> Unit) = row(list.map { a ->
+                val on = a in cur
                 button(a.label, if (on) blue else innerBg, white) {
-                    val cur = navApps
-                    navApps = when {
+                    set(when {
                         on && cur.size > 1 -> cur - a
                         on -> cur
                         cur.size >= 2 -> listOf(cur.last(), a)
                         else -> cur + a
-                    }
+                    })
                     render()
                 }.apply { textSize = 13f; setPadding(0, 0, 0, 0) }
-            }))
-            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지, 경유지 없음). 출발지까지 가는 도보·버스 길은 카카오맵·네이버지도로 열려요.", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
+            })
+            addView(text("길안내 앱 — 콜 상세의 지도 버튼 (각각 2개까지)", 13f, grey))
+            addView(text("출발지까지 (🚶 도보 · 🚌 버스)", 15f, white, bold = true).apply { setPadding(0, dp(10), 0, 0) })
+            addView(pick(App.values().filter { !it.nav }, originApps) { originApps = it })
+            addView(text("도착지까지 (🚗 운행)", 15f, white, bold = true).apply { setPadding(0, dp(10), 0, 0) })
+            addView(pick(App.values().toList(), navApps) { navApps = it })
+            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지, 경유지 없음).", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
         })
 
         root.addView(card().apply {

@@ -155,7 +155,7 @@ class HomePreviewTest {
     /** 설정: 길안내 앱 고르기 (카카오내비 + 티맵 고른 상태) */
     @Test fun navAppsPreview() {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        with(Store) { ctx.navApps = listOf(MapLauncher.App.KAKAO, MapLauncher.App.TMAP) }
+        with(Store) { ctx.originApps = listOf(MapLauncher.App.NAVER); ctx.navApps = listOf(MapLauncher.App.KAKAONAVI, MapLauncher.App.TMAP) }
         render("navapps_settings", "settings", 2600)
     }
 }
