@@ -458,4 +458,9 @@ class CallParserTest {
         assertTrue(c.originQueries.none { "반림로" in it })
         assertEquals(200000, CallParser.won(c.fare))
     }
+
+    @Test fun `시 이름이 도로명 앞에 붙은 주소`() {
+        val q = CallParser.candidates("충북 청주시 성화동)톨포/\n청주구룡산로24.호반베르디움")
+        assertEquals("청주시 구룡산로 24", q.first())
+    }
 }

@@ -89,6 +89,10 @@ object Route {
         else transitLabel(km)
     }
 
+    /** "🚌 약 21분 · 1.8km" / "도보 714m(약12분)" / "약 94분 운행 · 107.5km" 에서 분만 */
+    fun atCallMin(label: String?): Int =
+        label?.let { Regex("""약\s?(\d+)분""").find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+
     /** 걸어가기 먼 출발지: 대중교통 어림 시간 "🚌 약 N분 · 3.0km" (실제 시간표 아님) */
     fun transitLabel(straightKm: Double): String =
         "🚌 약 ${(transitSec(straightKm) + 59) / 60}분 · ${distText((straightKm * 1300).toInt())}"

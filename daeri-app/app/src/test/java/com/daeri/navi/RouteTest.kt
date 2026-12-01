@@ -71,4 +71,12 @@ class RouteTest {
         assertEquals(0, Route.perMinute(0, 0, 600)); assertEquals(0, Route.perMinute(20000, 0, 0))
         assertTrue(Route.perMinute(24800, 0, 20 * 60) >= Route.DAERI_HONEY_PER_MIN)
     }
+
+    @Test fun `콜 받았을 때 저장한 글에서 분 읽기`() {
+        assertEquals(21, Route.atCallMin("🚌 약 21분 · 1.8km"))
+        assertEquals(12, Route.atCallMin("도보 714m(약12분)"))
+        assertEquals(94, Route.atCallMin("약 94분 운행 · 107.5km"))
+        assertEquals(0, Route.atCallMin(""))
+        assertEquals(0, Route.atCallMin(null))
+    }
 }

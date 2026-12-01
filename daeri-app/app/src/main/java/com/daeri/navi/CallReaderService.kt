@@ -479,13 +479,20 @@ class CallReaderService : AccessibilityService() {
         Loc.current(this) { here ->
             bg.post {
                 val lines = ArrayList<String>()
+                val saved = (Store.current(this)?.takeIf { it.key == call.key } ?: Store.history(this).firstOrNull { it.key == call.key })
+                // 콜 받은 자리(대기위치)를 알면 거기서, 모르면 지금 위치에서
+                val from = if (saved != null && saved.recvLat != 0.0) Geo.Pt(saved.recvLat, saved.recvLng, "", "") else here
+                val savedDriveSec = Route.atCallMin(saved?.dInfoAtCall) * 60
                 // 1줄: 출발지까지 — 콜카드에 "도보 1.0km / 약 16분"이 있으면 그대로
                 val o = if (call.walkMin > 0) null else Geo.resolve(this, call.originQueries, allowArea = true)
                 when {
                     call.walkMin in 1..Route.WALK_LIMIT_MIN -> lines += "출 - 🚶${call.walkMin}분"
                     call.walkMin > Route.WALK_LIMIT_MIN -> lines += "출 - 🚌약${(Route.transitSec(call.walkKm / 1.25) + 59) / 60}분"
-                    here != null && o != null -> {
-                        val t = Route.toOrigin(Route.straightKm(here, o))
+                    // 콜 받았을 때 계산해 둔 값이 있으면 그대로 (운행 중에 다시 떠도 숫자가 안 바뀌게 — 상세 화면과 같은 값)
+                    Route.atCallMin(saved?.oInfoAtCall) > 0 && !saved!!.oInfoAtCall.startsWith("🚗") ->
+                        lines += "출 - " + (if (saved.oInfoAtCall.startsWith("도보")) "🚶" else "🚌약") + "${Route.atCallMin(saved.oInfoAtCall)}분"
+                    from != null && o != null -> {
+                        val t = Route.toOrigin(Route.straightKm(from, o))
                         val min = (t.sec + 59) / 60
                         lines += "출 - " + (if (t.walk) "🚶${min}분" else "🚌약${min}분") + if (o.label.endsWith("(대략)")) "(대략)" else ""
                     }
@@ -502,7 +509,7 @@ class CallReaderService : AccessibilityService() {
                     val d = Geo.resolve(this, call.destQueries, allowArea = true)
                     // 경유지가 있으면 경유지를 거쳐서 (로지 '경유지가 있는 오더')
                     route = if (o2 != null && d != null) Route.driveVia(this, o2, Route.resolveVias(this, call.via), d) else null
-                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else if (savedDriveSec > 0) savedDriveSec else route?.sec ?: 0
                     lines += (if (sec > 0) "출 → 도 🚗${shortDur(sec)}" else "출 → 도 ${if (d == null) "도착지 못 찾음" else "-"}") +
                         if (call.via.isNotBlank() && sec > 0) " (경유)" else ""
                 }
@@ -511,10 +518,10 @@ class CallReaderService : AccessibilityService() {
                 val limit = taksonRedHourly
                 if (!call.isTakson) {
                     // 대리: (요금 − 수수료) ÷ 운행 시간(분) 이 1,000원 이상이면 꿀콜 (말풍선도 빨간색)
-                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else if (savedDriveSec > 0) savedDriveSec else route?.sec ?: 0
                     red = daeriHoney(call, sec)
                 } else if (limit > 0) {
-                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else if (savedDriveSec > 0) savedDriveSec else route?.sec ?: 0
                     // 수수료 먼저 빼고(로지 입금액이 있으면 그 금액, 없으면 설정한 수수료율 20%) → 톨비 빼고 → 시간당
                     val fareWon = CallParser.won(call.fare)
                     val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)

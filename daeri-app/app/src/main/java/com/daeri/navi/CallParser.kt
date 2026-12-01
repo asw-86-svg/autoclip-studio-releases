@@ -537,7 +537,11 @@ object CallParser {
     fun candidates(raw0: String): List<String> {
         // "부안군번영로57-1", "안성시죽산면칠장로37" 처럼 붙어 있는 시·군·구·읍·면을 띄운다
         // "[예약 30일 10:00]", "[교통비포함]" 처럼 괄호로 닫힌 안내는 주소가 아니므로 통째로 뺀다
-        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(Regex("""\[[^\[\]]*]"""), " ").replace(GLUED_REGION, "$1 ")
+        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(Regex("""\[[^\[\]]*]"""), " ").replace(GLUED_REGION) { m ->
+            val t = m.groupValues[1]
+            // "충북 청주시 성화동)청주구룡산로24" — '청주구'가 아니라 '청주' + '구룡산로' ('시'를 뺀 도시 이름이 도로명 앞에 붙음)
+            if (t.endsWith("구") && t.length >= 3 && (t.dropLast(1) + "시") in raw0) t.dropLast(1) + "시 구" else "$t "
+        }
         val s = preclean(raw)
         if (s.isEmpty()) return emptyList()
         // "경기 수원 영통구 영통동 경기 수원시 영통구 매영로 366" 처럼 시·도가 두 번 나오면 뒤쪽(더 자세한) 주소를 먼저
