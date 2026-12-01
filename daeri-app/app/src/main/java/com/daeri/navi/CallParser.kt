@@ -196,7 +196,8 @@ object CallParser {
             val viaNotice = lines.any { l -> norm(l).let { n -> "경유지가있는" in n || "경유지있음" in n } } ||
                 Regex("""(^|[)\]/])경\)""").containsMatchIn(norm(it.originRaw))
             val arrowVias = if (viaNotice && it.via.isEmpty())
-                it.originRaw.lineSequence().first().split('>').map { v -> v.trim().trimEnd('.', ' ') }.filter { v -> v.isNotEmpty() }
+                // '상세:' 앞까지가 카드 첫머리 (줄이 바뀌어 있어도: "건당X/왕복/⏎수원SKV1>창원외동반림로54번길3-23>")
+                it.originRaw.substringBefore("상세").replace('\n', ' ').split('>').map { v -> v.trim().trimEnd('.', ' ') }.filter { v -> v.isNotEmpty() }
                     .drop(1).filter { v -> looksLikeAddress(v) }
             else emptyList()
             val viaQs = arrowVias.flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()

@@ -446,4 +446,16 @@ class CallParserTest {
         assertTrue(!tak("고색동 식탁나라"))
         assertTrue(!tak("고색동 탁구장"))
     }
+
+    /** 로지 경유 탁송: 머리글이 두 줄 + '톨포' (기사님 화면 사진) — 탁송, 경유지 창원 */
+    @Test fun logiTwoLineViaAndTollMeansTakson() {
+        val c = CallParser.parse(listOf("퀵서치", "10", "초 후 자동취소", "출발지",
+            "건당X/왕복/\n수원SKV1>창원외동반림로54번길3-23>\n상세:경기 수원시 권선구 평동 4-11\n수원SKV1모터스\n금액: 200000원",
+            "도착지", "경기 안산시 원곡동)안산오토돔/톨포", "추가 정보", "경유지가 있는 오더입니다.", "상세정보보기", "배차취소", "퀵서치 중지"), "로지", allowFreeText = false)!!
+        assertTrue(c.isTakson)
+        assertTrue(c.via, "반림로54번길" in c.via)
+        assertEquals("경기 수원시 권선구 평동 4-11", c.originQueries.first())
+        assertTrue(c.originQueries.none { "반림로" in it })
+        assertEquals(200000, CallParser.won(c.fare))
+    }
 }
