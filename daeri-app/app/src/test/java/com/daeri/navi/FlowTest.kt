@@ -366,4 +366,29 @@ class FlowTest {
         svc.handleScreen(IDRIVE, card("1.2KM"))
         assertEquals(1, Store.history(ctx).count { "양근로" in it.originRaw })
     }
+
+    /** 카카오 대리 콜(말풍선 끔): 분당 1,000원 이상이면 꿀 표시 — 16,000원 / 12분 = 1,333원 */
+    @Test fun daeriHoneyWithoutBubble() {
+        svc.handleScreen(KAKAO, listOf("프로 단독배정", "출발", "진안동 태안119안전센터", "도착", "경기 오산시 수청동 563-11", "약 12분 운행",
+            "실제 \n 수익", "카드 | 확정 | 16,000", "넘기기", "단독배정 수락"))
+        fun runBg() {   // 뒤쪽 읽기 스레드에 쌓인 일을 끝까지 돌린다
+            val th = svc.javaClass.getDeclaredField("scanThread").apply { isAccessible = true }.get(svc) as android.os.HandlerThread
+            org.robolectric.Shadows.shadowOf(th.looper).idle()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        runBg()
+        assertTrue(Store.history(ctx).first().honey)
+        // 12,000원 / 22분 = 545원 → 꿀 아님
+        svc.handleScreen(KAKAO, listOf("프로 단독배정", "출발", "봉담읍 수원대학교", "도착", "수원시장안구 영화동 445-8", "약 22분 운행",
+            "실제 \n 수익", "카드 | 확정 | 12,000", "넘기기", "단독배정 수락"))
+        runBg()
+        assertTrue(!Store.history(ctx).first().honey)
+    }
+
+    /** 콜마너 수락 팝업의 초록 '탁' 표시 = 탁송 (기사님 화면 사진) */
+    @Test fun callmanerTakMark() {
+        val c = CallParser.parse(listOf("위치 : 평동 평동빌딩  잔액 : 6,600원", "거리", "5km", "일반 설정", "거리", "요금", "시간", "출발지", "도착지",
+            "0.7", "16분", "복합20K", "탁", "\\.6/즉후)수원도이치오토월드", "(화성시병점구)톨포]병점반정로12", "닫기", "수락"), "콜마너", allowFreeText = false)
+        assertTrue(c != null && c.isTakson)
+    }
 }

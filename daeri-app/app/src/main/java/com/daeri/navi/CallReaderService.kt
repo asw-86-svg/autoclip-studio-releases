@@ -383,6 +383,7 @@ class CallReaderService : AccessibilityService() {
             saveRecvLoc(call)
             status("✅ ${appName(pkg)} 콜 읽음: ${call.originDisplay} → ${call.destDisplay}")
             if (bubbleFor(pkg)) handler.post { showBubble(); pulse(); expandedUntil = System.currentTimeMillis() + 10_000; bubbleEta(call); keepBubble() }
+            else honeyOnly(call)
             return true
         }
     }
@@ -498,7 +499,11 @@ class CallReaderService : AccessibilityService() {
                 // 탁송: (요금 − 톨비) 시간당 기준 이상이면 말풍선을 빨간색으로
                 var red = false
                 val limit = taksonRedHourly
-                if (call.isTakson && limit > 0) {
+                if (!call.isTakson) {
+                    // 대리: (요금 − 수수료) ÷ 운행 시간(분) 이 1,000원 이상이면 꿀콜 (말풍선도 빨간색)
+                    val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
+                    red = daeriHoney(call, sec)
+                } else if (limit > 0) {
                     val sec = if (call.driveMin > 0) call.driveMin * 60 else route?.sec ?: 0
                     // 수수료 먼저 빼고(로지 입금액이 있으면 그 금액, 없으면 설정한 수수료율 20%) → 톨비 빼고 → 시간당
                     val fareWon = CallParser.won(call.fare)
@@ -521,6 +526,32 @@ class CallReaderService : AccessibilityService() {
                 handler.post {
                     if (Store.current(this)?.key == call.key) { timeLines = lines; bubbleRed = red; renderBubble() }
                 }
+            }
+        }
+    }
+
+    /** 대리 꿀콜 판단 + 저장. 분당 순익 = (요금 − 수수료) ÷ 운행 분 (카카오·T맵은 수수료 0) */
+    private fun daeriHoney(call: CallInfo, sec: Int): Boolean {
+        val fareWon = CallParser.won(call.fare)
+        val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
+        val perMin = Route.perMinute(fareWon, fee, sec)
+        val honey = perMin >= Route.DAERI_HONEY_PER_MIN
+        if (honey) Store.setHoney(this, call.key)
+        if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분)" + if (honey) " → 꿀콜" else "")
+        return honey
+    }
+
+    /** 말풍선을 안 띄우는 콜(카카오 말풍선 끔)도 꿀콜 표시는 계산한다 */
+    private fun honeyOnly(call: CallInfo) {
+        bg.post {
+            runCatching {
+                if (call.isTakson) return@runCatching   // 탁송은 톨비 계산이 필요 — 말풍선을 띄울 때만
+                var sec = call.driveMin * 60
+                if (sec <= 0) {
+                    val o = Geo.resolve(this, call.originQueries, allowArea = true); val d = Geo.resolve(this, call.destQueries, allowArea = true)
+                    if (o != null && d != null) sec = Route.driveVia(this, o, Route.resolveVias(this, call.via), d).sec
+                }
+                daeriHoney(call, sec)
             }
         }
     }

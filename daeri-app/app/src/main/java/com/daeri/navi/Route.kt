@@ -108,6 +108,15 @@ object Route {
         return (if (t.walk) "🚶약${min}분" else "🚌약${min}분") + " · " + distText((km * 1250).toInt())
     }
 
+    /** 대리 꿀콜 기준: (요금 − 수수료) ÷ 출발→도착 운행 시간(분) 이 이 금액 이상 */
+    const val DAERI_HONEY_PER_MIN = 1000
+
+    /** 대리 콜의 분당 순익(원). 요금·시간을 모르면 0 */
+    fun perMinute(fare: Int, commission: Int, driveSec: Int): Int {
+        val min = (driveSec + 59) / 60
+        return if (fare <= 0 || min <= 0) 0 else (fare - commission) / min
+    }
+
     /** 콜 글자에 '톨별'·'톨비별도' 등이 있으면 톨비는 고객이 따로 냄 (기사 지출 아님) */
     fun tollSeparate(text: String): Boolean = text.replace(" ", "").let { n -> listOf("톨별", "톨비별도", "톨비고객", "톨고객").any { it in n } }
 

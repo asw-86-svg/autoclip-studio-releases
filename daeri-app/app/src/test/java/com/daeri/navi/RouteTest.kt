@@ -62,4 +62,13 @@ class RouteTest {
         assertTrue(Route.tollSeparate("톨비 별도"))
         assertTrue(!Route.tollSeparate("부천 삼정동 366-1/톨포"))
     }
+
+    /** 대리 꿀콜: (요금 − 수수료) ÷ 운행 분 ≥ 1,000원 */
+    @Test fun daeriPerMinute() {
+        assertEquals(1240, Route.perMinute(24800, 0, 20 * 60))      // 카카오 24,800 / 20분
+        assertEquals(800, Route.perMinute(20000, 4000, 20 * 60))    // 콜마너 2만 − 수수료 4천 / 20분
+        assertEquals(500, Route.perMinute(28000, 0, 56 * 60))
+        assertEquals(0, Route.perMinute(0, 0, 600)); assertEquals(0, Route.perMinute(20000, 0, 0))
+        assertTrue(Route.perMinute(24800, 0, 20 * 60) >= Route.DAERI_HONEY_PER_MIN)
+    }
 }
