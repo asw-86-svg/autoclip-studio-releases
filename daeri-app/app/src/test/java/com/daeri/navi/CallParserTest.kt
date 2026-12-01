@@ -463,4 +463,9 @@ class CallParserTest {
         val q = CallParser.candidates("충북 청주시 성화동)톨포/\n청주구룡산로24.호반베르디움")
         assertEquals("청주시 구룡산로 24", q.first())
     }
+
+    @Test fun `건물 이름은 동을 뺀 후보도 만든다`() {
+        val q = CallParser.candidates("인천 영종구 중산동)영종도하늘도시KCC")
+        assertEquals(listOf("인천 영종구 중산동 영종도하늘도시KCC", "인천 영종구 영종도하늘도시KCC", "인천 영종구 중산동"), q)
+    }
 }

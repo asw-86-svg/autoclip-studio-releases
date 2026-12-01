@@ -620,6 +620,11 @@ object CallParser {
                         province != null && clean.split(" ").first() !in PROVINCES -> "$province $clean"
                         else -> clean
                     }
+                    // "인천 영종구 중산동)영종도하늘도시KCC": 건물 이름은 동 이름까지 붙이면 카카오가 못 찾는 일이 있다 → 동을 뺀 "인천 영종구 영종도하늘도시KCC" 도
+                    if (region.isNotEmpty() && clean.split(" ").none(::isRegionToken) && ROAD.find(clean) == null && JIBUN.find(clean) == null) {
+                        val noDong = region.split(" ").filterNot { Regex("""[가-힣0-9](동|읍|면|리|가)$""").containsMatchIn(it) }.joinToString(" ")
+                        if (noDong.isNotEmpty() && noDong != region) loose += "$noDong $clean"
+                    }
                 }
                 if (region.isNotEmpty()) loose += region
             }
