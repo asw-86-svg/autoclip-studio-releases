@@ -435,4 +435,15 @@ class CallParserTest {
         assertEquals("강원 원주시 지정면 보통리 76-1", q.first())
         assertTrue(q.toString(), "원주태평양매매단지" in q)
     }
+
+    /** 기호로 구분된 '탁' 한 글자도 탁송 ("탁/", "[탁]") — "식탁", "탁구장"은 아님 */
+    @Test fun takMarkVariants() {
+        fun tak(o: String) = CallParser.parse(listOf("출발", o, "도착", "송도동96", "요금", "45,000"), "I-Driver")!!.isTakson
+        assertTrue(tak("자배)탁/고색동888-8"))
+        assertTrue(tak("[탁]고색동888-8"))
+        assertTrue(tak("SS완후)탁)고색동888-8"))
+        assertTrue(!tak("고색동888-8"))
+        assertTrue(!tak("고색동 식탁나라"))
+        assertTrue(!tak("고색동 탁구장"))
+    }
 }

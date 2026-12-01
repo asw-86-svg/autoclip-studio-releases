@@ -691,6 +691,10 @@ class MainActivity : Activity() {
                 navGroup(red, navBtn(MapLauncher.KAKAO, "🚗", "카카오", kakaoYellow, black) { fullRoute(App.KAKAO, cc) },
                     navBtn(MapLauncher.NAVER, "🚗", "네이버", naverGreen, white) { fullRoute(App.NAVER, cc) }) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
             ), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            // 콜카드에 적힌 그대로 (대리/탁송·주소가 이상할 때 확인용) — 다듬은 주소와 다를 때만
+            val rawO = cc.originRaw.replace('\n', ' ').trim(); val rawD = cc.destRaw.replace('\n', ' ').trim()
+            if (rawO != cc.originDisplay || rawD != cc.destDisplay)
+                addView(text("원문: $rawO → $rawD", 11f, grey).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) })
         })
     }
 

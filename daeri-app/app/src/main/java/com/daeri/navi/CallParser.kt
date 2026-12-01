@@ -169,7 +169,9 @@ object CallParser {
         }
         val driveMin = lines.firstNotNullOfOrNull { Regex("""약\s*(\d+)\s*분\s*운행""").find(it) }?.groupValues?.get(1)?.toIntOrNull() ?: 0
         // 로지 등 목록·팝업의 초록 '탁' 표시 = 탁송 콜
-        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" || Regex("""(^|[)\]/])탁\)""").containsMatchIn(norm(it)) }
+        val takMark = lines.any { norm(it) == "탁" || norm(it) == "(탁)" || norm(it) == "탁송" || Regex("""(^|[)\]/])탁\)""").containsMatchIn(norm(it)) ||
+            // 앞뒤가 한글·영문이 아닌 '탁' 한 글자: "탁/", "[탁]", "탁.", "ⓓ탁/" 처럼 기호로 구분된 탁송 표시 ("식탁", "탁구장"은 아님)
+            Regex("""(^|[^가-힣A-Za-z])탁($|[^가-힣A-Za-z0-9])""").containsMatchIn(it) }
         // 카카오 단독배정 카드: "프로 단독배정" 줄 / "단독배정 확인·수락" 버튼 (대기 화면의 '적용중'·남은시간 줄은 아님)
         val solo = when {
             lines.any { norm(it) == "프로단독배정" } -> "프로 단독배정"
