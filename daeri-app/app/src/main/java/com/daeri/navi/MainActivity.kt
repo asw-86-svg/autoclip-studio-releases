@@ -1158,7 +1158,7 @@ class MainActivity : Activity() {
         // 월 이동 + 달력/목록
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(4))
             addView(TextView(this@MainActivity).apply {
                 text = "‹"; textSize = 30f; setTextColor(blue); gravity = Gravity.CENTER
                 setOnClickListener { logMonth.add(Calendar.MONTH, -1); render() }
@@ -1181,7 +1181,7 @@ class MainActivity : Activity() {
 
         // 월 합계 (아래 고정)
         footer.visibility = View.VISIBLE
-        footer.setPadding(dp(16), dp(10), dp(16), dp(12))
+        footer.setPadding(dp(16), dp(6), dp(16), dp(6))
         // 월고정비 + 일고정비 × 운행한 날
         val transitM = Store.transitMonthSum(this, ym)
         val fixed = monthFixed + dayFixed * byDay.size + transitM
@@ -1205,7 +1205,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, d ->
                 addView(text(d, 15f, if (i == 0) red else if (i == 6) blue else grey, bold = true).apply {
-                    gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10))
+                    gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             }
         })
@@ -1220,7 +1220,7 @@ class MainActivity : Activity() {
             val d = i - firstDow + 1
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, dp(6), 0, dp(6))
+                setPadding(0, dp(3), 0, dp(2))
                 background = rounded(cardBg, 0, line)
             }
             if (d in 1..days) {
@@ -1234,8 +1234,8 @@ class MainActivity : Activity() {
                     if (key == todayKey) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
                 }, LinearLayout.LayoutParams(dp(30), dp(30)))
                 val list = byDay[key].orEmpty()
-                cell.addView(text(if (list.isNotEmpty()) "${list.size}콜" else " ", 11f, white).apply { gravity = Gravity.CENTER })
-                cell.addView(text(if (list.isNotEmpty()) won(list.sumOf { it.net } - dayFix(list)) else " ", 11f, blue).apply { gravity = Gravity.CENTER })
+                cell.addView(text(if (list.isNotEmpty()) "${list.size}콜" else " ", 11f, white).apply { gravity = Gravity.CENTER; includeFontPadding = false })
+                cell.addView(text(if (list.isNotEmpty()) won(list.sumOf { it.net } - dayFix(list)) else " ", 11f, blue).apply { gravity = Gravity.CENTER; includeFontPadding = false })
                 cell.setOnClickListener { day = c2; go(Screen.DAY) }
             }
             rowView.addView(cell, LinearLayout.LayoutParams(0, dp(84), 1f))
@@ -1246,13 +1246,14 @@ class MainActivity : Activity() {
         grid.post {
             val extra = scroll.height - root.height
             val rows = cells / 7
-            if (scroll.height > 0 && extra > dp(4) && rows > 0) {
-                val h = (dp(84) + extra / rows).coerceAtMost(dp(150))
+            // 반대로 합계 칸이 커서 달력이 넘치면 칸을 줄여 스크롤 없이 한 화면에 (최소 60)
+            if (scroll.height > 0 && (extra > dp(4) || extra < 0) && rows > 0) {
+                val h = (dp(84) + Math.floorDiv(extra, rows)).coerceIn(dp(60), dp(150))
                 allCells.forEach { c -> c.layoutParams = (c.layoutParams as LinearLayout.LayoutParams).apply { height = h } }
                 grid.requestLayout()
             }
         }
-        root.addView(text("날짜를 누르면 그날 기록을 보고 직접 입력할 수 있어요 (칸 숫자는 순익)", 12f, grey).apply { setPadding(dp(4), dp(8), 0, 0) })
+        root.addView(text("날짜를 누르면 그날 기록을 보고 직접 입력할 수 있어요 (칸 숫자는 순익)", 12f, grey).apply { setPadding(dp(4), dp(4), 0, 0) })
     }
 
     private fun renderLogList(byDay: Map<String, List<Store.Trip>>) {
@@ -2552,14 +2553,14 @@ class MainActivity : Activity() {
 
     private fun totalsRow(income: Int, expense: Int, showNet: Boolean = true) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(8), 0, 0)
+        setPadding(0, dp(2), 0, 0)
         val cols = mutableListOf(Triple("수입", income, blue), Triple("지출", expense, red))
         if (showNet) cols += Triple("순익", income - expense, white)
         cols.forEach { (label, v, color) ->
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(text(label, 13f, grey))
-                addView(text(won(v), 20f, color, bold = true))
+                addView(text(label, 13f, grey).apply { includeFontPadding = false })
+                addView(text(won(v), 20f, color, bold = true).apply { includeFontPadding = false })
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
     }
@@ -2619,7 +2620,7 @@ class MainActivity : Activity() {
     }
 
     private fun fixedNote(fixed: Int, label: String): View? =
-        if (fixed <= 0) null else text("지출에 $label ${won(fixed)}원 포함", 12f, grey).apply { setPadding(0, dp(4), 0, 0) }
+        if (fixed <= 0) null else text("지출에 $label ${won(fixed)}원 포함", 12f, grey).apply { includeFontPadding = false; setPadding(0, dp(2), 0, 0) }
 
     private fun summaryBlock(title: String, list: List<Store.Trip>, titleColor: Int = white, fixed: Int = 0, fixedLabel: String = "일고정비") = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -2635,15 +2636,15 @@ class MainActivity : Activity() {
         if (list.isNotEmpty()) {
             val (tak, dae) = list.partition { it.isTakson }
             fun line(icon: String, name: String, l: List<Store.Trip>, color: Int) =
-                text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; setPadding(0, dp(3), 0, 0) }
+                text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }
             // 넓은 화면(폴드 펼침)은 한 줄에 나란히, 좁은 화면은 두 줄
             if (resources.configuration.screenWidthDp >= 560) addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(line("🚗", "대리", dae, white))
-                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()).apply { setPadding(dp(24), dp(3), 0, 0) })
-            }) else {
-                addView(line("🚗", "대리", dae, white))
                 addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
+                addView(line("🚗", "대리", dae, white).apply { setPadding(dp(24), dp(2), 0, 0) })
+            }) else {
+                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
+                addView(line("🚗", "대리", dae, white))
             }
         }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
