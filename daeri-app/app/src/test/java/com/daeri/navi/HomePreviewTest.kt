@@ -149,7 +149,16 @@ class HomePreviewTest {
         v.layout(0, 0, w, v.measuredHeight)
         val bmp = Bitmap.createBitmap(w, v.measuredHeight, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
-        File(out, "transit_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(out, "transit_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }        // 교통수단 목록을 펼친 모습
+        MainActivity::class.java.declaredMethods.first { it.name.startsWith("askTransit") && it.parameterTypes.size == 5 }.apply { isAccessible = true }
+            .invoke(act, today, "🚌 교통비", "버스", true, null)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val v2 = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
+        v2.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v2.layout(0, 0, w, v2.measuredHeight)
+        val bmp2 = Bitmap.createBitmap(w, v2.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c2 = Canvas(bmp2); c2.drawColor(0xFF111111.toInt()); v2.draw(c2)
+        File(out, "transit_dialog_open.png").outputStream().use { bmp2.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** 설정: 길안내 앱 고르기 (카카오내비 + 티맵 고른 상태) */

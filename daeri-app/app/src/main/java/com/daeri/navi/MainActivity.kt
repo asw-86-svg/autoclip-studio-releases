@@ -2582,8 +2582,8 @@ class MainActivity : Activity() {
         "기차" to listOf(1000, 5000, 10000), "택시" to listOf(1000, 5000, 10000), "킥보드" to listOf(500, 1000, 5000), "기타" to listOf(1000, 5000, 10000),
     )
 
-    /** 교통비 넣기: 위에 교통수단 탭, 탭을 누르면 그 아래에 금액 칸·버튼·그 교통수단으로 넣은 내역이 나온다 */
-    private fun askTransit(dayKeyStr: String, title: String = "🚌 교통비", startMode: String? = null, after: (() -> Unit)? = null) {
+    /** 교통비 넣기: 교통수단은 누르면 아래로 펼쳐지는 목록에서 고르고, 그 아래에 금액 칸·버튼·그 교통수단으로 넣은 내역 */
+    private fun askTransit(dayKeyStr: String, title: String = "🚌 교통비", startMode: String? = null, openList: Boolean = false, after: (() -> Unit)? = null) {
         var mode = startMode ?: transitModes[0]
         val et = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; gravity = Gravity.CENTER; textSize = 22f }
         fun add(n: Int) = et.setText(((et.text.toString().toIntOrNull() ?: 0) + n).toString())
@@ -2591,21 +2591,30 @@ class MainActivity : Activity() {
         val had = Store.transit(this, dayKeyStr)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var open = openList
         fun draw() {
-            // 탭: 두 줄 (넣은 게 있으면 건수 표시). 고른 탭은 파란색
+            // 고른 교통수단 한 줄 — 누르면 아래로 목록이 펼쳐지고, 고르면 닫힌다 (설정의 '하루가 바뀌는 시각'과 같은 방식)
             tabs.removeAllViews()
-            transitModes.chunked(4).forEach { line ->
-                tabs.addView(LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    line.forEach { m ->
-                        val n = had.count { it.mode == m }
-                        addView(smallButton(m + if (n > 0) " $n" else "", if (m == mode) blue else innerBg) { mode = m; draw() }
-                            .apply { textSize = 14f; minHeight = dp(40); minimumHeight = dp(40); setPadding(0, 0, 0, 0) },
-                            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
-                    }
-                    repeat(4 - line.size) { addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f).apply { rightMargin = dp(4) }) }
-                })
-            }
+            fun label(m: String) = m + had.count { it.mode == m }.let { n -> if (n > 0) "  (${n}건)" else "" }
+            tabs.addView(button(label(mode) + "  " + if (open) "▲" else "▼", innerBg) { open = !open; draw() }
+                .apply { background = rounded(innerBg, 12, line); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(18), 0, dp(18), 0) })
+            if (open) tabs.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0xFF2A2A2E.toInt(), 12, line)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
+                transitModes.forEachIndexed { k, m ->
+                    if (k > 0) addView(View(this@MainActivity).apply { setBackgroundColor(line) },
+                        LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { leftMargin = dp(14); rightMargin = dp(14) })
+                    addView(TextView(this@MainActivity).apply {
+                        text = label(m) + if (m == mode) "  ✓" else ""
+                        textSize = 16f; setTextColor(if (m == mode) blue else white)
+                        if (m == mode) setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(18), 0)
+                        minHeight = dp(42)
+                        setOnClickListener { mode = m; open = false; draw() }
+                    })
+                }
+            })
             // 탭 아래: 금액 버튼 + 이 교통수단으로 넣은 내역
             panel.removeAllViews()
             panel.addView(row(transitPresets[mode].orEmpty().map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) } }))
@@ -2616,7 +2625,7 @@ class MainActivity : Activity() {
                 mine.forEach { (i, x) ->
                     panel.addView(text("${hm.format(Date(x.at))}  ${won(x.amount)}원   ✕", 15f, white).apply {
                         setPadding(0, dp(5), 0, dp(5))
-                        setOnClickListener { Store.removeTransit(this@MainActivity, dayKeyStr, i); dlg?.dismiss(); render(); askTransit(dayKeyStr, title, mode, after) }
+                        setOnClickListener { Store.removeTransit(this@MainActivity, dayKeyStr, i); dlg?.dismiss(); render(); askTransit(dayKeyStr, title, mode, false, after) }
                     })
                 }
             }
