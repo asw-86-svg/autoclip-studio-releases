@@ -22,7 +22,7 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="kakaonavi" />
+            <data android:scheme="kakaonavi-sdk" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />

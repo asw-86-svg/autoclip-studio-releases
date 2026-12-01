@@ -42,12 +42,20 @@ object MapLauncher {
         open(ctx, app, uri)
     }
 
-    /** 내비 앱: 지금 위치 → 목적지 자동차 길안내 */
-    private fun naviUri(app: App, to: Geo.Pt): String {
-        val name = enc(to.label.replace(",", " ").ifBlank { "도착" })
-        return if (app == App.TMAP) "tmap://route?goalname=$name&goalx=${to.lng}&goaly=${to.lat}"
-        else "kakaonavi://navigate?name=$name&x=${to.lng}&y=${to.lat}&coord_type=wgs84"
+    /**
+     * 내비 앱: 지금 위치 → 목적지 자동차 길안내.
+     * 카카오내비는 카카오 개발자 키가 든 주소(kakaonavi-sdk)로 열어야 목적지가 들어간다 — 경유지(3곳까지)도 넣을 수 있다.
+     */
+    private fun naviUri(app: App, to: Geo.Pt, vias: List<Geo.Pt> = emptyList()): String {
+        fun nm(p: Geo.Pt, d: String) = p.label.replace(",", " ").ifBlank { d }
+        if (app == App.TMAP) return "tmap://route?goalname=${enc(nm(to, "도착"))}&goalx=${to.lng}&goaly=${to.lat}"
+        fun pt(p: Geo.Pt, d: String) = org.json.JSONObject().put("name", nm(p, d)).put("x", p.lng).put("y", p.lat)
+        val param = org.json.JSONObject().put("destination", pt(to, "도착")).put("option", org.json.JSONObject().put("coord_type", "wgs84"))
+        if (vias.isNotEmpty()) param.put("via_list", org.json.JSONArray(vias.take(3).map { pt(it, "경유") }))
+        val extras = org.json.JSONObject().put("KA", "sdk/1.43.5 os/javascript sdk_type/javascript lang/ko-KR device/Linux_armv8l origin/" + enc(JS_ORIGIN))
+        return "kakaonavi-sdk://navigate?param=${enc(param.toString())}&apiver=1.0&appkey=${BuiltIn.js}&extras=${enc(extras.toString())}"
     }
+    private const val JS_ORIGIN = "https://appassets.androidplatform.net"
 
     /**
      * 경유지를 거치는 자동차 길안내: 출발 → 경유(최대 3곳) → 도착.
@@ -69,8 +77,8 @@ object MapLauncher {
                 vias.take(1).forEach { v -> append("vp=${v.lat},${v.lng}&") }
                 append("ep=${to.lat},${to.lng}&by=CAR")
             })
-            // 내비 앱은 경유지를 넣어 열 수 없음 → 도착지만
-            App.KAKAONAVI, App.TMAP -> open(ctx, app, naviUri(app, to))
+            // 카카오내비는 경유지까지, 티맵은 도착지만
+            App.KAKAONAVI, App.TMAP -> open(ctx, app, naviUri(app, to, vias))
         }
     }
 
