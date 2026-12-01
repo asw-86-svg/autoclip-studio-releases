@@ -463,6 +463,12 @@ object Store {
         set(v) = p(this).edit().putString("home", v).apply()
 
     /** 집방향 표시: 0 끔 / 1 항상 / 2 시간 지정 (homeDirFrom 시 ~ homeDirTo 시 전까지) */
+    /** 콜 상세의 길안내 버튼에 쓸 앱 (2개까지, 고른 순서대로) */
+    var Context.navApps: List<MapLauncher.App>
+        get() = (p(this).getString("navApps", null) ?: "KAKAO,NAVER").split(",")
+            .mapNotNull { n -> MapLauncher.App.values().firstOrNull { it.name == n } }.distinct().take(2).ifEmpty { listOf(MapLauncher.App.KAKAO) }
+        set(v) { p(this).edit().putString("navApps", v.joinToString(",") { it.name }).apply() }
+
     var Context.homeDirMode: Int
         get() = p(this).getInt("homeDirMode", 1)
         set(v) { p(this).edit().putInt("homeDirMode", v).apply(); if (v != 0) p(this).edit().putInt("homeDirLastOn", v).apply() }

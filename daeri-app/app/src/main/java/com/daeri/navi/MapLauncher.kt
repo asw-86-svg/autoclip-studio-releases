@@ -11,7 +11,14 @@ object MapLauncher {
     const val KAKAO = "net.daum.android.map"
     const val NAVER = "com.nhn.android.nmap"
 
-    enum class App { KAKAO, NAVER }
+    const val KAKAONAVI = "com.locnall.KimGiSa"
+    const val TMAP = "com.skt.tmap.ku"
+
+    /** nav = 자동차 내비 전용 (도보·대중교통·출발지 지정 없음: 지금 위치 → 목적지) */
+    enum class App(val pkg: String, val label: String, val short: String, val nav: Boolean) {
+        KAKAO(MapLauncher.KAKAO, "카카오맵", "카카오", false), NAVER(MapLauncher.NAVER, "네이버지도", "네이버", false),
+        KAKAONAVI(MapLauncher.KAKAONAVI, "카카오내비", "카내비", true), TMAP(MapLauncher.TMAP, "티맵", "티맵", true),
+    }
     enum class Mode { CAR, TRANSIT, WALK }
 
     private fun enc(s: String) = Uri.encode(s)
@@ -25,6 +32,7 @@ object MapLauncher {
                 append("ep=${to.lat},${to.lng}&by=")
                 append(when (mode) { Mode.CAR -> "CAR"; Mode.WALK -> "FOOT"; Mode.TRANSIT -> "PUBLICTRANSIT" })
             }
+            App.KAKAONAVI, App.TMAP -> naviUri(app, to)
             App.NAVER -> buildString {
                 append("nmap://route/").append(when (mode) { Mode.CAR -> "car"; Mode.WALK -> "walk"; Mode.TRANSIT -> "public" }).append("?")
                 from?.let { append("slat=${it.lat}&slng=${it.lng}&sname=${enc(it.label)}&") }
@@ -32,6 +40,13 @@ object MapLauncher {
             }
         }
         open(ctx, app, uri)
+    }
+
+    /** 내비 앱: 지금 위치 → 목적지 자동차 길안내 */
+    private fun naviUri(app: App, to: Geo.Pt): String {
+        val name = enc(to.label.replace(",", " ").ifBlank { "도착" })
+        return if (app == App.TMAP) "tmap://route?goalname=$name&goalx=${to.lng}&goaly=${to.lat}"
+        else "kakaonavi://navigate?name=$name&x=${to.lng}&y=${to.lat}&coord_type=wgs84"
     }
 
     /**
@@ -54,6 +69,8 @@ object MapLauncher {
                 vias.take(1).forEach { v -> append("vp=${v.lat},${v.lng}&") }
                 append("ep=${to.lat},${to.lng}&by=CAR")
             })
+            // 내비 앱은 경유지를 넣어 열 수 없음 → 도착지만
+            App.KAKAONAVI, App.TMAP -> open(ctx, app, naviUri(app, to))
         }
     }
 
@@ -62,16 +79,18 @@ object MapLauncher {
         val uri = when (app) {
             App.KAKAO -> "kakaomap://search?q=${enc(query)}"
             App.NAVER -> "nmap://search?query=${enc(query)}&appname=${ctx.packageName}"
+            App.TMAP -> "tmap://search?name=${enc(query)}"
+            App.KAKAONAVI -> "kakaomap://search?q=${enc(query)}"
         }
         open(ctx, app, uri)
     }
 
     private fun open(ctx: Context, app: App, uri: String) {
-        val pkg = if (app == App.KAKAO) KAKAO else NAVER
+        val pkg = app.pkg
         try {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(ctx, "지도 앱이 설치되어 있지 않아 설치 화면으로 이동합니다", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "${app.label} 앱을 열 수 없어 설치 화면으로 이동합니다", Toast.LENGTH_SHORT).show()
             runCatching {
                 ctx.startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

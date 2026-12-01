@@ -10,6 +10,8 @@
     <queries>
         <package android:name="net.daum.android.map" />
         <package android:name="com.nhn.android.nmap" />
+        <package android:name="com.locnall.KimGiSa" />
+        <package android:name="com.skt.tmap.ku" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="kakaomap" />
@@ -17,6 +19,14 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nmap" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="kakaonavi" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tmap" />
         </intent>
         <!-- 대리 앱 이름·아이콘을 알아보기 위해 (홈 화면에 아이콘이 있는 앱들) -->
         <intent>

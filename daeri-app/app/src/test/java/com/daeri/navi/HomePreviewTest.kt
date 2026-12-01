@@ -151,4 +151,11 @@ class HomePreviewTest {
         val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
         File(out, "transit_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** 설정: 길안내 앱 고르기 (카카오내비 + 티맵 고른 상태) */
+    @Test fun navAppsPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        with(Store) { ctx.navApps = listOf(MapLauncher.App.KAKAO, MapLauncher.App.TMAP) }
+        render("navapps_settings", "settings", 2600)
+    }
 }

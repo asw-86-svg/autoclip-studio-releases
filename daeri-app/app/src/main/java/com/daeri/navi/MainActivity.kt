@@ -31,6 +31,7 @@ import com.daeri.navi.Store.commissionRate
 import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
+import com.daeri.navi.Store.navApps
 import com.daeri.navi.Store.homeDirMode
 import com.daeri.navi.Store.homeDirFrom
 import com.daeri.navi.Store.homeDirTo
@@ -686,10 +687,11 @@ class MainActivity : Activity() {
             val cc = c
             addView(AddrNavBlock(this@MainActivity,
                 addrText(cc.originDisplay.ifEmpty { cc.originRaw }.ifEmpty { "(없음)" }), addrText(cc.destDisplay.ifEmpty { cc.destRaw }.ifEmpty { "(없음)" }),
-                navGroup(blue, navBtn(MapLauncher.KAKAO, originIcon(cc), "카카오", kakaoYellow, black) { toOrigin(App.KAKAO, cc) },
-                    navBtn(MapLauncher.NAVER, originIcon(cc), "네이버", naverGreen, white) { toOrigin(App.NAVER, cc) }) { callWeb?.evaluateJavascript("focusPoint('o')", null) },
-                navGroup(red, navBtn(MapLauncher.KAKAO, "🚗", "카카오", kakaoYellow, black) { fullRoute(App.KAKAO, cc) },
-                    navBtn(MapLauncher.NAVER, "🚗", "네이버", naverGreen, white) { fullRoute(App.NAVER, cc) }) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
+                // 설정에서 고른 길안내 앱 (2개까지). 출발지까지는 도보·대중교통이라 지도 앱만 (내비만 골랐으면 카카오맵)
+                navGroup(blue, *navApps.filter { !it.nav }.ifEmpty { listOf(App.KAKAO) }.map { a ->
+                    navBtn(a.pkg, originIcon(cc), a.short, appColor(a), appTextColor(a)) { toOrigin(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('o')", null) },
+                navGroup(red, *navApps.map { a ->
+                    navBtn(a.pkg, "🚗", a.short, appColor(a), appTextColor(a)) { fullRoute(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
             ), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             // 콜카드에 적힌 그대로 (대리/탁송·주소가 이상할 때 확인용) — 다듬은 주소와 다를 때만
             val rawO = cc.originRaw.replace('\n', ' ').trim(); val rawD = cc.destRaw.replace('\n', ' ').trim()
@@ -1960,6 +1962,24 @@ class MainActivity : Activity() {
         })
 
         root.addView(card().apply {
+            addView(text("길안내 앱 — 콜 상세의 지도 버튼에 쓸 앱 (2개까지)", 13f, grey))
+            addView(row(App.values().map { a ->
+                val on = a in navApps
+                button(a.label, if (on) blue else innerBg, white) {
+                    val cur = navApps
+                    navApps = when {
+                        on && cur.size > 1 -> cur - a
+                        on -> cur
+                        cur.size >= 2 -> listOf(cur.last(), a)
+                        else -> cur + a
+                    }
+                    render()
+                }.apply { textSize = 13f; setPadding(0, 0, 0, 0) }
+            }))
+            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지, 경유지 없음). 출발지까지 가는 도보·버스 길은 카카오맵·네이버지도로 열려요.", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
+        })
+
+        root.addView(card().apply {
             addView(text("집(복귀) 주소 — 콜마다 도착지→집 시간, 집방향 콜 표시(5km 안), 홈의 '집으로' 길안내에 씀", 13f, grey))
             val home = edit("예) 경기 수원시 팔달구 효원로 241").apply { setText(homeAddress) }
             addView(home)
@@ -2174,6 +2194,9 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun appColor(a: App) = when (a) { App.KAKAO -> kakaoYellow; App.NAVER -> naverGreen; App.KAKAONAVI -> 0xFF2D7BF6.toInt(); App.TMAP -> 0xFFE6007E.toInt() }
+    private fun appTextColor(a: App) = if (a == App.KAKAO) black else white
+
     private fun navigate(app: App, queries: List<String>, mode: Mode = Mode.CAR) {
         if (queries.isEmpty()) { toast("주소가 없어요"); return }
         resolveAsync(queries) { pt ->
@@ -2211,6 +2234,7 @@ class MainActivity : Activity() {
         resolveAsync(c.originQueries) { o ->
             resolveAsync(c.destQueries) { d ->
                 if (o != null && d != null) {
+                    if (app.nav && c.via.isNotBlank()) toast("${app.label}에는 경유지를 넣을 수 없어 도착지만 엽니다")
                     // 경유지가 있으면 지도 앱에도 경유지를 넣어서 연다
                     if (c.via.isBlank()) MapLauncher.route(this, app, o, d)
                     else Thread {
