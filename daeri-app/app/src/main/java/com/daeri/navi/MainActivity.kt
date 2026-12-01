@@ -2631,6 +2631,15 @@ class MainActivity : Activity() {
             })
         })
         addView(totalsRow(list.sumOf { it.income }, list.sumOf { it.expense } + fixed))
+        // 대리 / 탁송 따로: 몇 콜 · 수입
+        if (list.isNotEmpty()) {
+            val (tak, dae) = list.partition { it.isTakson }
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0)
+                addView(text("🚗 대리 ${dae.size}콜 · ${won(dae.sumOf { it.income })}원", 13f, white, bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(text("🚚 탁송 ${tak.size}콜 · ${won(tak.sumOf { it.income })}원", 13f, 0xFFF5A623.toInt(), bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
+        }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
     }
 
