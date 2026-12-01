@@ -277,8 +277,14 @@ class CallReaderService : AccessibilityService() {
             if (pkg.isEmpty() || pkg == packageName || pkg in IGNORE_PKGS) continue
             if (!isCallApp(pkg)) continue
             val texts = ArrayList<String>()
+            val imgs = ArrayList<String>()
+            imageSink = imgs
             runCatching { collect(root, texts, 0, intArrayOf(0)) }
+            imageSink = null
             if (texts.isEmpty()) continue
+            screenImages = imgs.distinct().take(40)
+            // 그림으로 된 탁송 표시(콜마너 초록 '탁'): 그림 이름에 tak·consign 이 있으면 '탁' 글자로 넣어 준다
+            if (imgs.any { TAK_IMAGE.containsMatchIn(it) }) texts += "탁"
             if (handleScreen(pkg, texts)) return
         }
     }
@@ -328,7 +334,9 @@ class CallReaderService : AccessibilityService() {
         run {
             val joined = texts.joinToString("\n")
             val looks = CallParser.looksLikeCall(joined)
-            Store.addDump(this, appName(pkg), texts)
+            // 그림 이름도 같이 남긴다 (〔그림〕 줄) — 글자로 안 읽히는 표시를 찾을 때 씀
+            Store.addDump(this, appName(pkg), texts + screenImages.map { "〔그림〕 $it" })
+            screenImages = emptyList()
             // "취소 되었습니다", "오더거부 성공" → 방금 자동배차로 넣은 기록 빼기
             val n = joined.replace(Regex("""\s+"""), "")
             // 카카오 '경유지 상세주소' 창 → 지금 콜의 경유지를 자세하게
@@ -563,12 +571,20 @@ class CallReaderService : AccessibilityService() {
         return if (m >= 60) "${m / 60}시간${if (m % 60 > 0) " ${m % 60}분" else ""}" else "${m}분"
     }
 
+    /** 글자 없는 그림 칸의 이름(id) 모으는 곳 — 그림으로 된 표시(탁송 등)를 알아보려고 */
+    private var imageSink: MutableList<String>? = null
+    /** 방금 읽은 화면의 그림 이름들 ('읽은 글자'에 같이 남김) */
+    @Volatile private var screenImages: List<String> = emptyList()
+    private val TAK_IMAGE = Regex("""(^|[_/.:])(tak|taksong|takson|consign)[a-z]*($|[_/.])""", RegexOption.IGNORE_CASE)
+
     private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int, count: IntArray) {
         if (node == null || depth > 60 || count[0] > 900) return
         count[0]++
         val t = node.text?.toString()?.takeIf { it.isNotBlank() }
             ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
         if (t != null) out += t
+        else if (imageSink != null && node.isVisibleToUser && node.className?.toString().orEmpty().contains("Image"))
+            node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.isNotBlank() }?.let { imageSink?.add(it) }
         for (i in 0 until node.childCount) collect(node.getChild(i), out, depth + 1, count)
     }
 

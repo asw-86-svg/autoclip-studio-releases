@@ -2210,7 +2210,17 @@ class MainActivity : Activity() {
     private fun fullRoute(app: App, c: CallInfo) {
         resolveAsync(c.originQueries) { o ->
             resolveAsync(c.destQueries) { d ->
-                if (o != null && d != null) MapLauncher.route(this, app, o, d)
+                if (o != null && d != null) {
+                    // 경유지가 있으면 지도 앱에도 경유지를 넣어서 연다
+                    if (c.via.isBlank()) MapLauncher.route(this, app, o, d)
+                    else Thread {
+                        val vias = runCatching { Route.resolveVias(this, c.via) }.getOrDefault(emptyList())
+                        runOnUiThread {
+                            if (vias.isEmpty()) toast("경유지 위치를 못 찾아 출발→도착만 엽니다")
+                            MapLauncher.routeVia(this, app, o, vias, d)
+                        }
+                    }.start()
+                }
                 else { toast("출발지/도착지 위치를 못 찾아 도착지만 엽니다"); navigate(app, c.destQueries) }
             }
         }

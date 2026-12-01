@@ -34,6 +34,31 @@ object MapLauncher {
         open(ctx, app, uri)
     }
 
+    /**
+     * 경유지를 거치는 자동차 길안내: 출발 → 경유(최대 3곳) → 도착.
+     * 네이버지도: v1lat·v1lng·v1name … / 카카오맵: map.kakao.com/link/by/car/출발/경유/도착 (카카오맵 앱으로 열림)
+     */
+    fun routeVia(ctx: Context, app: App, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt) {
+        if (vias.isEmpty()) { route(ctx, app, from, to); return }
+        fun name(p: Geo.Pt, d: String) = p.label.replace(",", " ").replace("/", " ").ifBlank { d }
+        when (app) {
+            App.NAVER -> open(ctx, app, buildString {
+                append("nmap://route/car?slat=${from.lat}&slng=${from.lng}&sname=${enc(name(from, "출발"))}&")
+                vias.take(3).forEachIndexed { i, v -> append("v${i + 1}lat=${v.lat}&v${i + 1}lng=${v.lng}&v${i + 1}name=${enc(name(v, "경유"))}&") }
+                append("dlat=${to.lat}&dlng=${to.lng}&dname=${enc(name(to, "도착"))}&appname=${ctx.packageName}")
+            })
+            App.KAKAO -> {
+                val pts = listOf(from to "출발") + vias.take(3).map { it to "경유" } + (to to "도착")
+                val url = "https://map.kakao.com/link/by/car/" + pts.joinToString("/") { (p, d) -> "${enc(name(p, d))},${p.lat},${p.lng}" }
+                // 카카오맵 앱으로 바로 (앱이 없으면 인터넷 창으로)
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { ctx.startActivity(Intent(i).setPackage(KAKAO)) }
+                    .recoverCatching { ctx.startActivity(i) }
+                    .onFailure { route(ctx, app, from, to) }
+            }
+        }
+    }
+
     /** 좌표를 못 찾았을 때: 지도 앱 검색창에 주소를 넣어서 연다. */
     fun search(ctx: Context, app: App, query: String) {
         val uri = when (app) {
