@@ -262,5 +262,12 @@ class StoreTest {
         println("NETCHK now=${now.sec / 60}분 est=${now.estimated} toll=${now.toll} | 08시=${am8.sec / 60}분 est=${am8.estimated} | 03시=${am3.sec / 60}분 est=${am3.estimated} | label=" + Route.destLabel(ctx, o, d, emptyList(), tomorrow(8)))
         assertTrue(!am8.estimated && !am3.estimated)
         assertTrue(am8.sec > am3.sec)
+        // 하이패스 요금: 수원 평동 → 남양주 오남 (기사님 카카오내비 3,700원 / 일반 3,800원)
+        val o2 = Geo.Pt(37.2580664, 126.9941382, "", ""); val d2 = Geo.Pt(37.6905930, 127.2131740, "", "")
+        with(Store) { ctx.hipass = true }; val hp = Route.drive(ctx, o2, d2).toll
+        with(Store) { ctx.hipass = false }; val cash = Route.drive(ctx, o2, d2).toll
+        with(Store) { ctx.hipass = true }
+        println("NETCHK hipass=$hp cash=$cash")
+        assertTrue("하이패스 $hp ≤ 일반 $cash", hp in 1..cash)
     }
 }

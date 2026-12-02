@@ -586,6 +586,11 @@ object Store {
         set(v) = p(this).edit().putInt("dayFixed", v.coerceAtLeast(0)).apply()
 
     /** 수락한 콜을 바로 운행일지에 넣을지 (기본 꺼짐 = 자동운행기록에 먼저, [일지에 추가]로 운행일지에) */
+    /** 톨비를 하이패스 요금으로 계산 (카카오내비·카카오맵의 하이패스 설정과 같은 값이 나오게). 기본 켜짐 */
+    var Context.hipass: Boolean
+        get() = p(this).getBoolean("hipass", true)
+        set(v) = p(this).edit().putBoolean("hipass", v).apply()
+
     var Context.autoToLog: Boolean
         // 기본 꺼짐: 수락한 콜은 자동운행기록에 먼저 넣고, [일지에 추가]를 눌러야 운행일지로 (기사님 요청).
         // 예전 버전(0.45~0.65)이 기본 켜짐이었으므로 한 번만 꺼짐으로 되돌린다

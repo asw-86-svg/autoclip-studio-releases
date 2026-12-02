@@ -32,6 +32,7 @@ import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.navApps
+import com.daeri.navi.Store.hipass
 import com.daeri.navi.Store.originApps
 import com.daeri.navi.Store.homeDirMode
 import com.daeri.navi.Store.homeDirFrom
@@ -2039,6 +2040,8 @@ class MainActivity : Activity() {
                 toast("저장했어요")
             })
             // 탁송 빨간 말풍선 기준
+            addView(button("톨비 계산: " + if (hipass) "하이패스 요금" else "일반(현금) 요금", if (hipass) blue else innerBg) { hipass = !hipass; render() }.apply { textSize = 15f })
+            addView(text("톨비 자동계산을 하이패스 요금으로 할지 고릅니다 (카카오내비의 하이패스 설정과 같게 맞추면 금액이 같아져요)", 12f, grey))
             addView(text("탁송 콜: (요금 − 수수료 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
             addView(row(listOf(0, 15000, 20000, 25000, 30000).map { v ->
                 val on = taksonRedHourly == v

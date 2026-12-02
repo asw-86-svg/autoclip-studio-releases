@@ -20,8 +20,9 @@ object Route {
     /** at = 출발할 시각(예약 콜). 지금보다 10분 넘게 뒤면 그 시각의 예상 교통으로 계산 (카카오 '미래 운행 정보 길찾기') */
     fun drive(ctx: Context, from: Geo.Pt, to: Geo.Pt, at: Long? = null): Info {
         val key = ctx.kakaoKey.trim()
-        if (key.isNotEmpty() && future(at)) kakao(key, from, to, at)?.let { return it }
-        if (key.isNotEmpty()) kakao(key, from, to)?.let { return it }
+        val hp = with(Store) { ctx.hipass }
+        if (key.isNotEmpty() && future(at)) kakao(key, from, to, at, hp)?.let { return it }
+        if (key.isNotEmpty()) kakao(key, from, to, null, hp)?.let { return it }
         return estimate(straightKm(from, to))
     }
 
@@ -51,11 +52,13 @@ object Route {
             "&destination=${to.lng},${to.lat}&departure_time=${f.format(java.util.Date(at))}&priority=RECOMMEND&summary=true"
     }
 
-    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null): Info? = runCatching {
+    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null, hipass: Boolean = true): Info? = runCatching {
         val url = URL(
-            if (at != null) futureUrl(from, to, at) else
+            (if (at != null) futureUrl(from, to, at) else
             "https://apis-navi.kakaomobility.com/v1/directions?origin=${from.lng},${from.lat}" +
-                "&destination=${to.lng},${to.lat}&priority=RECOMMEND&summary=true",
+                "&destination=${to.lng},${to.lat}&priority=RECOMMEND&summary=true") +
+                // 하이패스 요금 (수원→남양주: 일반 3,800원 / 하이패스 3,700원 — 카카오내비 화면과 같은 값)
+                if (hipass) "&car_hipass=true" else "",
         )
         val con = url.openConnection() as HttpURLConnection
         con.setRequestProperty("Authorization", "KakaoAK $key")
