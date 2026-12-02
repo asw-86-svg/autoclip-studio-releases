@@ -226,8 +226,8 @@ object CallParser {
         return ""
     }
 
-    /** "30일9시", "13시출", "1시30분", "18:00", "30일18시-19시출발" 처럼 시각만 적힌 조각 */
-    private val TIME_SEG = Regex("""^(?:예약\s*)?(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
+    /** "30일9시", "13시출", "1시30분", "18:00", "30일18시-19시출발", "낼10시"(내일 10시) 처럼 시각만 적힌 조각 */
+    private val TIME_SEG = Regex("""^(?:예약\s*)?(?:(?:낼|내일|익일|모레|오늘)\s*)?(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
     fun timeNote(raw: String): String? =
         clean(raw).split(')', '/', ']', '[').map { it.trim() }.filter { TIME_SEG.matches(it) }
             .map { it.removePrefix("예약").trim() }.distinct().joinToString(" · ").ifEmpty { null }
@@ -255,7 +255,10 @@ object CallParser {
         val md = Regex("""(\d{1,2})/(\d{1,2})""").find(line)
         val dayOnly = Regex("""(\d{1,2})일""").find(line)?.groupValues?.get(1)?.toIntOrNull()
         cal.set(java.util.Calendar.HOUR_OF_DAY, h % 24); cal.set(java.util.Calendar.MINUTE, min)
+        // "낼10시"·"내일 10시"·"익일" = 내일, "모레" = 이틀 뒤, "오늘" = 오늘 (지난 시각이어도 넘기지 않음)
+        val rel = Regex("""낼|내일|익일|모레|오늘""").find(line)?.value
         when {
+            rel != null -> cal.add(java.util.Calendar.DAY_OF_MONTH, when (rel) { "모레" -> 2; "오늘" -> 0; else -> 1 })
             md != null -> {
                 cal.set(java.util.Calendar.MONTH, md.groupValues[1].toInt() - 1); cal.set(java.util.Calendar.DAY_OF_MONTH, md.groupValues[2].toInt())
                 if (cal.timeInMillis < now - 30L * 24 * 3600_000) cal.add(java.util.Calendar.YEAR, 1)   // 12월에 받은 1월 예약
@@ -696,7 +699,7 @@ object CallParser {
         return t
     }
 
-    private val JUNK_SEG = Regex("""후불|선불|톨포|톨비|현금|카드|\d+톤|^급|요금|\d+천|\d+원|기사부담|교통비|^\d+일\s*\d+시|^\d+시""")
+    private val JUNK_SEG = Regex("""후불|선불|톨포|톨비|현금|카드|\d+톤|^급|요금|\d+천|\d+원|기사부담|교통비|^\d+일\s*\d+시|^\d+시|^(?:낼|내일|익일|모레|오늘)\s*\d""")
 
     private fun stripPrefixes(s: String): String {
         // "탁송)13시출)수원도이치오토월드" → "수원도이치오토월드"

@@ -481,6 +481,10 @@ class CallParserTest {
         assertEquals(at(2026, 11, 29, 15, 0), CallParser.reservedAt("[예약] 3시", now))
         // 30일에 받은 '2일' 예약 → 다음 달
         assertEquals(at(2026, 12, 2, 9, 0), CallParser.reservedAt("[예약] 2일9시", at(2026, 11, 30, 20, 0)))
+        // "낼10시" = 내일 10시 (기사님 화면)
+        assertEquals(at(2026, 11, 30, 10, 0), CallParser.reservedAt("[탁송]\n[예약] 낼10시", now))
+        assertEquals(at(2026, 12, 1, 9, 30), CallParser.reservedAt("[예약] 모레 9시30분", now))
+        assertEquals(at(2026, 11, 29, 9, 0), CallParser.reservedAt("[예약] 오늘 9시", now))
         assertNull(CallParser.reservedAt("[탁송]", now))
         assertNull(CallParser.reservedAt("[예약] 1톤스틱", now))
     }

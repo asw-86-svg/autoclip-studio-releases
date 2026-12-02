@@ -353,6 +353,7 @@ class FlowTest {
             "※ 거부해도 패널티가 발생하지 않음.", "즉시배차", "바로 배차됩니다", "거부"))
         val cur = Store.current(ctx)!!
         assertEquals(80000, CallParser.won(cur.fare))
+        assertTrue(cur.notes, "[예약] 낼10시" in cur.notes)   // 낼10시 = 내일 10시 예약
         assertTrue(cur.originQueries.first(), "다산중앙로 82" in cur.originQueries.first())
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
         assertEquals(0, trips().size)
