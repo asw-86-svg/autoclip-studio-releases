@@ -1135,9 +1135,24 @@ class MainActivity : Activity() {
         return programPkg.getOrPut(name) {
             Store.trips(this).lastOrNull { it.pkg.isNotEmpty() && Store.programName(it.program) == name }?.pkg
                 ?: Store.history(this).firstOrNull { it.pkg.isNotEmpty() && Store.programName(it.source) == name }?.pkg
+                // 그 앱으로 읽힌 콜이 아직 없으면: 휴대폰에 설치된 앱 중에서 이름으로 찾는다
+                ?: installedPkgFor(name)
                 ?: ""
         }.also { if (it.isEmpty()) programPkg.remove(name) }
     }
+
+    private fun installedPkgFor(name: String): String? = runCatching {
+        val keys = when (name) {
+            "카카오대리" -> listOf("kakao.driver", "kakaomobility.driver")
+            "로지" -> listOf("logi")
+            "콜마너" -> listOf("callmaner")
+            "I-Driver" -> listOf("idrive", "i-drive", "idriver")
+            "T맵대리" -> listOf("tmap.driver", "tmapdriver", "tmap.daeri")
+            else -> return null
+        }
+        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }
+        apps.firstOrNull { p -> keys.any { it in p.lowercase() } }
+    }.getOrNull()
 
     private fun appIcon(h: CallInfo, size: Int = 56): View {
         val pkg = h.pkg.ifEmpty { pkgForProgram(h.source) }
