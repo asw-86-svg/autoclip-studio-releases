@@ -586,9 +586,9 @@ object Store {
         set(v) = p(this).edit().putInt("dayFixed", v.coerceAtLeast(0)).apply()
 
     /** 수락한 콜을 바로 운행일지에 넣을지 (기본 꺼짐 = 자동운행기록에 먼저, [일지에 추가]로 운행일지에) */
-    /** 톨비를 하이패스 요금으로 계산 (카카오내비·카카오맵의 하이패스 설정과 같은 값이 나오게). 기본 켜짐 */
+    /** 톨비를 하이패스 요금으로 계산할지. 기본 꺼짐 = 일반(현금) 요금 — 탁송은 기사가 직접 내는 돈이라 일반 요금으로 (기사님 요청) */
     var Context.hipass: Boolean
-        get() = p(this).getBoolean("hipass", true)
+        get() = p(this).getBoolean("hipass", false)
         set(v) = p(this).edit().putBoolean("hipass", v).apply()
 
     var Context.autoToLog: Boolean

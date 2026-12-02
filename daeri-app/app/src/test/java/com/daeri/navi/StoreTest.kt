@@ -266,7 +266,6 @@ class StoreTest {
         val o2 = Geo.Pt(37.2580664, 126.9941382, "", ""); val d2 = Geo.Pt(37.6905930, 127.2131740, "", "")
         with(Store) { ctx.hipass = true }; val hp = Route.drive(ctx, o2, d2).toll
         with(Store) { ctx.hipass = false }; val cash = Route.drive(ctx, o2, d2).toll
-        with(Store) { ctx.hipass = true }
         println("NETCHK hipass=$hp cash=$cash")
         assertTrue("하이패스 $hp ≤ 일반 $cash", hp in 1..cash)
     }
