@@ -107,8 +107,10 @@ class MainActivity : Activity() {
 
     /** 앱 전체 글자를 10% 작게 */
     override fun attachBaseContext(base: android.content.Context) {
-        val c = android.content.res.Configuration(base.resources.configuration)
-        c.fontScale = c.fontScale * 0.9f
+        // 글자 크기만 덮어쓴다. (전에는 화면 설정을 통째로 복사해서 덮어썼는데, 그러면 화면 크기까지 처음 값으로 굳어
+        //  분할 화면·팝업 화면에서 앱이 전체 화면 너비로 그려져 오른쪽이 잘렸음)
+        val c = android.content.res.Configuration()
+        c.fontScale = base.resources.configuration.fontScale * 0.9f
         super.attachBaseContext(base.createConfigurationContext(c))
     }
 

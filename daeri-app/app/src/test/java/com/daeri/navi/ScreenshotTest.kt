@@ -271,6 +271,9 @@ class ScreenshotTest {
     // ---- 폴드6 펼친 화면 (약 705 × 820dp) ----
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerHome() = shot("in_home", "home", 2460, 2115)
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerCall() = shot("in_call", "call", 2460, 2115)
+    /** 분할 화면(왼쪽 위 작은 칸, 약 350×400dp): 제목·지도·주소가 칸 너비 안에 다 들어와야 한다 */
+    @Config(qualifiers = "w350dp-h400dp-xxhdpi") @Test fun splitCall() = shot("split_call", "call", 1200, 1050)
+    @Config(qualifiers = "w350dp-h400dp-xxhdpi") @Test fun splitHome() = shot("split_home", "home", 1200, 1050)
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerCalls() = shot("in_calls", "calls", 2460, 2115)
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerLog() = shot("in_log", "log", 2460, 2115)
     @Config(qualifiers = "w705dp-h820dp-xxhdpi") @Test fun innerEditor() = shot("in_editor", "edit", 2460, 2115) { it.putExtra("trip", 1L) }
