@@ -702,6 +702,8 @@ object CallParser {
         // "탁송)13시출)수원도이치오토월드" → "수원도이치오토월드"
         var r = s.trim()
         while (true) {
+            // "자배)(726M))완후)탁)…" 에서 거리 표시를 빼고 남은 빈 괄호 ")" 도 건너뛴다
+            r = r.trimStart(')', ' ')
             val m = Regex("""^[^)\s(]{1,8}\)""").find(r) ?: break
             if (isRegionToken(m.value.dropLast(1))) break // "성동구)…" 의 지역명은 남김
             r = r.substring(m.range.last + 1).trim()

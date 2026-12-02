@@ -484,4 +484,8 @@ class CallParserTest {
         assertNull(CallParser.reservedAt("[탁송]", now))
         assertNull(CallParser.reservedAt("[예약] 1톤스틱", now))
     }
+
+    @Test fun `거리 표시 뒤에 남은 빈 괄호를 건너뛴다`() {
+        assertEquals("내차를부탁해남양주점", CallParser.candidates("자배)(726M))완후)탁)내차를부탁해남양주점").first())
+    }
 }
