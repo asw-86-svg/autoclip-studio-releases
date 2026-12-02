@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -253,6 +253,13 @@ class ScreenshotTest {
     @Test fun callHoney() = callKakaoAt("call_honey", 2673, 1080,
         CallInfo("로지", "탁송)경기 양평군 양평읍 중앙로 208", "경기 수원시 고색동 도이치오토월드", listOf("경기 양평군 양평읍 중앙로 208"),
             listOf("경기 수원시 고색동 도이치오토월드"), "50,000", pkg = "com.logi", honey = true, recvArea = "양평군 양평읍"))
+    /** 표시가 많은 콜 (기사님 화면: 대리·꿀·프단·추천가 + 30,400원) — 표시가 잘리지 않아야 한다 */
+    @Test fun callBadges() = callKakaoAt("call_badges", 2673, 1080,
+        CallInfo("카카오T 대리", "반송동 다은공영주차장", "경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트", listOf("반송동 다은공영주차장"),
+            listOf("경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트"), "30,400", pkg = "com.kakao.driver", honey = true, solo = "프로 단독배정", recommended = true, recvArea = "화성시 동탄구 반송동"))
+    @Test fun callBadgesMany() = callKakaoAt("call_badges_many", 2673, 1080,
+        CallInfo("카카오T 대리", "반송동 다은공영주차장", "경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트", listOf("반송동 다은공영주차장"),
+            listOf("경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트"), "130,400", pkg = "com.kakao.driver", honey = true, solo = "프로 단독배정", recommended = true, partner = true, homeCall = true, recvArea = "화성시 동탄구 반송동"))
     @Test fun callTcall() = callKakaoAt("call_tcall", 2673, 1080,
         CallInfo("카카오T 대리", "수원시권선구 권선동 권선동 964", "화성시병점구 진안동 월드메르디앙1단지아파트", listOf("수원시 권선구 권선동 964"),
             listOf("화성시 병점구 진안동 월드메르디앙1단지아파트"), "16,000", pkg = "com.kakao.driver", tcall = true, solo = "프로 단독배정", recvArea = "수원시 권선구 권선동"))

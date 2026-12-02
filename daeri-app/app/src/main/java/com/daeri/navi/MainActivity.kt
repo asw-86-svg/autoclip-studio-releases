@@ -631,8 +631,8 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(appIcon(c, size = 36))
                 // 앱 이름은 빼고 아이콘만 (사용자 요청)
-                // 표시들은 남는 칸 안에서만 (요금은 절대 안 잘리게)
-                addView(LinearLayout(this@MainActivity).apply {
+                // 표시들은 남는 칸 안에서만 (요금은 절대 안 잘리게). 표시가 많아 넘치면 잘리지 않게 그만큼 작게 줄인다
+                addView(FitRow(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     addView(badge(if (c.accepted) "배정" else "수락 전", innerBg, grey).apply {
                         textSize = 11f; setPadding(dp(6), dp(1), dp(6), dp(1)); maxLines = 1
@@ -1066,7 +1066,7 @@ class MainActivity : Activity() {
 
     /** 카카오 단독배정 표시 (보라): "프로단독" / "단독" */
     private fun soloBadge(solo: String, small: Boolean = false) = TextView(this).apply {
-        text = if (solo.startsWith("프로")) "프로단독" else "단독"; textSize = if (small) 11f else 12f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        text = if (solo.startsWith("프로")) "프단" else "단독"; textSize = if (small) 11f else 12f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF7B4DDB.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
@@ -2799,5 +2799,29 @@ class MaxWidthRow(ctx: android.content.Context, private val maxW: Int) : LinearL
         else if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY)
         else MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
         super.onMeasure(spec, heightMeasureSpec)
+    }
+}
+
+/** 가로로 늘어놓은 작은 표시(글자)들이 칸 너비를 넘으면, 잘리지 않도록 글자·여백을 같은 비율로 줄여서 다 보이게 하는 줄 */
+class FitRow(ctx: android.content.Context) : LinearLayout(ctx) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        if (w > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            var need = 0
+            val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            for (k in 0 until childCount) getChildAt(k).let { v ->
+                v.measure(free, free)
+                need += v.measuredWidth + ((v.layoutParams as? LayoutParams)?.let { it.leftMargin + it.rightMargin } ?: 0)
+            }
+            if (need > w) {
+                val f = (w.toFloat() / need * 0.98f).coerceAtLeast(0.55f)
+                for (k in 0 until childCount) (getChildAt(k) as? android.widget.TextView)?.let { t ->
+                    t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * f)
+                    t.setPadding((t.paddingLeft * f).toInt(), t.paddingTop, (t.paddingRight * f).toInt(), t.paddingBottom)
+                    (t.layoutParams as? LayoutParams)?.let { lp -> lp.leftMargin = (lp.leftMargin * f).toInt() }
+                }
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
