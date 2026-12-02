@@ -7,7 +7,7 @@ OUT=app/build/check; rm -rf "$OUT" app/build/screens; mkdir -p "$OUT"
 fail=0; ok(){ echo "  ✅ $1"; }; bad(){ echo "  ❌ $1"; fail=1; }
 
 echo "1) 단위 검사 + 화면 그리기 + 앱 빌드"
-if SCREENSHOTS=1 gradle --no-daemon -q cleanTestDebugUnitTest testDebugUnitTest assembleRelease > "$OUT/gradle.log" 2>&1; then ok "빌드 성공"; else bad "빌드/검사 실패 (app/build/check/gradle.log)"; grep -E "^e: |FAILED|Test.*>" "$OUT/gradle.log" | head -20; fi
+if NET=1 SCREENSHOTS=1 gradle --no-daemon -q cleanTestDebugUnitTest testDebugUnitTest assembleRelease > "$OUT/gradle.log" 2>&1; then ok "빌드 성공"; else bad "빌드/검사 실패 (app/build/check/gradle.log)"; grep -E "^e: |FAILED|Test.*>" "$OUT/gradle.log" | head -20; fi
 python3 - <<'PY' || fail=1
 import glob,re,sys
 t=f=s=0; names=[]
