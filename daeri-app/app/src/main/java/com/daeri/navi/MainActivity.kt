@@ -407,7 +407,7 @@ class MainActivity : Activity() {
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
             addView(divider())
-            addView(menuItem("📌", "내 지도 메모 (화장실·쪽문)", Store.memos(this@MainActivity).size.takeIf { it > 0 }?.toString()) { go(Screen.MEMO) })
+            addView(menuItem("📌", "내 지도 메모 (화장실·쪽문)", null) { go(Screen.MEMO) })
             addView(divider())
             addView(homeDirRow())
             addView(divider())
