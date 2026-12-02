@@ -1050,7 +1050,7 @@ class MainActivity : Activity() {
 
     private fun openCall(h: CallInfo) {
         Store.setCurrent(this, h)
-        CallReaderService.instance?.let { if (it.bubbleFor(h.pkg)) { it.showBubble(); it.bubbleEta(h) } }
+        // 목록에서 지난 콜을 열어 보기만 한 것 → 말풍선은 띄우지 않는다 (대리 앱으로 돌아가면 그 콜 말풍선이 떠서 헷갈림)
         go(Screen.CALL)
     }
 
