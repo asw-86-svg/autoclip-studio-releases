@@ -292,24 +292,6 @@ class CallReaderService : AccessibilityService() {
     private val REJECT_WORDS = setOf("거부", "거절", "배차취소", "취소", "넘기기")
     /** 기사님이 [거부]/[배차취소]를 누른 콜 (자동배차 시간이 끝나도 기록 안 함) */
     private val rejectedKeys = java.util.Collections.synchronizedSet(HashSet<String>())
-    /** 자동배차 타이머를 이미 건 콜 */
-    private val autoTimers = java.util.Collections.synchronizedSet(HashSet<String>())
-
-    /**
-     * 'N초 자동배차 중'(I-Driver) / 'N초 후 자동취소'(로지) 화면: 바로 기록하지 않고,
-     * [즉시배차]를 누르면 그때, 아무것도 안 누르고 N초가 지나면 그때 자동운행기록에 넣는다. [거부]를 누르면 안 넣음.
-     */
-    private fun startAutoTimer(pkg: String, call: CallInfo, texts: List<String>) {
-        if (!autoTimers.add(call.key)) return
-        val sec = texts.firstNotNullOfOrNull { Regex("""(\d{1,3})\s*초\s*(?:후\s*자동취소|자동배차)""").find(it.replace("\n", " ")) }
-            ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 120) ?: 15
-        handler.postDelayed({
-            val cur = Store.current(this) ?: return@postDelayed
-            if (cur.key != call.key || cur.accepted) return@postDelayed
-            if (call.key in rejectedKeys) { status("↩ ${call.source} 거부 → 기록 안 함: ${call.originDisplay}"); return@postDelayed }
-            acceptCurrent(pkg, "자동배차 시간 끝")
-        }, sec * 1000L + 1500L)
-    }
 
     /** 수락 버튼을 누른 것 (클릭 글자) */
     internal fun handleClick(pkg: String, words: List<String>) {
@@ -363,12 +345,10 @@ class CallReaderService : AccessibilityService() {
                 status("⛔ 콜 아님 (주소가 아님): ${parsed.originRaw.take(20)} → ${parsed.destRaw.take(20)}")
                 return false
             }
-            // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 바로 기록하지 않음
-            // → [즉시배차]를 누르거나, 거부 없이 시간이 끝나면 기록 (startAutoTimer). 배정 완료 화면 등은 그대로
+            // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 기록하지 않는다.
+            // 숫자가 0이 되어도 배차된 게 아니다 (기사님 화면: 아무것도 안 눌렀고 안 잡혔는데 기록됨) → [즉시배차]를 눌렀을 때만 기록.
+            // 로지는 상세배차정보 화면이 뜨면 그때 배정
             val call = if (parsed.autoDispatch) parsed.copy(accepted = false) else parsed
-            // 'N초 자동배차 중'(I-Driver)만 시간이 끝나면 배차로 본다.
-            // 로지 'N초 후 자동취소'는 반대로 시간이 끝나면 취소되는 화면 → 타이머 없음 (상세배차정보 화면이 뜨면 그때 배정)
-            if (parsed.autoDispatch && texts.any { "자동배차" in it.replace(" ", "") }) startAutoTimer(pkg, parsed, texts)
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)

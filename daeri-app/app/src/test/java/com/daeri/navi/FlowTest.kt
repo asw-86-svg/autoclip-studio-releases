@@ -285,7 +285,7 @@ class FlowTest {
         assertTrue("현재위치" !in cur.notes)
         assertEquals(0, trips().size)                // 바로 기록하지 않음
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(9))
-        assertEquals(25000, trips().single().fare)   // 6초 동안 거부 안 함 → 배차 → 기록
+        assertEquals(0, trips().size)                // 숫자가 끝나도 배차된 게 아님 → 기록 안 함
     }
 
     /** 카카오 제휴 + 경유 콜카드 (기사님 화면 사진) → 제휴 표시, 경유 매산동 */
@@ -344,6 +344,19 @@ class FlowTest {
         svc.handleClick(IDRIVE, listOf("거부"))
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
         assertEquals(0, trips().size)
+    }
+
+    /** 기사님 화면: '1초 자동배차 중' 창이 떴다가 그냥 사라짐(안 잡힘) → 자동운행기록에 넣지 않는다 */
+    @Test fun idriveAutoDispatchCountdownEndIsNotAssigned() {
+        svc.handleScreen(IDRIVE, listOf("1초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(583M)Hw완후)탁)IM/낼10시/경기도 남양주시 다산중앙로82번안",
+            "도착", "팩스/실내외체크/톨포/천안시 번영로533 오", "요금", "80,000", "기타", "원천징수 3.3% 차감", "현재위치에서 출발지까지의 거리 : 600.0M",
+            "※ 거부해도 패널티가 발생하지 않음.", "즉시배차", "바로 배차됩니다", "거부"))
+        val cur = Store.current(ctx)!!
+        assertEquals(80000, CallParser.won(cur.fare))
+        assertTrue(cur.originQueries.first(), "다산중앙로 82" in cur.originQueries.first())
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
+        assertEquals(0, trips().size)
+        assertTrue(!Store.current(ctx)!!.accepted)
     }
 
     /** 자동배차 화면에서 [즉시배차] → 바로 기록 */
