@@ -17,17 +17,21 @@ object Route {
     data class Info(val sec: Int, val meters: Int, val toll: Int, val estimated: Boolean)
 
     /** 네트워크를 쓰므로 백그라운드에서 호출 */
-    fun drive(ctx: Context, from: Geo.Pt, to: Geo.Pt): Info {
+    /** at = 출발할 시각(예약 콜). 지금보다 10분 넘게 뒤면 그 시각의 예상 교통으로 계산 (카카오 '미래 운행 정보 길찾기') */
+    fun drive(ctx: Context, from: Geo.Pt, to: Geo.Pt, at: Long? = null): Info {
         val key = ctx.kakaoKey.trim()
+        if (key.isNotEmpty() && future(at)) kakao(key, from, to, at)?.let { return it }
         if (key.isNotEmpty()) kakao(key, from, to)?.let { return it }
         return estimate(straightKm(from, to))
     }
 
     /** 경유지를 거쳐서: 출발 → 경유1 → 경유2 … → 도착 (구간마다 길찾기해서 더함) */
-    fun driveVia(ctx: Context, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt): Info {
-        if (vias.isEmpty()) return drive(ctx, from, to)
+    fun driveVia(ctx: Context, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt, at: Long? = null): Info {
+        if (vias.isEmpty()) return drive(ctx, from, to, at)
         val pts = listOf(from) + vias + to
-        val legs = pts.zipWithNext { a, b -> drive(ctx, a, b) }
+        // 예약 콜: 다음 구간은 앞 구간에 걸린 시간만큼 뒤에 출발
+        var t = at
+        val legs = pts.zipWithNext { a, b -> drive(ctx, a, b, t).also { r -> t = t?.plus(r.sec * 1000L) } }
         return Info(legs.sumOf { it.sec }, legs.sumOf { it.meters }, legs.sumOf { it.toll }, legs.any { it.estimated })
     }
 
@@ -37,8 +41,19 @@ object Route {
             runCatching { Geo.resolve(ctx, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()
         }
 
-    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt): Info? = runCatching {
+    /** 예약 시각이 앞으로 10분 넘게 남았는가 */
+    fun future(at: Long?) = at != null && at > System.currentTimeMillis() + 10 * 60_000L
+
+    /** 미래 길찾기 주소: 출발 시각은 한국 시각 "yyyyMMddHHmm" */
+    fun futureUrl(from: Geo.Pt, to: Geo.Pt, at: Long): String {
+        val f = java.text.SimpleDateFormat("yyyyMMddHHmm", java.util.Locale.KOREA).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Seoul") }
+        return "https://apis-navi.kakaomobility.com/v1/future/directions?origin=${from.lng},${from.lat}" +
+            "&destination=${to.lng},${to.lat}&departure_time=${f.format(java.util.Date(at))}&priority=RECOMMEND&summary=true"
+    }
+
+    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null): Info? = runCatching {
         val url = URL(
+            if (at != null) futureUrl(from, to, at) else
             "https://apis-navi.kakaomobility.com/v1/directions?origin=${from.lng},${from.lat}" +
                 "&destination=${to.lng},${to.lat}&priority=RECOMMEND&summary=true",
         )
@@ -98,8 +113,8 @@ object Route {
         "🚌 약 ${(transitSec(straightKm) + 59) / 60}분 · ${distText((straightKm * 1300).toInt())}"
 
     /** 출발 → 도착: "약 23분 운행 · 18.2km" (길찾기 인터넷 사용) */
-    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList()): String =
-        driveVia(ctx, o, vias, d).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" + if (vias.isNotEmpty()) " (경유)" else "" }
+    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList(), at: Long? = null): String =
+        driveVia(ctx, o, vias, d, at).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" + if (vias.isNotEmpty()) " (경유)" else "" }
 
     /** 도착지가 집에서 이 거리(직선 km) 안이면 '집방향' 콜 */
     const val HOME_NEAR_KM = 5.0

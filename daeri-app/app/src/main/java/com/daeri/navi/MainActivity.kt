@@ -651,6 +651,10 @@ class MainActivity : Activity() {
             // 예약 콜이면 날짜·시간·메모
             c.notes.lines().firstOrNull { it.startsWith("[예약]") }?.let { r ->
                 addView(text("🗓 예약 " + r.removePrefix("[예약]").trim(), 13f, 0xFFF5A623.toInt(), bold = true).apply { setPadding(0, dp(6), 0, 0) })
+                // 운행 시간은 예약 시각의 예상 교통으로 계산 (콜을 받은 때 계산해 둠)
+                CallParser.reservedAt(c.notes, c.capturedAt)?.let { at ->
+                    addView(text("운행 시간은 출발 예정 ${SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(at))} 의 예상 교통 기준", 12f, grey).apply { setPadding(0, dp(2), 0, 0) })
+                }
             }
             if (c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
             // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
@@ -723,7 +727,7 @@ class MainActivity : Activity() {
         val dInfo = when {
             c.driveMin > 0 -> "약 ${c.driveMin}분 운행"
             c.dInfoAtCall.isNotEmpty() -> c.dInfoAtCall
-            o != null && d != null -> Route.destLabel(this, o, d, Route.resolveVias(this, c.via))
+            o != null && d != null -> Route.destLabel(this, o, d, Route.resolveVias(this, c.via), CallParser.reservedAt(c.notes, c.capturedAt))
             else -> ""
         }
         return oInfo to dInfo

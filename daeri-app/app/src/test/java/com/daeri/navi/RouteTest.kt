@@ -79,4 +79,11 @@ class RouteTest {
         assertEquals(0, Route.atCallMin(""))
         assertEquals(0, Route.atCallMin(null))
     }
+
+    @Test fun `미래 길찾기 주소`() {
+        val at = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul")).apply { clear(); set(2026, 11, 3, 18, 5) }.timeInMillis
+        val u = Route.futureUrl(Geo.Pt(37.25, 127.07, "", ""), Geo.Pt(36.64, 127.43, "", ""), at)
+        assertTrue(u, u.startsWith("https://apis-navi.kakaomobility.com/v1/future/directions?origin=127.07,37.25&destination=127.43,36.64&departure_time=202612031805"))
+        assertTrue(!Route.future(null)); assertTrue(!Route.future(System.currentTimeMillis() + 60_000)); assertTrue(Route.future(System.currentTimeMillis() + 3600_000))
+    }
 }

@@ -237,6 +237,39 @@ object CallParser {
     // ---------- 예약 콜: "11/30(월)18:00)메모/메모)주소" ----------
     private val RESV = Regex("""^\s*(\d{1,2}/\d{1,2})\s*\(([월화수목금토일])\)\s*(\d{1,2}:\d{2})\s*\)""")
 
+    /**
+     * 예약 콜의 출발 시각. notes 의 "[예약] 11/30(월) 18:00 · 30일18시-19시출발", "[예약] 30일 10:00 · 11시출", "[예약] 13시출" 에서 읽는다.
+     * 날짜: "11/30" 또는 "30일" (없으면 오늘, 이미 지난 시각이면 내일). 시각: '출'·'출발'이 붙은 조각이 있으면 그 시각, 없으면 처음 나온 시각.
+     * 못 읽거나 예약 콜이 아니면 null. now = 콜을 받은 때
+     */
+    fun reservedAt(notes: String, now: Long): Long? {
+        val line = notes.lines().firstOrNull { it.startsWith("[예약]") }?.removePrefix("[예약]") ?: return null
+        val segs = line.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+        val timeRe = Regex("""(\d{1,2})(?::(\d{2})|시(?:\s*(\d{1,2})분)?)""")
+        fun time(s: String) = timeRe.find(s.replace(Regex("""\d{1,2}/\d{1,2}|\d{1,2}일"""), " "))?.let { m ->
+            m.groupValues[1].toInt() to (m.groupValues[2].ifEmpty { m.groupValues[3] }.toIntOrNull() ?: 0)
+        }
+        val (h, min) = (segs.firstOrNull { Regex("""출발?\s*$""").containsMatchIn(it) && time(it) != null } ?: segs.firstOrNull { time(it) != null })?.let { time(it) } ?: return null
+        if (h > 24 || min > 59) return null
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now; set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        val md = Regex("""(\d{1,2})/(\d{1,2})""").find(line)
+        val dayOnly = Regex("""(\d{1,2})일""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, h % 24); cal.set(java.util.Calendar.MINUTE, min)
+        when {
+            md != null -> {
+                cal.set(java.util.Calendar.MONTH, md.groupValues[1].toInt() - 1); cal.set(java.util.Calendar.DAY_OF_MONTH, md.groupValues[2].toInt())
+                if (cal.timeInMillis < now - 30L * 24 * 3600_000) cal.add(java.util.Calendar.YEAR, 1)   // 12월에 받은 1월 예약
+            }
+            dayOnly != null && dayOnly in 1..31 -> {
+                if (dayOnly < cal.get(java.util.Calendar.DAY_OF_MONTH)) cal.add(java.util.Calendar.MONTH, 1)   // 30일에 받은 '2일' 예약
+                cal.set(java.util.Calendar.DAY_OF_MONTH, dayOnly.coerceAtMost(cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
+            }
+            // 날짜가 없으면 오늘. 이미 지났으면: "1시30분"(오후일 수 있음) → 12시간 뒤가 앞으로면 그 시각, 아니면 내일
+            cal.timeInMillis < now -> if (h < 12 && cal.timeInMillis + 12 * 3600_000L > now) cal.add(java.util.Calendar.HOUR_OF_DAY, 12) else cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+
     /** 예약 콜이면 (주소 부분, "11/30(월) 18:00 · 메모") — 아니면 null */
     fun reservation(raw: String): Pair<String, String>? {
         val m = RESV.find(raw) ?: return null

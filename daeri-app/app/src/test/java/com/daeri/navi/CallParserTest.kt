@@ -468,4 +468,20 @@ class CallParserTest {
         val q = CallParser.candidates("인천 영종구 중산동)영종도하늘도시KCC")
         assertEquals(listOf("인천 영종구 중산동 영종도하늘도시KCC", "인천 영종구 영종도하늘도시KCC", "인천 영종구 중산동"), q)
     }
+
+    @Test fun `예약 콜 출발 시각 읽기`() {
+        fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int) = java.util.Calendar.getInstance().apply { clear(); set(y, mo - 1, d, h, mi) }.timeInMillis
+        val now = at(2026, 11, 29, 14, 0)
+        assertEquals(at(2026, 11, 30, 18, 0), CallParser.reservedAt("[예약] 11/30(월) 18:00 · 30일18시-19시출발 · 1톤스틱", now))
+        assertEquals(at(2026, 11, 30, 11, 0), CallParser.reservedAt("[탁송]\n[예약] 30일 10:00 · 11시출", now))
+        assertEquals(at(2026, 11, 30, 9, 0), CallParser.reservedAt("[예약] 30일9시", now))
+        assertEquals(at(2026, 11, 29, 15, 30), CallParser.reservedAt("[예약] 15시30분", now))
+        // 날짜 없이 이미 지난 시각: 13시출 → 내일 / 1시30분 → 오후는 지났으니 내일 새벽… 대신 12시간 뒤가 앞으로면 그 시각
+        assertEquals(at(2026, 11, 30, 13, 0), CallParser.reservedAt("[예약] 13시출", now))
+        assertEquals(at(2026, 11, 29, 15, 0), CallParser.reservedAt("[예약] 3시", now))
+        // 30일에 받은 '2일' 예약 → 다음 달
+        assertEquals(at(2026, 12, 2, 9, 0), CallParser.reservedAt("[예약] 2일9시", at(2026, 11, 30, 20, 0)))
+        assertNull(CallParser.reservedAt("[탁송]", now))
+        assertNull(CallParser.reservedAt("[예약] 1톤스틱", now))
+    }
 }
