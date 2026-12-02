@@ -492,4 +492,13 @@ class CallParserTest {
     @Test fun `거리 표시 뒤에 남은 빈 괄호를 건너뛴다`() {
         assertEquals("내차를부탁해남양주점", CallParser.candidates("자배)(726M))완후)탁)내차를부탁해남양주점").first())
     }
+
+    /** 카카오 단독배정 창 맨 위에 '제휴' 표시가 따로 있는 카드 (기사님 화면) */
+    @Test fun `카카오 단독배정 제휴 표시`() {
+        val c = CallParser.parse(listOf("넘기기", "단독배정 확인", "프로 단독배정", "제휴", "도보 600m / 약 11분", "수원시영통구 신동 송원산업",
+            "수원시팔달구 고등동", "수원역푸르지오자이아파트 북문", "카드 | 확정", "실제수익", "20,000"), "카카오T 대리")!!
+        println("P=" + c.partner + " o=" + c.originRaw + " d=" + c.destRaw + " fare=" + c.fare + " solo=" + c.solo)
+        assertTrue(c.partner)
+        assertEquals(20000, CallParser.won(c.fare))
+    }
 }

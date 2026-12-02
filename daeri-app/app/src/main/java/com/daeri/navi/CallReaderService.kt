@@ -35,7 +35,7 @@ class CallReaderService : AccessibilityService() {
         /** 이벤트 없이도 화면을 다시 읽는 간격 */
         const val POLL_MS = 500L
         /** 제휴 콜이면 "출 → 도" 의 '도' 옆에 빨간 (제) */
-        fun bubbleText(lines: List<String>, partner: Boolean): CharSequence {
+        fun bubbleText(lines: List<String>, partner: Boolean, red: Boolean = false): CharSequence {
             val sb = android.text.SpannableStringBuilder()
             lines.forEachIndexed { i, l ->
                 if (i > 0) sb.append("\n")
@@ -51,6 +51,11 @@ class CallReaderService : AccessibilityService() {
                     sb.append(mark)
                     val st = sb.length
                     sb.append("(제)")
+                    // 꿀콜이라 말풍선이 빨간색이면 빨간 글자가 안 보인다 → 노란 바탕에 검은 글자
+                    if (red) {
+                        sb.setSpan(android.text.style.BackgroundColorSpan(0xFFFFC400.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(android.text.style.ForegroundColorSpan(0xFF000000.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else
                     sb.setSpan(android.text.style.ForegroundColorSpan(0xFFFF3B30.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.append(l.removePrefix(mark))
                 } else sb.append(l)
@@ -440,7 +445,7 @@ class CallReaderService : AccessibilityService() {
         val lines = ArrayList<String>()
         // 출발지·도착지 이름은 빼고 시간만 (새 콜 직후엔 '시간 계산 중…')
         lines += timeLines.ifEmpty { if (expanded) listOf("시간 계산 중…") else listOf("출/도") }
-        b.text = bubbleText(lines, c.partner)
+        b.text = bubbleText(lines, c.partner, bubbleRed)
         b.textSize = 13f
         (b.background as? GradientDrawable)?.setColor(if (bubbleRed) BUBBLE_RED else BUBBLE_BLUE)
     }
