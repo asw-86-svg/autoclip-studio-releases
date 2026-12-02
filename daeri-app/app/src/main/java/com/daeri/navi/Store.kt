@@ -383,6 +383,8 @@ object Store {
     /** 대리 요금이 이보다 낮으면 콜이 아닌 화면을 잘못 읽은 것으로 보고 자동으로 넣지 않는다 */
     const val MIN_FARE = 5000
 
+    private const val SAME_CALL_MS = 4 * 3600_000L
+
     private fun recordAccepted(ctx: Context, c: CallInfo) = synchronized(tripLock) {
         if (CallParser.won(c.fare) in 1 until MIN_FARE) { setStatus(ctx, "⛔ 기록 안 함 (요금 ${c.fare} 너무 낮음): ${c.originDisplay}"); return }
         // 요금도 없고 출발·도착이 주소 같지도 않으면 콜이 아닌 화면(메뉴·안내 글자)을 잘못 읽은 것 → 기록 안 함
@@ -400,6 +402,12 @@ object Store {
             } else setStatus(ctx, "ℹ️ 이미 기록된 콜: ${c.originDisplay} → ${c.destDisplay}")
             return
         }
+        // 같은 콜을 다른 화면(배차 창 → 운행 중 상세배차정보)에서 다시 읽으면 적힌 글자가 조금 달라 위에서 못 걸러진다.
+        // 같은 프로그램·같은 출발/도착 주소·같은 요금이 4시간 안에 이미 있으면 같은 콜로 본다
+        if (fare > 0 && c.originDisplay.isNotBlank() && c.destDisplay.isNotBlank()) list.firstOrNull {
+            abs(it.time - c.capturedAt) < SAME_CALL_MS && it.program == programName(c.source) && it.fare == fare &&
+                it.origin == c.originDisplay && it.dest == c.destDisplay
+        }?.let { setStatus(ctx, "ℹ️ 이미 기록된 콜(같은 주소·요금): ${c.originDisplay} → ${c.destDisplay}"); return }
         upsertTrip(ctx, Trip(
             id = c.capturedAt, time = c.capturedAt,
             origin = c.originDisplay, via = c.via, dest = c.destDisplay, program = programName(c.source),

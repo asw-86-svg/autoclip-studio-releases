@@ -269,4 +269,19 @@ class StoreTest {
         println("NETCHK hipass=$hp cash=$cash")
         assertTrue("하이패스 $hp ≤ 일반 $cash", hp in 1..cash)
     }
+
+    /** 같은 콜을 다른 화면에서 다시 읽어 원문 글자가 달라도(키가 달라도) 주소·요금이 같으면 한 번만 기록 */
+    @Test fun `같은 콜을 다른 화면에서 다시 읽어도 한 번만 기록`() {
+        val before = Store.trips(ctx).size
+        val a = CallInfo("로지", "탁송)후불/고색동1191 상세:경기 수원시 권선구 고색동 1191", "남양주)오남읍 진건오남로 596-18", listOf("경기 수원시 권선구 고색동 1191"), listOf("오남읍 진건오남로 596-18"),
+            "45,000", accepted = true, capturedAt = now, pkg = "com.logisoft.driver")
+        val b = a.copy(originRaw = "탁송)ⓓ탁/고색동1191\n상세:경기 수원시 권선구 고색동 1191\n고색동 1191", capturedAt = now + 110 * 60_000L)
+        assertTrue(a.key != b.key)
+        assertEquals(a.originDisplay, b.originDisplay)
+        Store.setCurrent(ctx, a); Store.setCurrent(ctx, b)
+        assertEquals(before + 1, Store.trips(ctx).size)
+        // 5시간 뒤 같은 길을 또 받으면 새 콜
+        Store.setCurrent(ctx, b.copy(capturedAt = now + 5 * 3600_000L))
+        assertEquals(before + 2, Store.trips(ctx).size)
+    }
 }
