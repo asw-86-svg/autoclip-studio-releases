@@ -1127,9 +1127,22 @@ class MainActivity : Activity() {
     }
 
     /** 설치된 대리 앱의 진짜 아이콘 (없으면 글자 아이콘) */
+    /** 직접 입력한 일지처럼 앱 정보가 없는 기록: 같은 프로그램 이름으로 읽힌 다른 기록·콜에서 그 앱을 찾아 아이콘을 쓴다 */
+    private val programPkg = HashMap<String, String>()
+    private fun pkgForProgram(source: String): String {
+        val name = Store.programName(source)
+        if (name.isBlank()) return ""
+        return programPkg.getOrPut(name) {
+            Store.trips(this).lastOrNull { it.pkg.isNotEmpty() && Store.programName(it.program) == name }?.pkg
+                ?: Store.history(this).firstOrNull { it.pkg.isNotEmpty() && Store.programName(it.source) == name }?.pkg
+                ?: ""
+        }.also { if (it.isEmpty()) programPkg.remove(name) }
+    }
+
     private fun appIcon(h: CallInfo, size: Int = 56): View {
-        val icon = if (h.pkg.isEmpty()) null else iconCache.getOrPut(h.pkg) {
-            runCatching { packageManager.getApplicationIcon(h.pkg) }.getOrNull()
+        val pkg = h.pkg.ifEmpty { pkgForProgram(h.source) }
+        val icon = if (pkg.isEmpty()) null else iconCache.getOrPut(pkg) {
+            runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
         }
         if (icon == null) return iconBox(appEmoji(h.source)).apply {
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)); if (size < 56) { textSize = 15f; background = rounded(innerBg, 10) }
