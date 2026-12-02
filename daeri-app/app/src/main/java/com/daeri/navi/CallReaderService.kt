@@ -34,6 +34,20 @@ class CallReaderService : AccessibilityService() {
     companion object {
         /** 이벤트 없이도 화면을 다시 읽는 간격 */
         const val POLL_MS = 500L
+        /** 글자 한 자를 동그라미 안에 그린다 (말풍선의 노란 '제' 표시) */
+        class CircleTag(private val bg: Int, private val fg: Int) : android.text.style.ReplacementSpan() {
+            private fun size(p: android.graphics.Paint) = (p.descent() - p.ascent()) * 0.95f
+            override fun getSize(p: android.graphics.Paint, t: CharSequence?, s: Int, e: Int, fm: android.graphics.Paint.FontMetricsInt?) = size(p).toInt()
+            override fun draw(c: android.graphics.Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, p: android.graphics.Paint) {
+                val d = size(p); val cy = y + (p.ascent() + p.descent()) / 2f
+                val old = p.color; val oldSize = p.textSize; val oldAlign = p.textAlign
+                p.color = bg; c.drawCircle(x + d / 2f, cy, d / 2f, p)
+                p.color = fg; p.textSize = oldSize * 0.72f; p.textAlign = android.graphics.Paint.Align.CENTER
+                c.drawText(t, s, e, x + d / 2f, cy - (p.ascent() + p.descent()) / 2f, p)
+                p.color = old; p.textSize = oldSize; p.textAlign = oldAlign
+            }
+        }
+
         /** 제휴 콜이면 "출 → 도" 의 '도' 옆에 빨간 (제) */
         fun bubbleText(lines: List<String>, partner: Boolean, red: Boolean = false): CharSequence {
             val sb = android.text.SpannableStringBuilder()
@@ -50,13 +64,14 @@ class CallReaderService : AccessibilityService() {
                 } else if (partner && l.startsWith(mark)) {
                     sb.append(mark)
                     val st = sb.length
-                    sb.append("(제)")
-                    // 꿀콜이라 말풍선이 빨간색이면 빨간 글자가 안 보인다 → 노란 바탕에 검은 글자
+                    // 꿀콜이라 말풍선이 빨간색이면 빨간 글자가 안 보인다 → 노란 동그라미 안에 검은 '제'
                     if (red) {
-                        sb.setSpan(android.text.style.BackgroundColorSpan(0xFFFFC400.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        sb.setSpan(android.text.style.ForegroundColorSpan(0xFF000000.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    } else
-                    sb.setSpan(android.text.style.ForegroundColorSpan(0xFFFF3B30.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.append(" 제")
+                        sb.setSpan(CircleTag(0xFFFFC400.toInt(), 0xFF000000.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else {
+                        sb.append("(제)")
+                        sb.setSpan(android.text.style.ForegroundColorSpan(0xFFFF3B30.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                     sb.append(l.removePrefix(mark))
                 } else sb.append(l)
             }
