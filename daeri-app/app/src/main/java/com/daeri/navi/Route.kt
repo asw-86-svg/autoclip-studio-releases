@@ -52,7 +52,7 @@ object Route {
             "&destination=${to.lng},${to.lat}&departure_time=${f.format(java.util.Date(at))}&priority=RECOMMEND&summary=true"
     }
 
-    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null, hipass: Boolean = false): Info? = runCatching {
+    private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null, hipass: Boolean = true): Info? = runCatching {
         val url = URL(
             (if (at != null) futureUrl(from, to, at) else
             "https://apis-navi.kakaomobility.com/v1/directions?origin=${from.lng},${from.lat}" +
