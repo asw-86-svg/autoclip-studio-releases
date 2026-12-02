@@ -2041,7 +2041,7 @@ class MainActivity : Activity() {
             })
             // 탁송 빨간 말풍선 기준
             addView(button("톨비 계산: " + if (hipass) "하이패스 요금" else "일반(현금) 요금", if (hipass) blue else innerBg) { hipass = !hipass; render() }.apply { textSize = 15f })
-            addView(text("기본은 하이패스 요금 — 카카오내비 화면에 나오는 금액과 같아요. 일반 요금은 조금 더 나올 수 있어요 (예: 3,700원 / 3,800원)", 12f, grey))
+            addView(text("기본은 일반 요금이에요. 하이패스 요금은 카카오내비 화면에 나오는 금액과 같고 조금 적을 수 있어요 (예: 일반 3,800원 / 하이패스 3,700원)", 12f, grey))
             addView(text("탁송 콜: (요금 − 수수료 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
             addView(row(listOf(0, 15000, 20000, 25000, 30000).map { v ->
                 val on = taksonRedHourly == v
