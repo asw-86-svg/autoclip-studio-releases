@@ -252,4 +252,15 @@ class StoreTest {
         assertTrue(Store.memos(ctx).none { it.id == 11L })
         assertEquals(37.2, Store.memos(ctx).first { it.id == 12L }.lat, 0.0001)
     }
+
+    /** 인터넷 확인용 (NET=1 일 때만): 앱 코드로 카카오 길찾기를 실제로 불러, 예약 시각(내일 08시·03시) 값이 서로 다르게 오는지 */
+    @Test fun `미래 길찾기 실제 호출`() {
+        org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
+        val o = Geo.Pt(37.2486, 127.0106, "", ""); val d = Geo.Pt(36.6166, 127.4270, "", "")
+        fun tomorrow(h: Int) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul")).apply { add(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, 0) }.timeInMillis
+        val now = Route.drive(ctx, o, d); val am8 = Route.drive(ctx, o, d, tomorrow(8)); val am3 = Route.drive(ctx, o, d, tomorrow(3))
+        println("NETCHK now=${now.sec / 60}분 est=${now.estimated} toll=${now.toll} | 08시=${am8.sec / 60}분 est=${am8.estimated} | 03시=${am3.sec / 60}분 est=${am3.estimated} | label=" + Route.destLabel(ctx, o, d, emptyList(), tomorrow(8)))
+        assertTrue(!am8.estimated && !am3.estimated)
+        assertTrue(am8.sec > am3.sec)
+    }
 }
