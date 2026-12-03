@@ -165,7 +165,6 @@ class HomePreviewTest {
     @Test fun navAppsPreview() {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         with(Store) { ctx.originApps = listOf(MapLauncher.App.NAVER); ctx.navApps = listOf(MapLauncher.App.KAKAONAVI, MapLauncher.App.TMAP) }
-        with(Store) { ctx.autoOffWithApps = true }
         render("navapps_settings", "settings", 2600)
     }
 
