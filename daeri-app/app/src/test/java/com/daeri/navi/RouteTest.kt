@@ -96,4 +96,22 @@ class RouteTest {
         assertEquals(1000, Route.perMinute(150000, 0, 9000))
         assertEquals(" + 휴게 15분", Route.restNote(9000)); assertEquals("", Route.restNote(7200))
     }
+
+    /** 대리 어플 알림으로 자동 퇴근 / 자동 다시 켜기 판단 */
+    @Test fun `대리 어플이 꺼지면 자동 퇴근 판단`() {
+        val A = AppWatchService.Act.values().associateBy { it.name }
+        fun d(any: Boolean, paused: Boolean, auto: Boolean, saw: Boolean, final: Boolean) = AppWatchService.decide(any, paused, auto, saw, final)
+        // 출근 중 + 알림이 있다가 사라짐 → 1분 기다림 → 그래도 없으면 퇴근
+        assertEquals(A["WAIT"], d(false, false, false, true, false))
+        assertEquals(A["PAUSE"], d(false, false, false, true, true))
+        // 기다리는 중에 알림이 다시 뜨면 취소
+        assertEquals(A["CANCEL"], d(true, false, false, true, false))
+        // 대리 어플 알림을 한 번도 못 봤으면(알림을 안 띄우는 어플) 자동 퇴근하지 않음
+        assertEquals(A["NONE"], d(false, false, false, false, false))
+        assertEquals(A["NONE"], d(false, false, false, false, true))
+        // 자동 퇴근 뒤 대리 어플을 다시 켜면 자동으로 켬 / 직접 누른 퇴근이면 그대로
+        assertEquals(A["RESUME"], d(true, true, true, false, false))
+        assertEquals(A["CANCEL"], d(true, true, false, false, false))
+        assertEquals(A["NONE"], d(false, true, true, true, true))
+    }
 }

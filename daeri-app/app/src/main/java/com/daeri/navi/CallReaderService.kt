@@ -229,19 +229,8 @@ class CallReaderService : AccessibilityService() {
         status("↩ ${cur.source} 배차취소/거부 → 자동운행기록에서 뺐어요")
     }
 
-    private val callAppCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-
     /** 대리·탁송 앱만 읽는다. 카톡·문자·브라우저·채팅앱 등은 '출발/도착' 글자가 있어도 무시 */
-    private fun isCallApp(pkg: String): Boolean = callAppCache.getOrPut(pkg) {
-        // 최강대리기사 같은 기록·관리용 앱은 대리 앱이 아니므로 읽지 않는다
-        if ("choigang" in pkg.lowercase() || appLabel(pkg).let { "최강" in it }) false
-        else if (listOf("callmaner", "logi", "kakao.driver", "kakaomobility.driver", "daeri", "takson", "tmap.driver", "tmapdriver", "tmap.daeri", "idrive", "i-drive").any { it in pkg.lowercase() }) true
-        else appLabel(pkg).let { label ->
-            // 아이드라이브(앱 이름에 '드라이브')도 대리 앱
-            listOf("대리", "로지", "콜마너", "탁송", "기사", "드라이버", "드라이브", "커넥트").any { it in label } ||
-                "driver" in label.lowercase() || "idrive" in label.lowercase().replace("-", "").replace(" ", "")
-        }
-    }
+    private fun isCallApp(pkg: String): Boolean = CallApps.isCallApp(this, pkg)
 
     private fun readNotification(event: AccessibilityEvent, pkg: String) {
         val texts = ArrayList<String>()

@@ -41,6 +41,8 @@ import com.daeri.navi.Store.homeDirLastOn
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
 import com.daeri.navi.Store.detectPaused
+import com.daeri.navi.Store.autoPaused
+import com.daeri.navi.Store.autoOffWithApps
 import com.daeri.navi.Store.workStart
 import com.daeri.navi.Store.homeAddress
 import com.daeri.navi.Store.kakaoBubble
@@ -475,7 +477,7 @@ class MainActivity : Activity() {
         if (!serviceEnabled()) { toast("먼저 접근성에서 콜단지를 켜주세요"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return }
         // 이미 출근 중이 아니었으면 출근 시각 기록 (같은 영업일에 다시 누르면 처음 시각 유지)
         if (!(workStart > 0 && dayKey(workStart) == today)) workStart = System.currentTimeMillis()
-        detectPaused = false
+        detectPaused = false; autoPaused = false
         CallReaderService.instance?.applyBubbleMode()
         askGoal(today) { toast("출근! 콜 화면을 자동으로 읽어요") }
     }
@@ -492,7 +494,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12)); clipToPadding = false
             addView(dailyReport(today, onCancel = { dlg.dismiss() }) {
                 dlg.dismiss()
-                detectPaused = true; CallReaderService.instance?.hideBubble(); toast("수고하셨어요! 안전운행 하세요"); render()
+                detectPaused = true; autoPaused = false; CallReaderService.instance?.hideBubble(); toast("수고하셨어요! 안전운행 하세요"); render()
             }, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -1921,6 +1923,26 @@ class MainActivity : Activity() {
             addView(text("✅ 접근성(자동 읽기) 허용됨", 16f, white, bold = true))
             addView(text("퇴근하면 말풍선·진동만 꺼지고, 콜은 계속 받은 콜 목록에 모아요.", 13f, grey))
         } else accessibilityWarning())
+
+        // 대리 어플이 모두 꺼지면 자동 퇴근 (상단 알림으로 알아챔 → 알림 접근 권한 필요)
+        root.addView(card().apply {
+            val ok = AppWatchService.granted(this@MainActivity)
+            val on = autoOffWithApps
+            addView(button("대리 어플이 꺼지면 자동 퇴근: " + if (on) "켜짐" else "꺼짐", if (on) blue else innerBg) {
+                autoOffWithApps = !on
+                if (!on && !ok) {
+                    toast("목록에서 '콜단지'의 알림 접근을 허용해 주세요")
+                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                }
+                render()
+            })
+            addView(text(when {
+                on && !ok -> "⚠️ 알림 접근이 아직 허용되지 않았어요. 아래 버튼으로 설정을 열어 '콜단지'를 켜 주세요."
+                on -> "대리 어플(로지·카카오 등)의 상단 알림이 전부 사라지면 1분 뒤 자동으로 퇴근해요. 대리 어플을 다시 켜면 자동으로 다시 켜져요. 직접 누른 퇴근은 그대로 둬요."
+                else -> "켜면 대리 어플을 다 끌 때 콜단지도 같이 쉬어요 (말풍선·0.5초 확인 끔). 알림 접근 권한이 필요해요."
+            }, 12f, if (on && !ok) 0xFFF5A623.toInt() else grey).apply { setPadding(0, dp(6), 0, 0) })
+            if (on && !ok) addView(button("알림 접근 설정 열기", innerBg) { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } })
+        })
 
         // 말풍선(출/도) 표시 설정
         root.addView(card().apply {
