@@ -426,4 +426,10 @@ class FlowTest {
         assertTrue(Store.current(ctx)!!.accepted)
         assertEquals(45000, trips().single().fare)
     }
+
+    /** 글자 없는 칸 이름으로 탁송 표시 알아보기 (콜마너 초록 '탁') */
+    @Test fun takMarkNames() {
+        listOf("ivTakIcon", "iv_tak", "tvTak#TextView", "imgTaksong", "order_consign_icon", "ivConsign").forEach { assertTrue(it, svc.isTakMark(it)) }
+        listOf("ivCarIcon", "ivWalkIcon", "ivAppIcon", "mainmenu", "ivReserveGuide", "btnTake", "ivStake", "btnKeywordIncluding_img").forEach { assertTrue(it, !svc.isTakMark(it)) }
+    }
 }

@@ -302,9 +302,9 @@ class CallReaderService : AccessibilityService() {
             runCatching { collect(root, texts, 0, intArrayOf(0)) }
             imageSink = null
             if (texts.isEmpty()) continue
-            screenImages = imgs.distinct().take(40)
+            screenImages = imgs.distinct().take(60)
             // 그림으로 된 탁송 표시(콜마너 초록 '탁'): 그림 이름에 tak·consign 이 있으면 '탁' 글자로 넣어 준다
-            if (imgs.any { TAK_IMAGE.containsMatchIn(it) }) texts += "탁"
+            if (imgs.any { isTakMark(it) }) texts += "탁"
             if (handleScreen(pkg, texts)) return
         }
     }
@@ -337,7 +337,7 @@ class CallReaderService : AccessibilityService() {
             val joined = texts.joinToString("\n")
             val looks = CallParser.looksLikeCall(joined)
             // 그림 이름도 같이 남긴다 (〔그림〕 줄) — 글자로 안 읽히는 표시를 찾을 때 씀
-            Store.addDump(this, appName(pkg), texts + screenImages.map { "〔그림〕 $it" })
+            Store.addDump(this, appName(pkg), texts + screenImages.map { if ('#' in it) "〔칸〕 $it" else "〔그림〕 $it" })
             screenImages = emptyList()
             // "취소 되었습니다", "오더거부 성공" → 방금 자동배차로 넣은 기록 빼기
             val n = joined.replace(Regex("""\s+"""), "")
@@ -584,7 +584,13 @@ class CallReaderService : AccessibilityService() {
     private var imageSink: MutableList<String>? = null
     /** 방금 읽은 화면의 그림 이름들 ('읽은 글자'에 같이 남김) */
     @Volatile private var screenImages: List<String> = emptyList()
-    private val TAK_IMAGE = Regex("""(^|[_/.:])(tak|taksong|takson|consign)[a-z]*($|[_/.])""", RegexOption.IGNORE_CASE)
+    /**
+     * 글자 없는 칸의 이름이 탁송 표시인가: 이름을 낱말로 쪼개서(ivTakIcon → iv·tak·icon, tv_consign → tv·consign)
+     * tak / taksong / takson / consign 낱말이 있으면 탁송. ("take", "stake" 같은 낱말은 아님)
+     */
+    internal fun isTakMark(name: String): Boolean =
+        name.substringBefore('#').replace(Regex("""([a-z0-9])([A-Z])"""), "$1_$2").lowercase().split(Regex("""[^a-z]+"""))
+            .any { it in setOf("tak", "taksong", "takson", "consign", "consignment") }
 
     private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int, count: IntArray) {
         if (node == null || depth > 60 || count[0] > 900) return
@@ -592,8 +598,15 @@ class CallReaderService : AccessibilityService() {
         val t = node.text?.toString()?.takeIf { it.isNotBlank() }
             ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
         if (t != null) out += t
-        else if (imageSink != null && node.isVisibleToUser && node.className?.toString().orEmpty().contains("Image"))
-            node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.isNotBlank() }?.let { imageSink?.add(it) }
+        else if (imageSink != null && node.isVisibleToUser) {
+            // 글자 없는 칸: 그림이면 이름만, 그림이 아닌 빈 칸(글자 없는 표시 — 콜마너 초록 '탁' 같은 것)은 "이름#종류" 로 남긴다 (맨 끝 칸만)
+            val cls = node.className?.toString().orEmpty().substringAfterLast('.')
+            val id = node.viewIdResourceName?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            if (id != null) {
+                if (cls.contains("Image")) imageSink?.add(id)
+                else if (node.childCount == 0) imageSink?.add("$id#$cls")
+            }
+        }
         for (i in 0 until node.childCount) collect(node.getChild(i), out, depth + 1, count)
     }
 
