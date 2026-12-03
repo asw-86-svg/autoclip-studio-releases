@@ -323,8 +323,13 @@ class CallReaderService : AccessibilityService() {
         }
         // 버튼 하나를 누른 경우만 (카드 전체를 누르면 안쪽에 [수락] 글자가 있어도 무시)
         // 버튼 글자가 수락 버튼 이름과 '정확히' 같을 때만 (확인·화면 글자로 짐작하지 않음)
-        if (n.size <= 2 && n.any { it in ACCEPT_WORDS }) acceptCurrent(pkg, "수락 버튼")
-        else if (n.size <= 2 && n.any { it in REJECT_WORDS }) Store.current(this)?.takeIf { it.pkg == pkg }?.let { cur ->
+        val accept = n.size <= 2 && n.any { it in ACCEPT_WORDS }
+        val reject = n.size <= 2 && n.any { it in REJECT_WORDS }
+        // [넘기기][단독배정 확인] 두 버튼이 든 줄 전체가 눌린 걸로 오면 어느 쪽인지 알 수 없다 → 수락으로 보지 않는다
+        // 카카오는 버튼을 눌러도 다른 기사에게 먼저 가거나 넘길 수 있다 → 버튼으로는 기록하지 않고 '배정 완료' 화면이 떴을 때만 기록
+        //   (기사님: 잡지 않은 프로 단독배정 콜이 자동운행기록에 들어옴. 실제로 잡은 콜은 전부 '배정 완료 화면'으로 기록되고 있었음)
+        if (accept && !reject && "kakao" !in pkg.lowercase()) acceptCurrent(pkg, "수락 버튼")
+        else if (reject) Store.current(this)?.takeIf { it.pkg == pkg }?.let { cur ->
             rejectedKeys += cur.key
             // 이미 자동운행기록에 들어갔으면(10분 안) 뺀다
             if (cur.accepted) cancelCurrent(pkg)

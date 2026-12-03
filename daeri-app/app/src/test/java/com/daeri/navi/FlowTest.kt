@@ -176,6 +176,7 @@ class FlowTest {
         svc.handleScreen(KAKAO, card)
         assertTrue(Store.current(ctx)!!.homeCall)
         svc.handleClick(KAKAO, listOf("단독배정 확인"))
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "밀어서 고객에게 도착알림"))
         val t = trips().single()
         assertTrue(t.homeCall); assertEquals("프로 단독배정", t.solo)
     }
@@ -309,6 +310,8 @@ class FlowTest {
         assertTrue(cur.tcall); assertTrue(!cur.partner)
         assertEquals(16000, CallParser.won(cur.fare))
         svc.handleClick(KAKAO, listOf("수락"))
+        assertEquals(0, trips().size)                 // 카카오는 버튼만으로는 기록하지 않음
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "밀어서 고객에게 도착알림"))
         assertTrue(trips().single().tcall)
     }
 
@@ -431,5 +434,18 @@ class FlowTest {
     @Test fun takMarkNames() {
         listOf("ivTakIcon", "iv_tak", "tvTak#TextView", "imgTaksong", "order_consign_icon", "ivConsign").forEach { assertTrue(it, svc.isTakMark(it)) }
         listOf("ivCarIcon", "ivWalkIcon", "ivAppIcon", "mainmenu", "ivReserveGuide", "btnTake", "ivStake", "btnKeywordIncluding_img").forEach { assertTrue(it, !svc.isTakMark(it)) }
+    }
+
+    /** 카카오 프로 단독배정: [단독배정 확인]을 눌렀어도(또는 버튼 줄이 통째로 눌린 걸로 와도) 배정 완료 화면이 안 뜨면 기록하지 않는다 */
+    @Test fun kakaoSoloNotRecordedWithoutAssignedScreen() {
+        val card = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 300m / 약 5분", "시흥시 대야동", "대야상업1공영주차장",
+            "시흥시 은행동", "은계파크자이아파트", "약 9분 운행", "카드 | 확정", "실제수익", "12,000")
+        svc.handleScreen(KAKAO, card)
+        svc.handleClick(KAKAO, listOf("넘기기", "단독배정 확인"))
+        svc.handleClick(KAKAO, listOf("단독배정 확인"))
+        assertEquals(0, trips().size)
+        svc.handleClick(KAKAO, listOf("넘기기"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
+        assertEquals(0, trips().size)
     }
 }
