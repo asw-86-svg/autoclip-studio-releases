@@ -98,7 +98,7 @@ object Route {
     }
 
     /**
-     * 꿀콜 계산에 쓰는 시간: 운행이 2시간을 넘으면 중간에 쉬어야 하므로 15분을 더한다 (기사님 요청).
+     * 탁송 꿀콜 계산에 쓰는 시간 (대리는 해당 없음): 운행이 2시간을 넘으면 중간에 쉬어야 하므로 15분을 더한다 (기사님 요청).
      * 화면에 보여 주는 운행 시간은 그대로 두고, 시간당·분당 금액을 계산할 때만 쓴다
      */
     const val REST_AFTER_SEC = 2 * 3600
@@ -144,8 +144,9 @@ object Route {
 
     /** 대리 콜의 분당 순익(원). 요금·시간을 모르면 0 */
     fun perMinute(fare: Int, commission: Int, driveSec: Int): Int {
-        val min = (workSec(driveSec) + 59) / 60
-        return if (fare <= 0 || driveSec <= 0) 0 else (fare - commission) / min
+        // 대리는 휴게 시간을 더하지 않는다 (탁송만)
+        val min = (driveSec + 59) / 60
+        return if (fare <= 0 || min <= 0) 0 else (fare - commission) / min
     }
 
     /** 콜 글자에 '톨별'·'톨비별도' 등이 있으면 톨비는 고객이 따로 냄 (기사 지출 아님) */
