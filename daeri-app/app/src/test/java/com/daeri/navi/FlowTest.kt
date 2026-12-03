@@ -103,12 +103,6 @@ class FlowTest {
         assertEquals(1, trips().size)
     }
 
-    @Test fun pausedReadsNothing() {
-        ctx.detectPaused = true
-        // 퇴근 상태: 서비스가 이벤트를 무시 (handleScreen 은 이벤트 뒤에서만 불림) — 여기선 상태값만 확인
-        assertTrue(ctx.detectPaused)
-    }
-
     /** T맵 대리 콜카드 (기사님 화면 사진 기준) → [콜 수락하기] → 자동운행기록 1건, 수수료 0원(실수익) */
     @Test fun tmapCardAccept() {
         val card = listOf("약 31분 운행", "도착", "도보 20분", "출발", "경로", "현위치", "티맵콜", "카드", "실수익", "28,000", "이동", "도보 20분", "약 1.6km",
@@ -447,5 +441,16 @@ class FlowTest {
         svc.handleClick(KAKAO, listOf("넘기기"))
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
         assertEquals(0, trips().size)
+    }
+
+    /** 퇴근 중에도 콜은 수집한다: 받은 콜 목록에 들어가고, 잡으면 자동운행기록에도 */
+    @Test fun pausedStillCollectsCalls() {
+        ctx.detectPaused = true
+        svc.handleScreen(IDRIVE, listOf("13초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "즉시배차", "바로 배차됩니다", "거부"))
+        assertEquals(1, Store.history(ctx).count { "고색동" in it.originRaw })
+        svc.handleClick(IDRIVE, listOf("즉시배차", "바로 배차됩니다"))
+        assertEquals(40000, trips().single().fare)
+        ctx.detectPaused = false
     }
 }

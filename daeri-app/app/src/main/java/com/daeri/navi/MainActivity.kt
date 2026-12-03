@@ -368,7 +368,7 @@ class MainActivity : Activity() {
                 ).apply { setPadding(0, dp(8), 0, 0) })
             } else {
                 addView(row(listOf(pillButton("출 근", blue, white) { clockIn(today) })))
-                addView(text("⚪ 퇴근 · 자동 읽기 꺼짐", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
+                addView(text("⚪ 퇴근 · 말풍선 꺼짐 (콜은 계속 수집)", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
             }
         })
 
@@ -1919,7 +1919,7 @@ class MainActivity : Activity() {
         setTop("설정", true)
         root.addView(if (serviceEnabled()) card().apply {
             addView(text("✅ 접근성(자동 읽기) 허용됨", 16f, white, bold = true))
-            addView(text("홈의 출근/퇴근 버튼으로 켜고 끌 수 있어요.", 13f, grey))
+            addView(text("퇴근하면 말풍선·진동만 꺼지고, 콜은 계속 받은 콜 목록에 모아요.", 13f, grey))
         } else accessibilityWarning())
 
         // 말풍선(출/도) 표시 설정

@@ -139,6 +139,7 @@ class CallReaderService : AccessibilityService() {
     @Volatile private var polling = false
     private val pollTask = object : Runnable {
         override fun run() {
+            // 퇴근 중에는 0.5초마다 다시 읽는 안전망은 쉰다 (배터리). 화면이 바뀔 때 읽는 것은 계속
             if (!detectPaused) { polling = true; runCatching { scan() }; polling = false }
             bg.postDelayed(this, POLL_MS)
         }
@@ -162,7 +163,8 @@ class CallReaderService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || detectPaused) return
+        // 퇴근 중에도 콜은 읽어서 받은 콜 목록·자동운행기록에 넣는다 (말풍선·진동만 끔 — 기사님 요청)
+        if (event == null) return
         val type = event.eventType
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val pkg = event.packageName?.toString()
@@ -761,6 +763,7 @@ class CallReaderService : AccessibilityService() {
     }
 
     private fun pulse() {
+        if (detectPaused) return   // 퇴근 중: 말풍선도 진동도 없음
         bubble?.animate()?.scaleX(1.3f)?.scaleY(1.3f)?.setDuration(180)?.withEndAction {
             bubble?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(180)?.start()
         }?.start()
