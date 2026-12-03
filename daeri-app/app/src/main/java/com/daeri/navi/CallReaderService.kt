@@ -530,7 +530,7 @@ class CallReaderService : AccessibilityService() {
                     val perHour = Route.hourly(fareWon, route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes, fee)
                     red = perHour >= limit
                     if (red) Store.setHoney(this, call.key)
-                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분)" + if (red) " → 빨간 말풍선" else "")
+                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분${Route.restNote(sec)})" + if (red) " → 빨간 말풍선" else "")
                 }
                 // 3줄: 도착지 → 집 (설정에 집 주소가 있을 때)
                 runCatching {
@@ -556,7 +556,7 @@ class CallReaderService : AccessibilityService() {
         val perMin = Route.perMinute(fareWon, fee, sec)
         val honey = perMin >= Route.DAERI_HONEY_PER_MIN
         if (honey) Store.setHoney(this, call.key)
-        if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분)" + if (honey) " → 꿀콜" else "")
+        if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분${Route.restNote(sec)})" + if (honey) " → 꿀콜" else "")
         return honey
     }
 
