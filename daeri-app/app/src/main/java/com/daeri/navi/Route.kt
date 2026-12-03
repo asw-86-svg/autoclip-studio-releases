@@ -98,13 +98,13 @@ object Route {
     }
 
     /**
-     * 꿀콜 계산에 쓰는 시간: 운행이 2시간을 넘으면 중간에 30분 쉬어야 하므로 30분을 더한다 (기사님 요청).
+     * 꿀콜 계산에 쓰는 시간: 운행이 2시간을 넘으면 중간에 쉬어야 하므로 15분을 더한다 (기사님 요청).
      * 화면에 보여 주는 운행 시간은 그대로 두고, 시간당·분당 금액을 계산할 때만 쓴다
      */
     const val REST_AFTER_SEC = 2 * 3600
-    const val REST_SEC = 30 * 60
+    const val REST_SEC = 15 * 60
     fun workSec(driveSec: Int) = if (driveSec > REST_AFTER_SEC) driveSec + REST_SEC else driveSec
-    fun restNote(driveSec: Int) = if (driveSec > REST_AFTER_SEC) " + 휴게 30분" else ""
+    fun restNote(driveSec: Int) = if (driveSec > REST_AFTER_SEC) " + 휴게 15분" else ""
 
     fun distText(m: Int) = if (m < 1000) "${(m + 5) / 10 * 10}m" else String.format(java.util.Locale.KOREA, "%.1fkm", m / 1000.0)
 

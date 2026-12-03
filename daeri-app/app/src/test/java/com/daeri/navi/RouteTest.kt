@@ -87,14 +87,14 @@ class RouteTest {
         assertTrue(!Route.future(null)); assertTrue(!Route.future(System.currentTimeMillis() + 60_000)); assertTrue(Route.future(System.currentTimeMillis() + 3600_000))
     }
 
-    /** 운행이 2시간을 넘으면 휴게 30분을 더해서 꿀콜 계산 (딱 2시간까지는 그대로) */
-    @Test fun `2시간 넘는 운행은 휴게 30분 추가`() {
-        assertEquals(7200, Route.workSec(7200)); assertEquals(7260 + 1800, Route.workSec(7260)); assertEquals(600, Route.workSec(600))
-        // 탁송 15만원 − 수수료 3만 = 12만, 운행 2시간 30분 → 3시간으로 계산 → 시간당 4만 (휴게 없으면 4만8천)
-        assertEquals(40000, Route.hourly(150000, 0, 9000, "탁송", commission = 30000))
-        // 대리 15만원, 2시간 30분 → 180분으로 계산 → 분당 833원 (휴게 없으면 1,000원 = 꿀콜)
-        assertEquals(833, Route.perMinute(150000, 0, 9000))
+    /** 운행이 2시간을 넘으면 휴게 15분을 더해서 꿀콜 계산 (딱 2시간까지는 그대로) */
+    @Test fun `2시간 넘는 운행은 휴게 15분 추가`() {
+        assertEquals(7200, Route.workSec(7200)); assertEquals(7260 + 900, Route.workSec(7260)); assertEquals(600, Route.workSec(600))
+        // 탁송 15만원 − 수수료 3만 = 12만, 운행 2시간 30분 → 2시간 45분으로 계산 → 시간당 43,636원 (휴게 없으면 4만8천)
+        assertEquals(43636, Route.hourly(150000, 0, 9000, "탁송", commission = 30000))
+        // 대리 15만원, 2시간 30분 → 165분으로 계산 → 분당 909원 (휴게 없으면 1,000원 = 꿀콜)
+        assertEquals(909, Route.perMinute(150000, 0, 9000))
         assertTrue(Route.perMinute(150000, 0, 9000) < Route.DAERI_HONEY_PER_MIN)
-        assertEquals(" + 휴게 30분", Route.restNote(9000)); assertEquals("", Route.restNote(7200))
+        assertEquals(" + 휴게 15분", Route.restNote(9000)); assertEquals("", Route.restNote(7200))
     }
 }
