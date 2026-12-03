@@ -328,9 +328,11 @@ object Store {
     fun emptyTrash(ctx: Context) = saveTrash(ctx, emptyList())
 
     /** 배차취소·거부된 콜: 자동운행기록에서 빼고, 받은 콜 목록에선 '수락 전'으로 되돌린다 */
+    private const val CANCEL_REASON = "배차취소·거부 감지"
+
     fun unrecordCall(ctx: Context, key: String) {
         val (gone, keep) = trips(ctx).partition { it.callKey == key && System.currentTimeMillis() - it.time < 3600_000L }
-        moveToTrash(ctx, gone, "배차취소·거부 감지")
+        moveToTrash(ctx, gone, CANCEL_REASON)
         saveTrips(ctx, keep)
         writeHistory(ctx, history(ctx).map { if (it.key == key) it.copy(accepted = false) else it })
         current(ctx)?.let { if (it.key == key) p(ctx).edit().putString("current", toJson(it.copy(accepted = false)).toString()).apply() }
@@ -383,7 +385,8 @@ object Store {
     /** 대리 요금이 이보다 낮으면 콜이 아닌 화면을 잘못 읽은 것으로 보고 자동으로 넣지 않는다 */
     const val MIN_FARE = 5000
 
-    private const val SAME_CALL_MS = 4 * 3600_000L
+    /** 같은 주소·요금의 기록이 이 시간 안에 있으면 같은 콜로 본다 (장거리 탁송은 운행만 3~4시간 → 8시간) */
+    private const val SAME_CALL_MS = 8 * 3600_000L
 
     private fun recordAccepted(ctx: Context, c: CallInfo) = synchronized(tripLock) {
         if (CallParser.won(c.fare) in 1 until MIN_FARE) { setStatus(ctx, "⛔ 기록 안 함 (요금 ${c.fare} 너무 낮음): ${c.originDisplay}"); return }
@@ -402,6 +405,12 @@ object Store {
             } else setStatus(ctx, "ℹ️ 이미 기록된 콜: ${c.originDisplay} → ${c.destDisplay}")
             return
         }
+        // 기사님이 직접 지운 기록이면 다시 넣지 않는다 (운행 중 상세배차정보 화면을 볼 때마다 되살아나던 것).
+        // 배차취소·거부로 앱이 뺀 기록은 다시 잡으면 들어와야 하므로 여기서 막지 않는다
+        trash(ctx).firstOrNull { tr ->
+            tr.reason != CANCEL_REASON && abs(tr.trip.time - c.capturedAt) < 12 * 3600_000L &&
+                (tr.trip.callKey == c.key || (tr.trip.program == programName(c.source) && tr.trip.origin == c.originDisplay && tr.trip.dest == c.destDisplay && (fare == 0 || tr.trip.fare == fare)))
+        }?.let { setStatus(ctx, "ℹ️ 지운 기록이라 다시 넣지 않음: ${c.originDisplay} → ${c.destDisplay}"); return }
         // 같은 콜을 다른 화면(배차 창 → 운행 중 상세배차정보)에서 다시 읽으면 적힌 글자가 조금 달라 위에서 못 걸러진다.
         // 같은 프로그램·같은 출발/도착 주소·같은 요금이 4시간 안에 이미 있으면 같은 콜로 본다
         if (fare > 0 && c.originDisplay.isNotBlank() && c.destDisplay.isNotBlank()) list.firstOrNull {

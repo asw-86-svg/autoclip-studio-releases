@@ -280,8 +280,24 @@ class StoreTest {
         assertEquals(a.originDisplay, b.originDisplay)
         Store.setCurrent(ctx, a); Store.setCurrent(ctx, b)
         assertEquals(before + 1, Store.trips(ctx).size)
-        // 5시간 뒤 같은 길을 또 받으면 새 콜
+        // 장거리 운행 중(5시간 뒤) 다시 읽혀도 같은 콜
         Store.setCurrent(ctx, b.copy(capturedAt = now + 5 * 3600_000L))
+        assertEquals(before + 1, Store.trips(ctx).size)
+        // 9시간 뒤 같은 길을 또 받으면 새 콜
+        Store.setCurrent(ctx, b.copy(originRaw = b.originRaw + " ", capturedAt = now + 9 * 3600_000L))
         assertEquals(before + 2, Store.trips(ctx).size)
+    }
+
+    /** 기사님이 지운 자동운행기록은 같은 콜 화면을 다시 봐도 되살아나지 않는다 (기사님: 왜 자꾸 들어오니) */
+    @Test fun `직접 지운 기록은 다시 들어오지 않는다`() {
+        val a = CallInfo("로지", "탁송)고현로38 상세:경기 수원시 권선구 고현로 38", "경북 안동시 남후면 남일로 1476", listOf("경기 수원시 권선구 고현로 38"), listOf("경북 안동시 남후면 남일로 1476"),
+            "90,000", accepted = true, capturedAt = now, pkg = "com.logisoft.driver")
+        Store.setCurrent(ctx, a)
+        val t = Store.trips(ctx).first { it.origin == "경기 수원시 권선구 고현로 38" && it.fare == 90000 }
+        Store.deleteTrip(ctx, t.id)
+        // 운행 중 상세배차정보 화면이 다시 읽힘 (글자가 달라 키가 다름)
+        Store.setCurrent(ctx, a.copy(originRaw = "탁송)ⓓ탁/고현로38\n상세:경기 수원시 권선구 고현로 38", capturedAt = now + 3 * 3600_000L))
+        Store.setCurrent(ctx, a.copy(capturedAt = now + 3 * 3600_000L + 5000))
+        assertTrue(Store.trips(ctx).none { it.origin == "경기 수원시 권선구 고현로 38" && it.fare == 90000 })
     }
 }
