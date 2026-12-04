@@ -536,4 +536,14 @@ class CallParserTest {
         assertTrue(p.roundTrip)
         assertEquals("경기 수원시 권선구 평동 4-11", p.originQueries.first())
     }
+
+    /** 콜마너 경유 콜 (기사님 화면): "(KD)카/경유)수지죽전노브랜드앞/모현읍풍산햇빛마을" → 출발 수지죽전노브랜드앞, 경유 모현읍풍산햇빛마을 */
+    @Test fun `콜마너 경유 표시`() {
+        val lines = listOf("위치 : 보정동 또봉이통닭용인본점2호  잔액 : 16,200원", "거리", "5km", "일반 설정", "거리", "요금", "시간", "출발지", "도착지",
+            "1.5", "후불35K", "(KD)카/경유)수지죽전노브랜드앞/모현읍풍산햇빛마을", "25분", "(용인시처인구)용인왕산리힐스테이트몬테로이2단지", "예약콜", "닫기", "수락")
+        val c = CallParser.parse(lines, "콜마너")!!
+        assertEquals("모현읍풍산햇빛마을", c.via)
+        assertEquals("수지죽전노브랜드앞", c.originQueries.first())
+        assertTrue(c.originQueries.none { "풍산" in it })
+    }
 }

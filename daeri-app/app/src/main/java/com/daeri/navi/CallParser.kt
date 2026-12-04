@@ -206,9 +206,16 @@ object CallParser {
                 // '경)' 표시나 경유지 안내가 있으면 '>' 뒤는 경유지가 확실 → "도이치오토월드"처럼 번지 없는 이름도 받는다
                 arrowSegments(it.originRaw)
             else emptyList()
-            val viaQs = arrowVias.flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()
-            val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || arrowVias.any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
-            it.copy(originQueries = oq, via = it.via.ifEmpty { arrowVias.joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
+            // 콜마너 "(KD)카/경유)수지죽전노브랜드앞/모현읍풍산햇빛마을" — '경유)' 뒤를 '/' 로 나눠 첫 조각이 출발지, 나머지가 경유지
+            val slashVias = if (it.via.isEmpty() && arrowVias.isEmpty()) {
+                Regex("""(?:^|[)\]/])경유\)(.+)""").find(it.originRaw.substringBefore("상세").replace('\n', ' '))?.groupValues?.get(1)
+                    ?.split('/')?.map { v -> v.trim() }?.drop(1)
+                    ?.filter { v -> v.count { ch -> ch in '가'..'힣' } >= 2 && timeNote(v) == null && !JUNK_SEG.containsMatchIn(v) }
+                    ?.take(2).orEmpty()
+            } else emptyList()
+            val viaQs = (arrowVias + slashVias).flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()
+            val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || (arrowVias + slashVias).any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
+            it.copy(originQueries = oq, via = it.via.ifEmpty { (arrowVias + slashVias).joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }
