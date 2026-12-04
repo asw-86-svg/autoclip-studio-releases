@@ -2725,6 +2725,13 @@ class MainActivity : Activity() {
                 addView(line("🚗", "대리", dae, white))
             }
         }
+        // 지출 내역: 톨비·수수료·보험료·원천징수 합계 (0원인 건 빼고)
+        if (list.isNotEmpty()) {
+            val parts = listOf("🛣 톨비" to list.sumOf { it.transport }, "수수료" to list.sumOf { it.commission },
+                "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax }).filter { it.second > 0 }
+            if (parts.isNotEmpty()) addView(text(parts.joinToString(" · ") { "${it.first} ${won(it.second)}" }, 12f, 0xFFE8A0A0.toInt())
+                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) })
+        }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
     }
 
