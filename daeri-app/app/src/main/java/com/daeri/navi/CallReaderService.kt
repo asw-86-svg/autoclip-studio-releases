@@ -334,9 +334,14 @@ class CallReaderService : AccessibilityService() {
             screenImages = imgs.distinct().take(60)
             // 그림으로 된 탁송 표시(콜마너 초록 '탁'): 그림 이름에 tak·consign 이 있으면 '탁' 글자로 넣어 준다
             if (imgs.any { isTakMark(it) }) texts += "탁"
-            if (handleScreen(pkg, texts)) return
+            // 한 창에서 콜을 읽었다고 멈추지 않고 나머지 창도 읽는다.
+            // (분할 화면에 대리 앱 두 개를 띄우면, 위쪽 앱에 떠 있는 콜 때문에 아래쪽 앱의 새 콜카드를 못 읽던 것 — 기사님: 콜카드 씹힘)
+            handleScreen(pkg, texts)
         }
     }
+
+    /** 앱(창)마다 마지막으로 본 콜 — 다른 창에 계속 떠 있는 예전 카드가 '지금 콜'을 계속 뺏어 가지 않게 */
+    private val lastKeyByPkg = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val REJECT_WORDS = setOf("거부", "거절", "배차취소", "취소", "넘기기")
     /** 기사님이 [거부]/[배차취소]를 누른 콜 (자동배차 시간이 끝나도 기록 안 함) */
@@ -404,6 +409,10 @@ class CallReaderService : AccessibilityService() {
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)
+            // 분할 화면의 다른 창에 계속 떠 있는 예전 카드: 이미 읽은 것이니 지금 콜을 바꾸지 않는다 (배정 화면이면 아래로 가서 기록)
+            val prevInApp = lastKeyByPkg.put(pkg, call.key)
+            if (cur != null && call.key != cur.key && prevInApp == call.key &&
+                (!call.accepted || Store.history(this).any { it.key == call.key && it.accepted })) return false
             if (call.key == cur?.key && call.accepted && !cur.accepted) {
                 Store.setCurrent(this, cur.copy(accepted = true, fare = call.fare.ifEmpty { cur.fare }, deposit = call.deposit.ifEmpty { cur.deposit }))
                 status("🚗 ${call.source} 배정 → 자동운행기록에 넣었어요")

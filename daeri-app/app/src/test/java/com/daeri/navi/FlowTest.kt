@@ -505,4 +505,19 @@ class FlowTest {
         svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
         assertEquals(0, trips().size)
     }
+
+    /** 분할 화면: 위 창(로지)에 콜이 계속 떠 있어도 아래 창(I-Driver)의 새 콜카드를 읽고, 위 창의 예전 카드가 지금 콜을 다시 뺏지 않는다 */
+    @Test fun splitScreenTwoCallApps() {
+        val logi = listOf("상세배차정보", "출발지", "탁송)수원오목천로121-3", "도착지", "분당현대글로비스/톨포", "요금", "25,000")
+        val idrive = listOf("5초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "즉시배차", "바로 배차됩니다", "거부")
+        svc.handleScreen(LOGI, logi)
+        svc.handleScreen(IDRIVE, idrive)
+        assertTrue(Store.current(ctx)!!.originRaw.contains("고색동"))
+        // 다음 읽기: 로지 창이 먼저 읽혀도 지금 콜은 I-Driver 그대로
+        svc.handleScreen(LOGI, logi)
+        svc.handleScreen(IDRIVE, idrive)
+        assertTrue(Store.current(ctx)!!.originRaw.contains("고색동"))
+        assertEquals(1, Store.history(ctx).count { "고색동" in it.originRaw })
+    }
 }
