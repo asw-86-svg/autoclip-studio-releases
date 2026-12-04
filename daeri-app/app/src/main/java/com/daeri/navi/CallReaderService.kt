@@ -128,6 +128,9 @@ class CallReaderService : AccessibilityService() {
     // 화면 읽기는 뒤쪽 전용 스레드에서 (콜단지·대리앱 화면이 버벅이지 않게)
     private val scanThread = android.os.HandlerThread("daeri-scan").apply { start() }
     private val bg = Handler(scanThread.looper)
+    /** 말풍선 시간 계산 전용 (화면 읽기·주소 찾기 줄 뒤에서 기다리지 않게 따로) */
+    private val calcThread = android.os.HandlerThread("daeri-bubble").apply { start() }
+    private val calc = Handler(calcThread.looper)
     @Volatile private var pendingAt = 0L
     private val scanTask = Runnable { pendingAt = 0L; scan() }
 
@@ -154,7 +157,7 @@ class CallReaderService : AccessibilityService() {
     override fun onDestroy() {
         hideBubble()
         bg.removeCallbacks(pollTask)
-        scanThread.quitSafely()
+        scanThread.quitSafely(); calcThread.quitSafely()
         instance = null
         super.onDestroy()
     }
@@ -490,16 +493,33 @@ class CallReaderService : AccessibilityService() {
     /** 말풍선: "출 - 🚶12분"(걸어서 20분 넘으면 🚌) / "출 → 도 🚗55분" */
     fun bubbleEta(call: CallInfo) {
         bubbleCall = call
-        timeLines = emptyList()
-        bubbleRed = false
+        // 콜카드에 시간이 적혀 있으면(카카오·T맵 "도보 13분", "약 26분 운행") 계산을 기다리지 않고 바로 보여 준다
+        val quick = ArrayList<String>()
+        when {
+            call.walkMin in 1..Route.WALK_LIMIT_MIN -> quick += "출 - 🚶${call.walkMin}분"
+            call.walkMin > Route.WALK_LIMIT_MIN -> quick += "출 - 🚌약${(Route.transitSec(call.walkKm / 1.25) + 59) / 60}분"
+        }
+        if (call.driveMin > 0 && !call.isTakson) {
+            if (quick.isEmpty()) quick += "출 - …"
+            quick += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
+        }
+        timeLines = quick
+        // 대리 꿀콜도 카드의 운행 시간으로 바로 판단 (기록·저장은 아래 계산에서)
+        bubbleRed = !call.isTakson && call.driveMin > 0 && run {
+            val fareWon = CallParser.won(call.fare)
+            val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
+            Route.perMinute(fareWon, fee, call.driveMin * 60) >= Route.DAERI_HONEY_PER_MIN
+        }
         // 콜 목록에서 열어 띄운 말풍선도 설정한 시간이 지나면 숨김
         keepBubble()
         renderBubble()
         if (expandedUntil > System.currentTimeMillis()) {
             handler.postDelayed({ renderBubble() }, expandedUntil - System.currentTimeMillis() + 50)
         }
-        Loc.current(this) { here ->
-            bg.post {
+        // 콜카드에 도보 시간이 있으면 내 위치를 기다릴 필요가 없다 (위치 잡는 데 몇 초 걸릴 수 있음)
+        val start: ((Geo.Pt?) -> Unit) -> Unit = { f -> if (call.walkMin > 0) f(Loc.lastPt(this)) else Loc.current(this) { f(it) } }
+        start { here ->
+            calc.post {
                 val lines = ArrayList<String>()
                 val saved = (Store.current(this)?.takeIf { it.key == call.key } ?: Store.history(this).firstOrNull { it.key == call.key })
                 // 콜 받은 자리(대기위치)를 알면 거기서, 모르면 지금 위치에서
