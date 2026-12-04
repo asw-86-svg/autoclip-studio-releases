@@ -275,6 +275,7 @@ class MainActivity : Activity() {
         root.setPadding(dp(12), dp(12), dp(12), if (screen == Screen.CALL) dp(6) else dp(24))
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
         stopWatch?.invoke(); stopWatch = null; callWeb = null; liveHere = null; memoWeb = null
+        if (screen != Screen.CALL) viewCall = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
         // 미리보기(화면 확인용): 퇴근 리포트만 그린다
@@ -615,9 +616,10 @@ class MainActivity : Activity() {
     private fun renderCallScreen() {
         setTop("출발지 도착지 정보", true)
         originModeLabels.clear()
-        var c = Store.current(this)
+        // 운행일지에서 지도 버튼으로 연 기록이면 그 기록을 보여 준다 (지금 콜은 건드리지 않음)
+        var c = viewCall ?: Store.current(this)
         // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다
-        if (c != null && c.fare.isEmpty()) {
+        if (c != null && c.fare.isEmpty() && viewCall == null) {
             val f = Store.fillFromDumps(this, c)
             if (f.fare.isNotEmpty()) { Store.setCurrent(this, f); c = f }
         }
@@ -1047,6 +1049,19 @@ class MainActivity : Activity() {
         if (hist.size > callsShown) {
             root.addView(button("더 보기 (${hist.size - callsShown}개 남음)", innerBg) { callsShown += 50; render() })
         }
+    }
+
+    /** 운행일지 기록의 지도 보기용 콜 (받은 콜 목록·지금 콜에는 넣지 않고 화면에만 씀) */
+    private var viewCall: CallInfo? = null
+
+    /** 운행일지 기록 → 출발지 도착지 정보 화면(지도). 받은 콜 기록이 남아 있으면 그걸로, 없으면(직접 입력 등) 적힌 주소로 */
+    private fun openTripMap(t: Store.Trip) {
+        if (t.origin.isBlank() && t.dest.isBlank()) { toast("주소가 없는 기록이에요"); return }
+        fun q(a: String) = if (a.isBlank()) emptyList() else CallParser.candidates(a).ifEmpty { listOf(a) }
+        viewCall = Store.history(this).firstOrNull { t.callKey.isNotEmpty() && it.key == t.callKey }
+            ?: CallInfo(t.program, t.origin, t.dest, q(t.origin), q(t.dest), if (t.fare > 0) won(t.fare) else "", accepted = true, capturedAt = t.time, pkg = t.pkg,
+                notes = if (t.isTakson) "[탁송]" else "", via = t.via, recvArea = t.recvArea, recvLat = t.recvLat, recvLng = t.recvLng)
+        go(Screen.CALL)
     }
 
     private fun openCall(h: CallInfo) {
@@ -1503,10 +1518,12 @@ class MainActivity : Activity() {
             })
         })
         addView(LinearLayout(this@MainActivity).apply {
+          orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+          background = rounded(innerBg, 10)
+          layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+          addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(innerBg, 10)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+            setPadding(dp(10), dp(6), dp(4), dp(6))
             fun line(label: String, color: Int, v: String) = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(1), 0, dp(1))
                 addView(text(label, 13f, color, bold = true), LinearLayout.LayoutParams(dp(36), WRAP_CONTENT))
@@ -1516,6 +1533,13 @@ class MainActivity : Activity() {
             if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
             addView(line("도착", red, t.dest.ifEmpty { "-" }))
             if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 11f, grey).apply { setPadding(0, dp(2), 0, 0) })
+          }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+          // 지도 버튼: 누르면 이 기록의 출발지·도착지 지도 (카드의 다른 곳을 누르면 수정)
+          addView(android.widget.ImageView(this@MainActivity).apply {
+              setImageResource(R.drawable.ic_map); scaleType = android.widget.ImageView.ScaleType.CENTER
+              background = rounded(0xFF1F3354.toInt(), 10); contentDescription = "지도 보기"
+              setOnClickListener { openTripMap(t) }
+          }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(8); leftMargin = dp(4) })
         })
     }
 
