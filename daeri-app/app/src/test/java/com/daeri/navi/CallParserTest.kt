@@ -515,4 +515,11 @@ class CallParserTest {
         assertEquals(emptyList<String>(), CallParser.arrowSegments("탁송)경)건당xⓓ탁/*카드/경유/수원권선>→16시이후착/인천아암대로"))
         assertEquals(emptyList<String>(), CallParser.arrowSegments("탁송)매송고색로882"))
     }
+
+    /** '경)' 표시가 있으면 '>' 뒤가 번지 없는 이름이어도 경유지 (기사님: 경) 있었음) */
+    @Test fun `경 표시가 있으면 이름만 적힌 경유지도 받는다`() {
+        val c = CallParser.parse(listOf("상세배차정보", "출발지", "탁송)경)탑동434-1/톨포>도이치오토월드>\n상세:경기 수원시 권선구 탑동 434-1", "도착지", "인천 서해구 원창동)원창동 391-41", "요금", "50,000"), "로지")!!
+        assertEquals("도이치오토월드", c.via)
+        assertTrue(c.originQueries.first(), "탑동 434-1" in c.originQueries.first())
+    }
 }

@@ -197,8 +197,8 @@ object CallParser {
                 Regex("""(^|[)\]/])경\)""").containsMatchIn(norm(it.originRaw))
             val arrowVias = if (viaNotice && it.via.isEmpty())
                 // '상세:' 앞까지가 카드 첫머리 (줄이 바뀌어 있어도: "건당X/왕복/⏎수원SKV1>창원외동반림로54번길3-23>")
-                it.originRaw.substringBefore("상세").replace('\n', ' ').split('>').map { v -> v.trim().trimEnd('.', ' ') }.filter { v -> v.isNotEmpty() }
-                    .drop(1).filter { v -> looksLikeAddress(v) }
+                // '경)' 표시나 경유지 안내가 있으면 '>' 뒤는 경유지가 확실 → "도이치오토월드"처럼 번지 없는 이름도 받는다
+                arrowSegments(it.originRaw)
             else emptyList()
             val viaQs = arrowVias.flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()
             val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || arrowVias.any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
