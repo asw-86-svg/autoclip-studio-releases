@@ -276,7 +276,8 @@ class CallReaderService : AccessibilityService() {
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return@post
             // 알림 글은 자유 형식이라 주소처럼 보일 때만 콜로 (로지 '우선배차 소속회사그룹…' 안내 알림 등은 무시)
             if (!CallParser.looksLikeAddress(call.originRaw) || !CallParser.looksLikeAddress(call.destRaw)) return@post
-            if (call.key == Store.current(this)?.key) return@post
+            // 이미 지금 콜이고 그 콜 말풍선을 한 번이라도 띄웠으면 그대로 (콜단지에서 열어만 본 콜이면 아래로 내려가 띄운다)
+            if (call.key == Store.current(this)?.key && call.key == shownKey) return@post
             Store.setCurrent(this, call.copy(accepted = false))
             if (bubbleFor(pkg)) handler.post { showBubble(); pulse(); bubbleEta(call); keepBubble() }
         }
@@ -394,7 +395,17 @@ class CallReaderService : AccessibilityService() {
                 }
                 // 5분 유지 타이머 다시 시작, 말풍선이 숨겨져 있으면 다시 띄운다
                 // (0.5초 안전망 읽기는 말풍선을 건드리지 않음 — 시간이 지나 숨긴 말풍선이 계속 다시 뜨지 않게)
-                if (bubbleFor(pkg) && !polling) handler.post { keepBubble(); if (bubble == null) { showBubble(); bubbleEta(call) } }
+                // 단, 이 콜 말풍선을 아직 한 번도 안 띄웠으면(콜단지 목록에서 열어 본 콜이 대리 앱에 다시 뜬 경우,
+                //  처음 읽은 게 0.5초 안전망이었던 경우 등) 안전망 읽기라도 띄운다 — 기사님: 수집은 됐는데 말풍선이 안 뜰 때가 있음
+                val never = call.key != shownKey
+                if (bubbleFor(pkg) && (never || !polling)) handler.post {
+                    keepBubble()
+                    if (bubble == null || never) {
+                        showBubble(); if (never) { pulse(); expandedUntil = System.currentTimeMillis() + 10_000 }
+                        bubbleEta(Store.current(this)?.takeIf { it.key == call.key } ?: call)
+                    }
+                }
+                if (!bubbleFor(pkg) && never) honeyOnly(call)
                 return true
             }
             Store.setCurrent(this, call)
@@ -460,6 +471,9 @@ class CallReaderService : AccessibilityService() {
 
     /** 마지막으로 콜을 본 뒤 5분 동안 말풍선 내용 유지, 그 뒤엔 작은 '출/도'로 */
     // 설정한 시간(10초/30초/1분/5분)이 지나면 말풍선을 숨기고, 다음 콜이 오면 다시 띄운다
+    /** 마지막으로 말풍선을 띄운 콜 (시간이 지나 숨겨도 남는다 — 같은 콜을 0.5초마다 다시 띄우지 않게) */
+    @Volatile private var shownKey: String? = null
+
     private val resetBubble = Runnable {
         bubbleCall = null
         timeLines = emptyList()
@@ -493,6 +507,7 @@ class CallReaderService : AccessibilityService() {
     /** 말풍선: "출 - 🚶12분"(걸어서 20분 넘으면 🚌) / "출 → 도 🚗55분" */
     fun bubbleEta(call: CallInfo) {
         bubbleCall = call
+        shownKey = call.key
         // 콜카드에 시간이 적혀 있으면(카카오·T맵 "도보 13분", "약 26분 운행") 계산을 기다리지 않고 바로 보여 준다
         val quick = ArrayList<String>()
         when {

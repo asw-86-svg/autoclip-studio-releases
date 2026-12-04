@@ -460,4 +460,18 @@ class FlowTest {
         assertTrue(h != null)
         assertEquals(24800, CallParser.won(h!!.fare))
     }
+
+    /** 콜단지 목록에서 열어 본 콜(지금 콜로 잡혔지만 말풍선은 안 띄움)이 대리 앱에 다시 뜨면, 안전망 읽기여도 말풍선을 띄운다 */
+    @Test fun bubbleShownForCallOpenedInAppThenSeenAgain() {
+        val card = listOf("상세배차정보", "출발지", "탁송)수원오목천로121-3", "도착지", "분당현대글로비스/톨포", "요금", "25,000")
+        val c = CallParser.parse(card, "로지")!!.copy(pkg = LOGI)
+        Store.setCurrent(ctx, c)          // 콜단지 목록에서 열어 봄 (말풍선 없음)
+        val f = svc.javaClass.getDeclaredField("polling").apply { isAccessible = true }
+        f.set(svc, true)                  // 0.5초 안전망 읽기
+        svc.handleScreen(LOGI, card)
+        f.set(svc, false)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val shown = svc.javaClass.getDeclaredField("shownKey").apply { isAccessible = true }.get(svc)
+        assertEquals(c.key, shown)
+    }
 }
