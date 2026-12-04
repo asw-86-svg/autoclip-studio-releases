@@ -404,11 +404,26 @@ class CallReaderService : AccessibilityService() {
     }
 
     /** 콜 받은 곳 = 콜을 읽은 순간의 내 위치 → 동네 이름으로 저장 */
+    private val VIA_MIN_KM = 0.5
+
     private fun saveRecvLoc(call: CallInfo) {
         // 콜 상세를 열면 바로 핀이 찍히도록 출발·도착 위치를 미리 찾아 둔다 (찾은 위치는 저장됨)
         bg.post {
-            runCatching { Geo.resolve(this, call.originQueries) }
+            val o0 = runCatching { Geo.resolve(this, call.originQueries) }.getOrNull()
             runCatching { Geo.resolve(this, call.destQueries) }
+            // 로지 "탑동434-1/톨포>도이치오토월드>" 처럼 안내 글 없이 '>' 로만 붙은 곳: 출발지에서 500m 넘게 떨어져 있으면 경유지
+            if (call.via.isEmpty() && o0 != null) runCatching {
+                val vias = CallParser.arrowSegments(call.originRaw).filter { seg ->
+                    val v = Geo.resolve(this, CallParser.candidates(seg).ifEmpty { listOf(seg) } + seg)
+                    v != null && Route.straightKm(o0, v) > VIA_MIN_KM
+                }
+                if (vias.isNotEmpty()) {
+                    val via = vias.joinToString(", ")
+                    Store.updateVia(this, call.key, via)
+                    status("🟠 경유지 찾음 ('>' 뒤): $via")
+                    handler.post { Store.current(this)?.takeIf { it.key == call.key && bubbleCall?.key == call.key }?.let { bubbleEta(it) } }
+                }
+            }
         }
         Loc.current(this) { here ->
             if (here == null) return@current
@@ -420,8 +435,10 @@ class CallReaderService : AccessibilityService() {
                 // 콜 받을 때 시간: 대기위치 → 출발지 (콜카드에 도보 시간이 있으면 그걸 씀), 출발지 → 도착지 (콜카드에 운행 시간이 있으면 그걸 씀)
                 runCatching {
                     val d = runCatching { Geo.resolve(this, call.destQueries) }.getOrNull()
+                    // 위에서 '>' 뒤 경유지를 찾았으면 그 경유지까지 넣어서
+                    val viaNow = call.via.ifEmpty { Store.history(this).firstOrNull { it.key == call.key }?.via.orEmpty() }
                     val oInfo = if (o != null && !o.label.endsWith("(대략)") && call.walkMin !in 1..Route.WALK_LIMIT_MIN) Route.originLabel(this, here, o) else ""
-                    val dInfo = if (o != null && d != null && call.driveMin == 0) Route.destLabel(this, o, d, Route.resolveVias(this, call.via), CallParser.reservedAt(call.notes, call.capturedAt)) else ""
+                    val dInfo = if (o != null && d != null && call.driveMin == 0) Route.destLabel(this, o, d, Route.resolveVias(this, viaNow), CallParser.reservedAt(call.notes, call.capturedAt)) else ""
                     if (oInfo.isNotEmpty() || dInfo.isNotEmpty()) Store.setTimesAtCall(this, call.key, oInfo, dInfo)
                 }
                 val oArea = o?.let { runCatching { Geo.areaName(this, it.lat, it.lng) }.getOrDefault("") }.orEmpty()

@@ -226,6 +226,15 @@ object CallParser {
         return ""
     }
 
+    /**
+     * 로지 출발지 칸의 '>' 뒤 조각들: "탁송)탑동434-1/톨포>도이치오토월드>  상세:…" → ["도이치오토월드"].
+     * 경유지일 수도 있고, 같은 곳의 다른 이름일 수도 있다("고색동326-5>수원도이치오토>") → 위치를 찾아 출발지에서 떨어져 있을 때만 경유지로 본다 (콜 읽기 쪽에서 확인)
+     */
+    fun arrowSegments(originRaw: String): List<String> =
+        originRaw.substringBefore("상세").replace('\n', ' ').split('>').map { it.trim().trimEnd('.', ' ') }.drop(1)
+            .filter { v -> v.count { it in '가'..'힣' } >= 2 && !v.startsWith("→") && timeNote(v) == null && !Regex("""^\d+시|이후착|까지""").containsMatchIn(v) }
+            .take(2)
+
     /** "30일9시", "13시출", "1시30분", "18:00", "30일18시-19시출발", "낼10시"(내일 10시) 처럼 시각만 적힌 조각 */
     private val TIME_SEG = Regex("""^(?:예약\s*)?(?:(?:낼|내일|익일|모레|오늘)\s*)?(?:\d{1,2}일\s*)?\d{1,2}(?:시(?:\s*\d{1,2}분)?|:\d{2})(?:\s*[-~]\s*\d{1,2}(?:시|:\d{2}))?\s*(?:출발|출|까지)?$""")
     fun timeNote(raw: String): String? =

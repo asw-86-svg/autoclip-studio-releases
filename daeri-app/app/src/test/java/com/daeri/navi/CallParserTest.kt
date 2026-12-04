@@ -507,4 +507,12 @@ class CallParserTest {
         // 괄호 안이 지역 이름이면 남긴다
         assertTrue(CallParser.candidates("(강서구)화곡동 938-2").first().contains("화곡동 938-2"))
     }
+
+    @Test fun `출발지 칸의 화살표 뒤 조각`() {
+        assertEquals(listOf("도이치오토월드"), CallParser.arrowSegments("탁송)탑동434-1/톨포>도이치오토월드>  상세:경기 수원시 권선구 탑동  434-1 금액: 50000원"))
+        assertEquals(listOf("수원도이치오토"), CallParser.arrowSegments("탁송)고색동326-5>수원도이치오토>\n상세:경기 수원시 권선구 고색동 326-5"))
+        // 시각·도착 조건 글은 경유지가 아님
+        assertEquals(emptyList<String>(), CallParser.arrowSegments("탁송)경)건당xⓓ탁/*카드/경유/수원권선>→16시이후착/인천아암대로"))
+        assertEquals(emptyList<String>(), CallParser.arrowSegments("탁송)매송고색로882"))
+    }
 }
