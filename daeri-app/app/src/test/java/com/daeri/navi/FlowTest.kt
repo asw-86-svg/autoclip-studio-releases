@@ -520,4 +520,24 @@ class FlowTest {
         assertTrue(Store.current(ctx)!!.originRaw.contains("고색동"))
         assertEquals(1, Store.history(ctx).count { "고색동" in it.originRaw })
     }
+
+    /** 기사님: 꿀인데 파란 말풍선 — 처음 읽을 때 요금이 아직 안 그려졌으면, 다시 읽어 요금이 채워질 때 꿀 계산을 다시 한다 */
+    @Test fun honeyRecalculatedWhenFareArrivesLater() {
+        val full = listOf("프로 단독배정", "출발", "도보 416m(약6분 )", "도착", "약 26분 운행",
+            "출발", "화양동 서울스타본정형외과의원", "도착", "서울 도봉구 방학동 서울 도봉구 시루봉로22길 19", "약 26분 운행",
+            "실제 \n 수익", "카드 | 확정 | 28,800", "추천가", "넘기기", "단독배정 수락")
+        val noFare = full.filterNot { "28,800" in it }
+        fun idleAll() {
+            for (n in listOf("scanThread", "calcThread")) {
+                val th = svc.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(svc) as android.os.HandlerThread
+                org.robolectric.Shadows.shadowOf(th.looper).idle()
+            }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        svc.handleScreen(KAKAO, noFare); idleAll()
+        assertTrue(!Store.history(ctx).first { "화양동" in it.originRaw }.honey)
+        svc.handleScreen(KAKAO, full); idleAll()
+        idleAll()
+        assertTrue(Store.history(ctx).first { "화양동" in it.originRaw }.honey)
+    }
 }

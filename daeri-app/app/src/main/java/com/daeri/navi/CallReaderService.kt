@@ -424,6 +424,11 @@ class CallReaderService : AccessibilityService() {
                 if (filled != now) {
                     Store.setCurrent(this, filled)
                     if (now.fare.isEmpty() && filled.fare.isNotEmpty()) status("💰 ${call.source} 요금 읽음: ${filled.fare}")
+                    // 처음 읽을 때 요금·운행 시간을 못 읽어 꿀콜 계산이 0원으로 됐으면 다시 계산 (기사님: 꿀인데 파란 말풍선)
+                    if ((now.fare.isEmpty() && filled.fare.isNotEmpty()) || (now.driveMin == 0 && filled.driveMin > 0) || (now.walkMin == 0 && filled.walkMin > 0)) {
+                        val again = Store.current(this) ?: filled
+                        if (bubbleFor(pkg)) handler.post { if (bubbleCall?.key == again.key) bubbleEta(again) } else honeyOnly(again)
+                    }
                 }
                 // 5분 유지 타이머 다시 시작, 말풍선이 숨겨져 있으면 다시 띄운다
                 // (0.5초 안전망 읽기는 말풍선을 건드리지 않음 — 시간이 지나 숨긴 말풍선이 계속 다시 뜨지 않게)
