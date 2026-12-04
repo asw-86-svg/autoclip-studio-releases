@@ -32,6 +32,8 @@ object Store {
         val newHist = if (same >= 0) hist.toMutableList().also { it[same] = c.copy(capturedAt = hist[same].capturedAt) }
                       else listOf(c) + hist
         writeHistory(ctx, newHist.sortedByDescending { it.capturedAt })
+        // 새 콜이 들어올 때 오래된 콜 정리 (설정에서 켠 경우만)
+        if (same < 0) runCatching { pruneOldCalls(ctx) }
         if (c.accepted) recordAccepted(ctx, c)
         onChange?.invoke()
         // 콜 포인트 기록 (목록삭제와 상관없이 따로 쌓임)
@@ -620,6 +622,22 @@ object Store {
             return pr.getBoolean("autoToLog", false)
         }
         set(v) = p(this).edit().putBoolean("autoToLog", v).putBoolean("autoToLogV2", true).apply()
+
+    /** 받은 콜 목록 자동 정리: 이 날수가 지난 콜은 지운다 (0 = 끔). 운행일지·자동운행기록은 건드리지 않음 */
+    var Context.callKeepDays: Int
+        get() = p(this).getInt("callKeepDays", 0)
+        set(v) = p(this).edit().putInt("callKeepDays", v.coerceAtLeast(0)).apply()
+
+    /** 받은 콜 목록에서 정한 날수가 지난 콜을 지운다. 지운 개수 */
+    fun pruneOldCalls(ctx: Context, now: Long = System.currentTimeMillis()): Int = synchronized(histLock) {
+        val days = ctx.callKeepDays
+        if (days <= 0) return 0
+        val cut = now - days * 24 * 3600_000L
+        val hist = history(ctx)
+        val keep = hist.filter { it.capturedAt >= cut }
+        if (keep.size != hist.size) writeHistory(ctx, keep)
+        hist.size - keep.size
+    }
 
     var Context.detectPaused: Boolean
         // 출근 누르기 전까지는 콜을 읽지 않는다 (기본 = 퇴근 상태)

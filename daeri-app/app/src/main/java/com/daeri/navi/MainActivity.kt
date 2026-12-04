@@ -32,6 +32,7 @@ import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.navApps
+import com.daeri.navi.Store.callKeepDays
 import com.daeri.navi.Store.hipass
 import com.daeri.navi.Store.originApps
 import com.daeri.navi.Store.homeDirMode
@@ -131,6 +132,7 @@ class MainActivity : Activity() {
             addView(footer, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         Store.cleanupJunk(this)
+        Store.pruneOldCalls(this)
         // 폴드 펼침·메모리 정리 등으로 다시 띄워졌으면 보던 화면 그대로
         savedInstanceState?.let { restoreState(it) }
         // 광고 목록 새로 확인 (1시간마다). 바뀌면 홈 화면 다시 그림
@@ -1998,6 +2000,19 @@ class MainActivity : Activity() {
                 toast(if (autoToLog) "수락한 콜이 바로 운행일지에 들어가요" else "자동운행기록에서 [일지에 추가]를 눌러야 들어가요")
                 render()
             })
+            addView(space(12))
+            // 받은 콜 목록 자동 정리
+            addView(text("받은 콜 목록 자동 정리", 16f, white, bold = true))
+            addView(text("고른 날수가 지난 콜은 받은 콜 목록에서 지워요. 운행일지·자동운행기록은 그대로예요.", 12f, grey))
+            addView(row(listOf("끔" to 0, "3일" to 3, "7일" to 7, "30일" to 30).map { (label, d) ->
+                val on = callKeepDays == d
+                smallButton(label, if (on) blue else innerBg) {
+                    callKeepDays = d
+                    val n = Store.pruneOldCalls(this@MainActivity)
+                    toast(if (d == 0) "자동 정리 꺼짐" else "${d}일 지난 콜은 지워요" + if (n > 0) " (지금 ${n}개 지움)" else "")
+                    render()
+                }.apply { textSize = 14f }
+            }))
             addView(space(12))
             addView(text("하루가 바뀌는 시각", 16f, white, bold = true))
             addView(text("이 시각 전까지는 전날 운행으로 계산해요 (목표·오늘 합계·운행일지)", 12f, grey))

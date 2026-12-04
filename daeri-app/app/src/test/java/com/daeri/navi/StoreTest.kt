@@ -305,4 +305,20 @@ class StoreTest {
         Store.setCurrent(ctx, a.copy(capturedAt = now + 3 * 3600_000L + 5000))
         assertTrue(Store.trips(ctx).none { it.origin == "경기 수원시 권선구 고현로 38" && it.fare == 90000 })
     }
+
+    /** 받은 콜 목록 자동 정리: 정한 날수가 지난 콜만 지우고, 운행일지는 그대로 */
+    @Test fun `받은 콜 목록 자동 정리`() {
+        val day = 24 * 3600_000L
+        with(Store) { ctx.callKeepDays = 0 }
+        Store.setCurrent(ctx, call("오래된 출발 1-1", "오래된 도착 1-1", "20,000", accepted = true).copy(capturedAt = now - 10 * day))
+        Store.setCurrent(ctx, call("최근 출발 2-2", "최근 도착 2-2", "20,000", accepted = false).copy(capturedAt = now - day))
+        val trips0 = Store.trips(ctx).size
+        assertEquals(0, Store.pruneOldCalls(ctx, now))           // 끔이면 안 지움
+        with(Store) { ctx.callKeepDays = 7 }
+        assertEquals(1, Store.pruneOldCalls(ctx, now))
+        assertTrue(Store.history(ctx).none { "오래된" in it.originRaw })
+        assertTrue(Store.history(ctx).any { "최근" in it.originRaw })
+        assertEquals(trips0, Store.trips(ctx).size)               // 운행일지는 그대로
+        with(Store) { ctx.callKeepDays = 0 }
+    }
 }
