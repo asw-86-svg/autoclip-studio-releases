@@ -90,6 +90,12 @@ object Route {
      * 탁송 콜 시간당 금액 = (요금 − 수수료 − 톨비) ÷ 운행시간.
      * 콜 글자에 '톨별'·'톨비별도'가 있으면 톨비를 고객이 따로 내므로 빼지 않는다 (그 외엔 '톨포' 등으로 보고 뺀다).
      */
+    /** 수수료(탁송은 톨비까지) 다 빼고 남는 돈이 이 금액 이하면 꿀콜로 보지 않는다 (기사님: 12,000원 이하는 꿀 아님) */
+    const val HONEY_MIN_NET = 12000
+    fun honeyNetOk(net: Int) = net > HONEY_MIN_NET
+    /** 탁송 순익: 요금 − 수수료 − 톨비(톨별이면 안 뺌) */
+    fun taksonNet(fare: Int, toll: Int, text: String, commission: Int) = fare - commission - if (tollSeparate(text)) 0 else toll
+
     fun hourly(fare: Int, toll: Int, driveSec: Int, text: String, commission: Int = 0): Int {
         if (fare <= 0 || driveSec <= 0) return 0
         val n = text.replace(" ", "")

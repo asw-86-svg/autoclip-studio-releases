@@ -474,4 +474,14 @@ class FlowTest {
         val shown = svc.javaClass.getDeclaredField("shownKey").apply { isAccessible = true }.get(svc)
         assertEquals(c.key, shown)
     }
+
+    /** 카카오 12,000원 / 8분 = 분당 1,500원이지만 순익 12,000원 이하라 꿀 아님 */
+    @Test fun smallFareIsNotHoney() {
+        svc.handleScreen(KAKAO, listOf("프로 단독배정", "출발", "수원시 팔달구 지동 백리향", "도착", "수원시 영통구 매탄동 한국1차아파트", "약 8분 운행",
+            "실제 \n 수익", "카드 | 확정 | 12,000", "넘기기", "단독배정 수락"))
+        val th = svc.javaClass.getDeclaredField("scanThread").apply { isAccessible = true }.get(svc) as android.os.HandlerThread
+        org.robolectric.Shadows.shadowOf(th.looper).idle()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(Store.history(ctx).first { "백리향" in it.originRaw }.honey.not())
+    }
 }

@@ -96,4 +96,11 @@ class RouteTest {
         assertEquals(1000, Route.perMinute(150000, 0, 9000))
         assertEquals(" + 휴게 15분", Route.restNote(9000)); assertEquals("", Route.restNote(7200))
     }
+
+    /** 수수료(탁송은 톨비까지) 다 빼고 12,000원 이하면 꿀 아님 */
+    @Test fun `순익 12000원 이하는 꿀 아님`() {
+        assertTrue(!Route.honeyNetOk(12000)); assertTrue(Route.honeyNetOk(12001)); assertTrue(!Route.honeyNetOk(9000))
+        assertEquals(12000, Route.taksonNet(20000, 4000, "탁송", 4000))
+        assertEquals(16000, Route.taksonNet(20000, 4000, "탁송 톨별", 4000))
+    }
 }

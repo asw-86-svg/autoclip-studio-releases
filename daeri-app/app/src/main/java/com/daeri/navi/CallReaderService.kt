@@ -523,7 +523,7 @@ class CallReaderService : AccessibilityService() {
         bubbleRed = !call.isTakson && call.driveMin > 0 && run {
             val fareWon = CallParser.won(call.fare)
             val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
-            Route.perMinute(fareWon, fee, call.driveMin * 60) >= Route.DAERI_HONEY_PER_MIN
+            Route.perMinute(fareWon, fee, call.driveMin * 60) >= Route.DAERI_HONEY_PER_MIN && Route.honeyNetOk(fareWon - fee)
         }
         // 콜 목록에서 열어 띄운 말풍선도 설정한 시간이 지나면 숨김
         keepBubble()
@@ -585,9 +585,10 @@ class CallReaderService : AccessibilityService() {
                     val fareWon = CallParser.won(call.fare)
                     val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
                     val perHour = Route.hourly(fareWon, route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes, fee)
-                    red = perHour >= limit
+                    val net = Route.taksonNet(fareWon, route?.toll ?: 0, call.originRaw + call.destRaw + call.notes, fee)
+                    red = perHour >= limit && Route.honeyNetOk(net)
                     if (red) Store.setHoney(this, call.key)
-                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분${Route.restNote(sec)})" + if (red) " → 빨간 말풍선" else "")
+                    if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분${Route.restNote(sec)})" + if (red) " → 빨간 말풍선" else if (perHour >= limit) " → 순익 ${"%,d".format(net)}원이라 꿀 아님" else "")
                 }
                 // 3줄: 도착지 → 집 (설정에 집 주소가 있을 때)
                 runCatching {
@@ -611,9 +612,11 @@ class CallReaderService : AccessibilityService() {
         val fareWon = CallParser.won(call.fare)
         val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
         val perMin = Route.perMinute(fareWon, fee, sec)
-        val honey = perMin >= Route.DAERI_HONEY_PER_MIN
+        val okNet = Route.honeyNetOk(fareWon - fee)
+        val honey = perMin >= Route.DAERI_HONEY_PER_MIN && okNet
         if (honey) Store.setHoney(this, call.key)
-        if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분)" + if (honey) " → 꿀콜" else "")
+        if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분)" +
+            if (honey) " → 꿀콜" else if (!okNet && perMin >= Route.DAERI_HONEY_PER_MIN) " → 순익 ${"%,d".format(fareWon - fee)}원이라 꿀 아님" else "")
         return honey
     }
 
