@@ -41,7 +41,6 @@ import com.daeri.navi.Store.homeDirLastOn
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
 import com.daeri.navi.Store.detectPaused
-import com.daeri.navi.Store.autoPaused
 import com.daeri.navi.Store.workStart
 import com.daeri.navi.Store.homeAddress
 import com.daeri.navi.Store.kakaoBubble
@@ -369,7 +368,7 @@ class MainActivity : Activity() {
                 ).apply { setPadding(0, dp(8), 0, 0) })
             } else {
                 addView(row(listOf(pillButton("출 근", blue, white) { clockIn(today) })))
-                addView(text("⚪ 퇴근 · 말풍선 꺼짐 (콜은 계속 수집)", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
+                addView(text("⚪ 퇴근 · 자동 읽기 꺼짐", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
             }
         })
 
@@ -476,7 +475,7 @@ class MainActivity : Activity() {
         if (!serviceEnabled()) { toast("먼저 접근성에서 콜단지를 켜주세요"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return }
         // 이미 출근 중이 아니었으면 출근 시각 기록 (같은 영업일에 다시 누르면 처음 시각 유지)
         if (!(workStart > 0 && dayKey(workStart) == today)) workStart = System.currentTimeMillis()
-        detectPaused = false; autoPaused = false
+        detectPaused = false
         CallReaderService.instance?.applyBubbleMode()
         askGoal(today) { toast("출근! 콜 화면을 자동으로 읽어요") }
     }
@@ -493,7 +492,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12)); clipToPadding = false
             addView(dailyReport(today, onCancel = { dlg.dismiss() }) {
                 dlg.dismiss()
-                detectPaused = true; autoPaused = false; CallReaderService.instance?.hideBubble(); toast("수고하셨어요! 안전운행 하세요"); render()
+                detectPaused = true; CallReaderService.instance?.hideBubble(); toast("수고하셨어요! 안전운행 하세요"); render()
             }, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -1920,7 +1919,7 @@ class MainActivity : Activity() {
         setTop("설정", true)
         root.addView(if (serviceEnabled()) card().apply {
             addView(text("✅ 접근성(자동 읽기) 허용됨", 16f, white, bold = true))
-            addView(text("퇴근하면 말풍선·진동만 꺼지고, 콜은 계속 받은 콜 목록에 모아요.", 13f, grey))
+            addView(text("홈의 출근/퇴근 버튼으로 켜고 끌 수 있어요.", 13f, grey))
         } else accessibilityWarning())
 
         // 말풍선(출/도) 표시 설정

@@ -621,16 +621,6 @@ object Store {
         }
         set(v) = p(this).edit().putBoolean("autoToLog", v).putBoolean("autoToLogV2", true).apply()
 
-    /** 대리 어플이 모두 꺼지면 자동 퇴근 (알림 접근 권한 필요). 기본 꺼짐 */
-    var Context.autoOffWithApps: Boolean
-        get() = p(this).getBoolean("autoOffWithApps", false)
-        set(v) = p(this).edit().putBoolean("autoOffWithApps", v).apply()
-
-    /** 지금의 퇴근 상태가 '대리 어플이 꺼져서 자동으로' 된 것인가 (직접 누른 퇴근이면 false → 대리 어플을 켜도 자동으로 안 켬) */
-    var Context.autoPaused: Boolean
-        get() = p(this).getBoolean("autoPaused", false)
-        set(v) = p(this).edit().putBoolean("autoPaused", v).apply()
-
     var Context.detectPaused: Boolean
         // 출근 누르기 전까지는 콜을 읽지 않는다 (기본 = 퇴근 상태)
         get() = p(this).getBoolean("paused", true)
