@@ -213,6 +213,31 @@ class CallReaderService : AccessibilityService() {
     private val CANCEL_WORDS = listOf("취소되었습니다", "거부성공", "거부되었습니다", "배차가취소", "오더거부성공")
 
     /** 지금 콜을 '배정'으로 바꾸고 자동운행기록에 넣는다 */
+    /** 배정 완료 화면 주소를 못 읽어 짐작으로 기록한 콜 (나중에 화면을 제대로 읽어 다르면 뺀다) */
+    @Volatile private var guessedKey: String? = null
+
+    /**
+     * 카카오 '배정 완료' 화면인데 주소를 못 읽었을 때: 화면의 금액으로 받은 콜 목록(최근 30분, 같은 앱)에서 그 콜을 찾아 기록.
+     * 금액이 있는데 맞는 콜이 없으면 기록하지 않는다 (기사님: 구의동을 잡았는데 방금 본 다른 콜이 기록됨).
+     * 금액도 못 읽었으면 방금 본 콜이 3분 안의 것일 때만 그걸로.
+     */
+    private fun acceptAssigned(pkg: String, texts: List<String>) {
+        val fare = texts.firstNotNullOfOrNull { t -> Regex("""^\s*(\d{1,3}(?:,\d{3})+)\s*$""").find(t.substringAfterLast('|'))?.groupValues?.get(1) }?.let { CallParser.won(it) } ?: 0
+        val cur = Store.current(this)
+        val now = System.currentTimeMillis()
+        if (fare > 0) {
+            if (cur != null && cur.pkg == pkg && CallParser.won(cur.fare) == fare) { acceptCurrent(pkg, "배정 완료 화면 ${"%,d".format(fare)}원"); guessedKey = cur.key; return }
+            val h = Store.history(this).firstOrNull { it.pkg == pkg && now - it.capturedAt < 30 * 60_000L && CallParser.won(it.fare) == fare }
+            if (h == null) { status("⚠️ 배정 완료 화면 ${"%,d".format(fare)}원: 받은 콜 목록에 같은 금액 콜이 없어 기록 안 함"); return }
+            Store.setCurrent(this, h.copy(accepted = true)); guessedKey = h.key
+            status("🚗 ${h.source} 배정 완료 화면 ${"%,d".format(fare)}원 → 받은 콜 목록에서 찾아 기록: ${h.originDisplay} → ${h.destDisplay}")
+            return
+        }
+        if (cur == null || cur.pkg != pkg || now - cur.capturedAt > 3 * 60_000L) { status("⚠️ 배정 완료 화면 주소·금액을 못 읽고 최근 콜도 없어 기록 안 함"); return }
+        acceptCurrent(pkg, "배정 완료 화면"); guessedKey = cur.key
+        status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록")
+    }
+
     private fun acceptCurrent(pkg: String, why: String) {
         val cur = Store.current(this) ?: run { status("⚠️ 수락($why)을 봤지만 지금 콜이 없어요"); return }
         if (cur.accepted) return
@@ -360,13 +385,11 @@ class CallReaderService : AccessibilityService() {
             if (CANCEL_WORDS.any { it in n }) cancelCurrent(pkg)
             // 카카오 '배정 완료' 화면인데 주소를 못 읽었으면: 방금 본 같은 앱 콜을 '수락'으로 (확실한 배정 화면 글자일 때만)
             val assignedScreen = "배정완료" in n && ("고객과통화" in n || "도착알림" in n || "고객과메시지" in n)
-            if (!looks) { if (assignedScreen) acceptCurrent(pkg, "배정 완료 화면"); return false }
+            if (!looks) { if (assignedScreen) acceptAssigned(pkg, texts); return false }
             val parsed = CallParser.parse(texts, appName(pkg), allowFreeText = false)?.copy(pkg = pkg)
             if (parsed == null || parsed.originRaw.isBlank() || parsed.destRaw.isBlank()) {
                 // 이미 수락으로 기록된 콜이면 조용히 (운행 중 배정 화면이 계속 바뀌어 기록이 이 줄로 도배되던 것)
-                if (assignedScreen && Store.current(this)?.let { it.pkg == pkg && it.accepted } != true) {
-                    acceptCurrent(pkg, "배정 완료 화면"); status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록")
-                }
+                if (assignedScreen && Store.current(this)?.let { it.pkg == pkg && it.accepted } != true) acceptAssigned(pkg, texts)
                 return false
             }
             // 출발·도착 둘 다 주소처럼 안 보이면 콜이 아닌 안내 글자 (로지 밤 12시 '우선배차 소속회사그룹…' 등) → 받은 콜 목록에 안 넣음
@@ -407,6 +430,11 @@ class CallReaderService : AccessibilityService() {
                 }
                 if (!bubbleFor(pkg) && never) honeyOnly(call)
                 return true
+            }
+            // 배정 완료 화면을 제대로 읽었는데, 그 전에 주소를 못 읽어 '방금 본 콜'로 잘못 기록해 둔 게 있으면 뺀다
+            if (call.accepted && assignedScreen && cur != null && cur.key == guessedKey && cur.key != call.key) {
+                Store.unrecordCall(this, cur.key); guessedKey = null
+                status("↩ 배정 완료 화면을 읽어 보니 다른 콜이라 짐작으로 넣은 기록을 뺐어요: ${cur.originDisplay}")
             }
             Store.setCurrent(this, call)
             saveRecvLoc(call)

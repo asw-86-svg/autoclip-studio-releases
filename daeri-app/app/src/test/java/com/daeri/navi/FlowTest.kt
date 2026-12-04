@@ -484,4 +484,25 @@ class FlowTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(Store.history(ctx).first { "백리향" in it.originRaw }.honey.not())
     }
+
+    /** 기사님: 구의동(29,600)을 잡았는데 방금 본 다른 콜(이콘시스템)이 기록됨 — 배정 완료 화면 주소를 못 읽어도 금액으로 맞는 콜을 찾는다 */
+    @Test fun kakaoAssignedPicksCallByFare() {
+        svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 300m / 약 5분", "화곡동", "구찌7090 라이브카페",
+            "서울 광진구 구의동", "하늘애아파트", "약 40분 운행", "카드 | 확정", "실제수익", "29,600"))
+        svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 500m / 약 8분", "화곡동", "이콘시스템",
+            "경기 김포시 고촌읍", "수기마을힐스테이트1단지", "약 25분 운행", "카드 | 확정", "실제수익", "21,600"))
+        // 배정 완료 화면: 주소는 아직 안 그려지고 금액만 읽힘
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "29,600", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
+        val t = trips().single()
+        assertTrue(t.origin, "구찌7090" in t.origin)
+        assertEquals(29600, t.fare)
+    }
+
+    /** 주소도 금액도 못 읽은 배정 완료 화면 + 오래된 '방금 콜' → 기록하지 않는다 */
+    @Test fun kakaoAssignedUnreadableOldCallNotRecorded() {
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "화곡동 이콘시스템", "경기 김포시 고촌읍 수기마을힐스테이트1단지", listOf("화곡동 이콘시스템"),
+            listOf("경기 김포시 고촌읍 수기마을힐스테이트1단지"), "21,600", pkg = KAKAO, capturedAt = System.currentTimeMillis() - 10 * 60_000L))
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
+        assertEquals(0, trips().size)
+    }
 }
