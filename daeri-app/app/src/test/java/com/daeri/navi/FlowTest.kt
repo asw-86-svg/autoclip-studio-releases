@@ -448,4 +448,16 @@ class FlowTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
         assertEquals(0, trips().size)
     }
+
+    /** 카카오 콜 대기 목록에서 콜을 눌러 연 카드 (기사님 화면) → 받은 콜 목록에 들어가야 한다 */
+    @Test fun kakaoListPopupIsCollected() {
+        svc.handleScreen(KAKAO, listOf("콜 대기", "콜 수요 지도", "리스트 설정", "출발지", "도착지", "실제수익",
+            "출발", "도보 7.7km(약153분 )", "도착", "약 15분 운행",
+            "출발", "권선동 별법동태탕왕해물찜 권선점", "도착", "♥", "경기 오산시 수청동 오산대역 1호선", "약 15분 운행",
+            "실제 \n 수익", "카드 | 확정 | 24,800", "추천가", "콜받도착", "닫기", "수락"))
+        val h = Store.history(ctx).firstOrNull { "별법동태탕" in it.originRaw }
+        println("KLIST " + h?.originRaw + " -> " + h?.destRaw + " fare=" + h?.fare)
+        assertTrue(h != null)
+        assertEquals(24800, CallParser.won(h!!.fare))
+    }
 }
