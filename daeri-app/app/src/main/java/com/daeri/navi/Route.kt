@@ -27,9 +27,10 @@ object Route {
     }
 
     /** 경유지를 거쳐서: 출발 → 경유1 → 경유2 … → 도착 (구간마다 길찾기해서 더함) */
-    fun driveVia(ctx: Context, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt, at: Long? = null): Info {
-        if (vias.isEmpty()) return drive(ctx, from, to, at)
-        val pts = listOf(from) + vias + to
+    /** round = 왕복 콜: 도착지에서 다시 출발지로 돌아오는 길까지 더한다 (시간·거리·톨비 모두) */
+    fun driveVia(ctx: Context, from: Geo.Pt, vias: List<Geo.Pt>, to: Geo.Pt, at: Long? = null, round: Boolean = false): Info {
+        if (vias.isEmpty() && !round) return drive(ctx, from, to, at)
+        val pts = listOf(from) + vias + to + if (round) listOf(from) else emptyList()
         // 예약 콜: 다음 구간은 앞 구간에 걸린 시간만큼 뒤에 출발
         var t = at
         val legs = pts.zipWithNext { a, b -> drive(ctx, a, b, t).also { r -> t = t?.plus(r.sec * 1000L) } }
@@ -125,8 +126,10 @@ object Route {
         "🚌 약 ${(transitSec(straightKm) + 59) / 60}분 · ${distText((straightKm * 1300).toInt())}"
 
     /** 출발 → 도착: "약 23분 운행 · 18.2km" (길찾기 인터넷 사용) */
-    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList(), at: Long? = null): String =
-        driveVia(ctx, o, vias, d, at).let { r -> "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" + if (vias.isNotEmpty()) " (경유)" else "" }
+    fun destLabel(ctx: Context, o: Geo.Pt, d: Geo.Pt, vias: List<Geo.Pt> = emptyList(), at: Long? = null, round: Boolean = false): String =
+        driveVia(ctx, o, vias, d, at, round).let { r ->
+            "약 ${(r.sec + 59) / 60}분 운행 · ${distText(r.meters)}" + (if (vias.isNotEmpty()) " (경유)" else "") + if (round) " (왕복)" else ""
+        }
 
     /** 도착지가 집에서 이 거리(직선 km) 안이면 '집방향' 콜 */
     const val HOME_NEAR_KM = 5.0
@@ -153,11 +156,11 @@ object Route {
     fun tollSeparate(text: String): Boolean = text.replace(" ", "").let { n -> listOf("톨별", "톨비별도", "톨비고객", "톨고객").any { it in n } }
 
     /** 출발(→경유)→도착 길의 톨비(원). 주소 글자로 위치를 찾아 계산 — 못 찾으면 null. 백그라운드에서 */
-    fun tollFor(ctx: Context, origin: String, via: String, dest: String): Int? {
+    fun tollFor(ctx: Context, origin: String, via: String, dest: String, round: Boolean = false): Int? {
         fun pt(a: String) = runCatching { Geo.resolve(ctx, CallParser.candidates(a).ifEmpty { listOf(a) }) }.getOrNull()
         val o = pt(origin) ?: return null
         val d = pt(dest) ?: return null
-        val r = driveVia(ctx, o, resolveVias(ctx, via), d)
+        val r = driveVia(ctx, o, resolveVias(ctx, via), d, null, round)
         return if (r.estimated) null else r.toll
     }
 

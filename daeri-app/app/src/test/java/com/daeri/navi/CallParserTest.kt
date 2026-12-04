@@ -522,4 +522,18 @@ class CallParserTest {
         assertEquals("도이치오토월드", c.via)
         assertTrue(c.originQueries.first(), "탑동 434-1" in c.originQueries.first())
     }
+
+    /** 왕복 콜 (기사님 화면: "탁송)건당Xd탁/왕복/수원SKV1" → 노원로330): 그 금액에 갔다 오는 콜 */
+    @Test fun `왕복 콜 알아보기`() {
+        fun c(o: String, d: String = "서울 노원구 중계동)톨포]노원로330") = CallInfo("로지", o, d, listOf(o), listOf(d), "50,000")
+        assertTrue(c("탁송)건당Xd탁/왕복/수원SKV1 상세:경기 수원시 권선구 평동 4-11 수원SKV1모터스").roundTrip)
+        assertTrue(c("탁송)수원SKV1", "서울)왕복/노원로330").roundTrip)
+        assertTrue(!c("탁송)수원SKV1").roundTrip)
+        assertTrue(!c("탁송)왕복X/수원SKV1").roundTrip)
+        assertTrue(!c("탁송)왕복아님/수원SKV1").roundTrip)
+        // 주소는 그대로 읽힌다
+        val p = CallParser.parse(listOf("상세배차정보", "출발지", "탁송)건당Xd탁/왕복/수원SKV1\n상세:경기 수원시 권선구 평동 4-11 수원SKV1모터스", "도착지", "서울 노원구 중계동)톨포]노원로330", "요금", "50,000"), "로지")!!
+        assertTrue(p.roundTrip)
+        assertEquals("경기 수원시 권선구 평동 4-11", p.originQueries.first())
+    }
 }

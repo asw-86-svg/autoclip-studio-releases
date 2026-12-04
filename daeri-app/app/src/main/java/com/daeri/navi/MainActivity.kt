@@ -640,6 +640,7 @@ class MainActivity : Activity() {
                     })
                     addView(kindBadge(c.isTakson, small = true))
                     if (c.honey) addView(honeyBadge())
+                    if (c.roundTrip) addView(roundBadge())
                     if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
                     if (c.homeCall) addView(homeBadge())
                     if (c.partner) addView(partnerBadge())
@@ -730,7 +731,7 @@ class MainActivity : Activity() {
         val dInfo = when {
             c.driveMin > 0 -> "약 ${c.driveMin}분 운행"
             c.dInfoAtCall.isNotEmpty() -> c.dInfoAtCall
-            o != null && d != null -> Route.destLabel(this, o, d, Route.resolveVias(this, c.via), CallParser.reservedAt(c.notes, c.capturedAt))
+            o != null && d != null -> Route.destLabel(this, o, d, Route.resolveVias(this, c.via), CallParser.reservedAt(c.notes, c.capturedAt), c.roundTrip)
             else -> ""
         }
         return oInfo to dInfo
@@ -1100,6 +1101,13 @@ class MainActivity : Activity() {
     }
 
     /** 꿀콜 (탁송 시간당 기준 이상 = 빨간 말풍선) */
+    /** 왕복 콜 표시 (하늘색): 그 금액에 갔다가 돌아오는 콜 */
+    private fun roundBadge() = TextView(this).apply {
+        text = "왕복"; textSize = 11f; setTextColor(black); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF5AC8FA.toInt(), 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
     private fun honeyBadge() = TextView(this).apply {
         text = "꿀"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setPadding(dp(8), dp(2), dp(8), dp(2)); background = rounded(red, 6)
@@ -2286,8 +2294,13 @@ class MainActivity : Activity() {
         resolveAsync(c.originQueries) { o ->
             resolveAsync(c.destQueries) { d ->
                 if (o != null && d != null) {
+                    // 왕복 콜: 출발 → 도착지(경유) → 다시 출발지 로 연다 (내비 앱은 지금 위치에서 도착지를 거쳐 출발지로)
+                    if (c.roundTrip) Thread {
+                        val vias = if (c.via.isBlank()) emptyList() else runCatching { Route.resolveVias(this, c.via) }.getOrDefault(emptyList())
+                        runOnUiThread { toast("왕복: 도착지를 거쳐 출발지로 돌아오는 길로 엽니다"); MapLauncher.routeVia(this, app, o, vias + d, o) }
+                    }.start()
                     // 경유지가 있으면 지도 앱에도 경유지를 넣어서 연다
-                    if (c.via.isBlank()) MapLauncher.route(this, app, o, d)
+                    else if (c.via.isBlank()) MapLauncher.route(this, app, o, d)
                     else Thread {
                         val vias = runCatching { Route.resolveVias(this, c.via) }.getOrDefault(emptyList())
                         runOnUiThread {

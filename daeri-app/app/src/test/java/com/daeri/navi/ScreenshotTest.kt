@@ -53,7 +53,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -260,6 +260,10 @@ class ScreenshotTest {
     @Test fun callBadgesMany() = callKakaoAt("call_badges_many", 2673, 1080,
         CallInfo("카카오T 대리", "반송동 다은공영주차장", "경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트", listOf("반송동 다은공영주차장"),
             listOf("경기 용인 기흥구 마북동 e편한세상구성역플랫폼시티아파트"), "130,400", pkg = "com.kakao.driver", honey = true, solo = "프로 단독배정", recommended = true, partner = true, homeCall = true, recvArea = "화성시 동탄구 반송동"))
+    /** 왕복 콜 (기사님 화면): [왕복] 표시 */
+    @Test fun callRound() = callKakaoAt("call_round", 2673, 1080,
+        CallInfo("로지", "탁송)건당Xd탁/왕복/수원SKV1 상세:경기 수원시 권선구 평동 4-11 수원SKV1모터스", "서울 노원구 중계동)톨포]노원로330", listOf("경기 수원시 권선구 평동 4-11"),
+            listOf("서울 노원구 노원로 330"), "50,000", pkg = "com.logi", recvArea = "수원시 권선구 평동"))
     @Test fun callTcall() = callKakaoAt("call_tcall", 2673, 1080,
         CallInfo("카카오T 대리", "수원시권선구 권선동 권선동 964", "화성시병점구 진안동 월드메르디앙1단지아파트", listOf("수원시 권선구 권선동 964"),
             listOf("화성시 병점구 진안동 월드메르디앙1단지아파트"), "16,000", pkg = "com.kakao.driver", tcall = true, solo = "프로 단독배정", recvArea = "수원시 권선구 권선동"))

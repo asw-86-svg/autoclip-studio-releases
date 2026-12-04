@@ -430,7 +430,7 @@ object Store {
         if (c.isTakson && !Route.tollSeparate(c.originRaw + c.destRaw + c.notes)) {
             val id = c.capturedAt
             Thread {
-                val toll = runCatching { Route.tollFor(ctx, c.originDisplay, c.via, c.destDisplay) }.getOrNull() ?: return@Thread
+                val toll = runCatching { Route.tollFor(ctx, c.originDisplay, c.via, c.destDisplay, c.roundTrip) }.getOrNull() ?: return@Thread
                 if (toll <= 0) return@Thread
                 synchronized(tripLock) {
                     val t = trips(ctx).firstOrNull { it.id == id } ?: return@Thread

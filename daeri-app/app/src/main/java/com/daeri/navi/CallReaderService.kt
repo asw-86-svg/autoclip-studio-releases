@@ -438,7 +438,7 @@ class CallReaderService : AccessibilityService() {
                     // 위에서 '>' 뒤 경유지를 찾았으면 그 경유지까지 넣어서
                     val viaNow = call.via.ifEmpty { Store.history(this).firstOrNull { it.key == call.key }?.via.orEmpty() }
                     val oInfo = if (o != null && !o.label.endsWith("(대략)") && call.walkMin !in 1..Route.WALK_LIMIT_MIN) Route.originLabel(this, here, o) else ""
-                    val dInfo = if (o != null && d != null && call.driveMin == 0) Route.destLabel(this, o, d, Route.resolveVias(this, viaNow), CallParser.reservedAt(call.notes, call.capturedAt)) else ""
+                    val dInfo = if (o != null && d != null && call.driveMin == 0) Route.destLabel(this, o, d, Route.resolveVias(this, viaNow), CallParser.reservedAt(call.notes, call.capturedAt), call.roundTrip) else ""
                     if (oInfo.isNotEmpty() || dInfo.isNotEmpty()) Store.setTimesAtCall(this, call.key, oInfo, dInfo)
                 }
                 val oArea = o?.let { runCatching { Geo.areaName(this, it.lat, it.lng) }.getOrDefault("") }.orEmpty()
@@ -532,10 +532,10 @@ class CallReaderService : AccessibilityService() {
                     val o2 = o ?: Geo.resolve(this, call.originQueries, allowArea = true)
                     val d = Geo.resolve(this, call.destQueries, allowArea = true)
                     // 경유지가 있으면 경유지를 거쳐서 (로지 '경유지가 있는 오더')
-                    route = if (o2 != null && d != null) Route.driveVia(this, o2, Route.resolveVias(this, call.via), d, resvAt) else null
+                    route = if (o2 != null && d != null) Route.driveVia(this, o2, Route.resolveVias(this, call.via), d, resvAt, call.roundTrip) else null
                     val sec = if (call.driveMin > 0) call.driveMin * 60 else if (savedDriveSec > 0) savedDriveSec else route?.sec ?: 0
                     lines += (if (sec > 0) "출 → 도 🚗${shortDur(sec)}" else "출 → 도 ${if (d == null) "도착지 못 찾음" else "-"}") +
-                        (if (call.via.isNotBlank() && sec > 0) " (경유)" else "") + if (Route.future(resvAt) && sec > 0) " (예약)" else ""
+                        (if (call.via.isNotBlank() && sec > 0) " (경유)" else "") + (if (call.roundTrip && sec > 0) " (왕복)" else "") + if (Route.future(resvAt) && sec > 0) " (예약)" else ""
                 }
                 // 탁송: (요금 − 톨비) 시간당 기준 이상이면 말풍선을 빨간색으로
                 var red = false
@@ -590,7 +590,7 @@ class CallReaderService : AccessibilityService() {
                 var sec = call.driveMin * 60
                 if (sec <= 0) {
                     val o = Geo.resolve(this, call.originQueries, allowArea = true); val d = Geo.resolve(this, call.destQueries, allowArea = true)
-                    if (o != null && d != null) sec = Route.driveVia(this, o, Route.resolveVias(this, call.via), d, CallParser.reservedAt(call.notes, call.capturedAt)).sec
+                    if (o != null && d != null) sec = Route.driveVia(this, o, Route.resolveVias(this, call.via), d, CallParser.reservedAt(call.notes, call.capturedAt), call.roundTrip).sec
                 }
                 daeriHoney(call, sec)
             }

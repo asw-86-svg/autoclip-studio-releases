@@ -267,6 +267,11 @@ class StoreTest {
         with(Store) { ctx.hipass = true }; val hp = Route.drive(ctx, o2, d2).toll
         with(Store) { ctx.hipass = false }; val cash = Route.drive(ctx, o2, d2).toll
         println("NETCHK hipass=$hp cash=$cash")
+        // 왕복: 갔다 오는 길 = 편도의 약 두 배 (시간·거리·톨비)
+        with(Store) { ctx.hipass = false }
+        val one = Route.driveVia(ctx, o2, emptyList(), d2); val rt = Route.driveVia(ctx, o2, emptyList(), d2, null, true)
+        println("NETCHK oneway=${one.sec / 60}분 ${one.meters / 1000}km toll=${one.toll} | round=${rt.sec / 60}분 ${rt.meters / 1000}km toll=${rt.toll} | " + Route.destLabel(ctx, o2, d2, emptyList(), null, true))
+        assertTrue(rt.sec > one.sec * 3 / 2 && rt.meters > one.meters * 3 / 2 && rt.toll >= one.toll)
         assertTrue("하이패스 $hp ≤ 일반 $cash", hp in 1..cash)
     }
 

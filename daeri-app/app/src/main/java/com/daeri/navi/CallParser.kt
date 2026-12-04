@@ -51,6 +51,12 @@ data class CallInfo(
      */
     val key: String get() = "$originRaw|$destRaw".replace(KEY_DIST, "")
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
+    /**
+     * 왕복 콜: 콜카드에 '왕복'이 적혀 있으면 그 금액에 도착지까지 갔다가 출발지로 돌아오는 것 (기사님 설명).
+     * "왕복X", "왕복아님", "왕복불가" 는 왕복이 아님
+     */
+    val roundTrip: Boolean get() = CallParser.ROUND.containsMatchIn((originRaw + " " + destRaw + " " + notes).replace(Regex("""[\u200B\uFE0E\uFE0F]"""), ""))
+
     val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it } ||
         // 콜마너는 '탁' 표시가 그림이라 글자로 안 읽힌다 → 주소에 톨비 안내(톨포·톨별·톨비)가 있으면 탁송
         // (대리는 손님 차라 톨비 얘기가 없음)
@@ -225,6 +231,8 @@ object CallParser {
         }
         return ""
     }
+
+    val ROUND = Regex("""왕복(?!\s*(?:[xX]|아님|불가|안됨|없음))""")
 
     /**
      * 로지 출발지 칸의 '>' 뒤 조각들: "탁송)탑동434-1/톨포>도이치오토월드>  상세:…" → ["도이치오토월드"].
