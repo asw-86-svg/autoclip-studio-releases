@@ -790,15 +790,15 @@ class MainActivity : Activity() {
     /** [⌖][카카오][네이버] 작은 버튼 묶음 — 넓은 화면에서도 벌어지지 않게 칸 크기 고정, 왼쪽 정렬 */
     private fun navGroup(color: Int, vararg btns: View, onFocus: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        // 칸이 좁은 폰(320dp)에선 칸 너비에 맞춰 줄고, 넓은 화면(폴드 펼침)에선 140dp 를 넘지 않게
-        addView(MaxWidthRow(this@MainActivity, dp(140)).apply {
+        // 칸이 좁은 폰(320dp)에선 칸 너비에 맞춰 줄고, 넓은 화면(폴드 펼침)에선 190dp 를 넘지 않게
+        addView(MaxWidthRow(this@MainActivity, dp(190)).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(innerBg, 10)
             addView(TextView(this@MainActivity).apply {
-                text = "⌖"; textSize = 18f; setTextColor(color); gravity = Gravity.CENTER
+                text = "⌖"; textSize = 26f; setTextColor(color); gravity = Gravity.CENTER
                 setOnClickListener { onFocus() }; contentDescription = "지도에서 보기"
-            }, LinearLayout.LayoutParams(0, dp(34), 0.9f))
-            btns.forEach { addView(it, LinearLayout.LayoutParams(0, dp(34), 1f)) }
+            }, LinearLayout.LayoutParams(0, dp(52), 0.9f))
+            btns.forEach { addView(it, LinearLayout.LayoutParams(0, dp(52), 1f)) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
@@ -831,7 +831,7 @@ class MainActivity : Activity() {
         val icon = iconCache.getOrPut(pkg) { runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull() }
         if (icon == null) return TextView(this).apply {
             text = "$mode$name"
-            textSize = 11f; setTextColor(textColor); setTypeface(typeface, Typeface.BOLD)
+            textSize = 13f; setTextColor(textColor); setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER; background = rounded(color, 10)
             setOnClickListener { onClick() }
         }
@@ -839,8 +839,8 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
             contentDescription = "$name $mode"
             addView(android.widget.ImageView(this@MainActivity).apply { setImageDrawable(icon) },
-                android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            addView(TextView(this@MainActivity).apply { text = mode; textSize = 8f; if (mode == "🚶" || mode == "🚌") originModeLabels += this },
+                android.widget.FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+            addView(TextView(this@MainActivity).apply { text = mode; textSize = 11f; if (mode == "🚶" || mode == "🚌") originModeLabels += this },
                 android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.BOTTOM))
         }
     }

@@ -501,4 +501,10 @@ class CallParserTest {
         assertTrue(c.partner)
         assertEquals(20000, CallParser.won(c.fare))
     }
+
+    @Test fun `괄호로 싼 짧은 표시와 샵 기호 건너뛰기`() {
+        assertEquals("수원시 권선구 고색동 1191", CallParser.candidates("자배)(744M)(H)#탁)수원시 권선구 고색동 1191").first())
+        // 괄호 안이 지역 이름이면 남긴다
+        assertTrue(CallParser.candidates("(강서구)화곡동 938-2").first().contains("화곡동 938-2"))
+    }
 }

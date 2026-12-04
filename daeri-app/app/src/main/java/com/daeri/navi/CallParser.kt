@@ -706,7 +706,10 @@ object CallParser {
         var r = s.trim()
         while (true) {
             // "자배)(726M))완후)탁)…" 에서 거리 표시를 빼고 남은 빈 괄호 ")" 도 건너뛴다
-            r = r.trimStart(')', ' ')
+            r = r.trimStart(')', ' ', '#')
+            // "(H)#탁)수원시…" 처럼 괄호로 싼 짧은 표시도 건너뛴다 ("(강서구)화곡동" 같은 지역 이름은 남김)
+            Regex("""^\(([^()]{1,6})\)""").find(r)?.takeIf { !isRegionToken(it.groupValues[1]) && !it.groupValues[1].any { ch -> ch in '가'..'힣' } }?.let { r = r.substring(it.range.last + 1); }
+            r = r.trimStart(')', ' ', '#')
             val m = Regex("""^[^)\s(]{1,8}\)""").find(r) ?: break
             if (isRegionToken(m.value.dropLast(1))) break // "성동구)…" 의 지역명은 남김
             r = r.substring(m.range.last + 1).trim()
