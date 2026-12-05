@@ -157,9 +157,10 @@ object CallParser {
         if (lines.isEmpty()) return null
         if (isListScreen(lines)) return null
         val rec = lines.any { "추천가" in norm(it) }
-        val partner = lines.any { "제휴" in norm(it) }
         // 'T 전화 | 약 17분 운행' 줄 (제휴 자리와 같음)
         val tcall = lines.any { norm(it).let { n -> n == "T전화" || (n.startsWith("T전화") && ("운행" in n || '|' in n)) } }
+        // 'T 전화' + '무료보험' 이 같이 있으면 제휴콜 (기사님 설명)
+        val partner = lines.any { "제휴" in norm(it) } || (tcall && lines.any { "무료보험" in norm(it) })
         // 콜카드에 시간이 적혀 있으면 그대로 쓴다
         val walk = lines.firstNotNullOfOrNull { Regex("""도보\s*([\d.]+)\s*(km|m)\s*[/(]?\s*약?\s*(\d+)\s*분""", RegexOption.IGNORE_CASE).find(it) }
         var walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0

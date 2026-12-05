@@ -307,7 +307,7 @@ class FlowTest {
             "출발", "수원시권선구 권선동 권선동 964", "도착", "화성시병점구 진안동 월드메르디앙1단지아파트", "T 전화 | 약 17분 운행",
             "실제 \n 수익", "카드 | 확정 | 16,000", "무료보험", "닫기", "수락"))
         val cur = Store.current(ctx)!!
-        assertTrue(cur.tcall); assertTrue(!cur.partner)
+        assertTrue(cur.tcall); assertTrue(cur.partner)   // T 전화 + 무료보험 = 제휴 (기사님 설명)
         assertEquals(16000, CallParser.won(cur.fare))
         svc.handleClick(KAKAO, listOf("수락"))
         assertEquals(0, trips().size)                 // 카카오는 버튼만으로는 기록하지 않음
@@ -588,5 +588,14 @@ class FlowTest {
             assertTrue(Store.current(ctx)!!.originRaw.contains("권선종합시장"))
         }
         assertEquals(1, Store.history(ctx).count { "권선종합시장" in it.originRaw })
+    }
+
+    /** 'T 전화' + '무료보험' = 제휴콜 (기사님 화면) / 무료보험이 없는 T 전화는 제휴 아님 */
+    @Test fun kakaoTcallWithFreeInsuranceIsPartner() {
+        svc.handleScreen(KAKAO, listOf("콜 대기", "콜 수요 지도", "리스트 설정", "출발", "도보 646m(약11분 )", "도착", "약 25분 운행",
+            "출발", "화성시병점구 진안동 진안동 431-13", "도착", "♥", "화성시동탄구 산척동 718", "T 전화 | 약 25분 운행",
+            "실제 \n 수익", "복합 | 확정 | 19,200", "콜받도착", "무료보험", "넘기기", "수락"))
+        val c = Store.current(ctx)!!
+        assertTrue(c.tcall); assertTrue(c.partner)
     }
 }
