@@ -384,6 +384,9 @@ object CallParser {
         // 요금 칸이 없으면 "금액: 80000원" 같은 줄에서
         val fare = fields["fare"] ?: listOfNotNull(fields["origin"], fields["dest"], summary).firstNotNullOfOrNull {
             Regex("""금액\s*[:：]\s*([\d,]+\s*원?)""").find(it)?.groupValues?.get(1)
+        } ?: originRaw?.let { o ->
+            // 콜마너 팝업 "42ⓚ용인 처인 김량장동 …" — 출발지 앞 '42ⓚ'(=42K)가 요금
+            Regex("""^\s*(\d{1,3}(?:\.\d)?)\s*[kKⓚⓀ]""").find(o)?.let { "%,d".format((it.groupValues[1].toDouble() * 1000).toInt()) }
         }.orEmpty()
         // 상세배차정보(요금 칸이 있는 화면)만 '배정된 콜'로 본다. "N초 후 자동취소" 같은 확인 화면은 제외
         // 단, "N초 자동배차 중", "자동취소", [거부]/[즉시배차]/[수락] 버튼이 있는 제안·확인 화면은 아직 확정이 아님

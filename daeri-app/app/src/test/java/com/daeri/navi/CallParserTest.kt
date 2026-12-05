@@ -559,5 +559,10 @@ class CallParserTest {
     @Test fun numberLetterMarkBeforeAddress() {
         val c = CallParser.candidates("42ⓚ용인 처인 김량장동 우림다방")
         assertEquals("용인 처인 김량장동 우림다방", c.first())
+        // 팝업 전체: 앞의 42ⓚ 는 요금 42,000원
+        val call = CallParser.parse(listOf("일반배차", "출발지", "42ⓚ용인 처인 김량장동 우림다방", "도착지", "평택 이충동 반지마을주공1단지아파트", "추가", "정보", "배차받기", "닫기"), "콜마너")
+        assertNotNull(call)
+        assertEquals(42000, CallParser.won(call!!.fare))
+        assertEquals("용인 처인 김량장동 우림다방", call.originQueries.first())
     }
 }
