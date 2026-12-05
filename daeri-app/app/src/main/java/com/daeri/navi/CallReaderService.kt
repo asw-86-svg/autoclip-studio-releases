@@ -64,14 +64,9 @@ class CallReaderService : AccessibilityService() {
                 } else if (partner && l.startsWith(mark)) {
                     sb.append(mark)
                     val st = sb.length
-                    // 꿀콜이라 말풍선이 빨간색이면 빨간 글자가 안 보인다 → 노란 동그라미 안에 검은 '제'
-                    if (red) {
-                        sb.append(" 제")
-                        sb.setSpan(CircleTag(0xFFFFC400.toInt(), 0xFF000000.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    } else {
-                        sb.append("(제)")
-                        sb.setSpan(android.text.style.ForegroundColorSpan(0xFFFF3B30.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
+                    // 제휴: 파란·빨간 말풍선 모두 노란 동그라미 안에 검은 '제' (기사님: 노란색 제로 통일)
+                    sb.append(" 제")
+                    sb.setSpan(CircleTag(0xFFFFC400.toInt(), 0xFF000000.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.append(l.removePrefix(mark))
                 } else sb.append(l)
             }
