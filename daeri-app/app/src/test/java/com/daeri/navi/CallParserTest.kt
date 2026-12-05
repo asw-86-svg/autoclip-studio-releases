@@ -546,4 +546,12 @@ class CallParserTest {
         assertEquals("수지죽전노브랜드앞", c.originQueries.first())
         assertTrue(c.originQueries.none { "풍산" in it })
     }
+
+    /** "한강로2가"는 동 이름 — "한강로 2"(도로 번호)로 찾으면 안 된다 */
+    @Test fun roadNumberGaIsDong() {
+        val c = CallParser.candidates("서울 용산구 한강로2가 용산푸르지오써밋아파트")
+        assertTrue(c.toString(), c.none { it.endsWith("한강로 2") })
+        assertTrue(c.toString(), c.any { "한강로2가" in it && "용산푸르지오써밋" in it })
+        assertTrue(CallParser.candidates("서울 중구 을지로 100").any { it.endsWith("을지로 100") })
+    }
 }
