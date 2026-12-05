@@ -598,4 +598,12 @@ class FlowTest {
         val c = Store.current(ctx)!!
         assertTrue(c.tcall); assertTrue(c.partner)
     }
+
+    /** 5분 전에 본 같은 금액 콜은 배정 화면(카드 없이 자동수락된 다른 콜)으로 기록하지 않는다 */
+    @Test fun kakaoAssignedOldSameFareNotRecorded() {
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "인계동 헤이헤어살롱 인계점", "경기 수원 팔달구 매산로 3", listOf("인계동 헤이헤어살롱 인계점"),
+            listOf("경기 수원 팔달구 매산로 3"), "20,800", pkg = KAKAO, capturedAt = System.currentTimeMillis() - 5 * 60_000L))
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "20,800", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
+        assertEquals(0, trips().size)
+    }
 }

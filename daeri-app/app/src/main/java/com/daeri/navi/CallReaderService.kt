@@ -221,8 +221,9 @@ class CallReaderService : AccessibilityService() {
         val cur = Store.current(this)
         val now = System.currentTimeMillis()
         if (fare > 0) {
-            // 최근 15분 안에 본 같은 앱·같은 금액 콜이 딱 하나일 때만 (2만원처럼 흔한 금액은 여러 개일 수 있다 → 엉뚱한 콜 기록 방지)
-            val same = Store.history(this).filter { it.pkg == pkg && now - it.capturedAt < 15 * 60_000L && CallParser.won(it.fare) == fare }
+            // 최근 3분 안에 본 같은 앱·같은 금액 콜이 딱 하나일 때만. 실제로 잡으면 카드를 보고 몇 초 안에 배정 화면이 뜬다
+            // (귀가지원콜 자동수락처럼 카드 없이 배정되는 콜에, 한참 전에 본 같은 금액 콜이 잘못 기록되지 않게)
+            val same = Store.history(this).filter { it.pkg == pkg && now - it.capturedAt < 3 * 60_000L && CallParser.won(it.fare) == fare }
             if (same.size != 1) {
                 status("⚠️ 배정 완료 화면 ${"%,d".format(fare)}원: 같은 금액 콜이 ${if (same.isEmpty()) "없어" else "${same.size}개라 어느 건지 몰라"} 기록 안 함")
                 return
@@ -233,7 +234,8 @@ class CallReaderService : AccessibilityService() {
             status("🚗 ${h.source} 배정 완료 화면 ${"%,d".format(fare)}원 → 받은 콜 목록에서 찾아 기록: ${h.originDisplay} → ${h.destDisplay}")
             return
         }
-        if (cur == null || cur.pkg != pkg || now - cur.capturedAt > 3 * 60_000L) { status("⚠️ 배정 완료 화면 주소·금액을 못 읽고 최근 콜도 없어 기록 안 함"); return }
+        // 주소도 금액도 못 읽었으면 방금(1분 안) 본 콜일 때만
+        if (cur == null || cur.pkg != pkg || now - cur.capturedAt > 60_000L) { status("⚠️ 배정 완료 화면 주소·금액을 못 읽고 1분 안에 본 콜도 없어 기록 안 함"); return }
         acceptCurrent(pkg, "배정 완료 화면"); guessedKey = cur.key
         status("⚠️ 배정 완료 화면 주소를 못 읽어 방금 콜로 기록")
     }
