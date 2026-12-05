@@ -127,7 +127,18 @@ class CallReaderService : AccessibilityService() {
     private val calcThread = android.os.HandlerThread("daeri-bubble").apply { start() }
     private val calc = Handler(calcThread.looper)
     @Volatile private var pendingAt = 0L
-    private val scanTask = Runnable { pendingAt = 0L; scan() }
+    /**
+     * 이벤트로 읽을 때는 바뀐 창만 읽는다 (분할 화면: 한쪽 앱의 1초마다 바뀌는 '남은시간' 때문에 양쪽 창을 매번 통째로 읽느라
+     * 새 콜카드 읽기가 늦어지던 것). 새 창·팝업이 뜨거나 어느 창인지 모르면 전부. 0.5초 안전망은 언제나 전부.
+     */
+    private val dirtyWins = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    @Volatile private var dirtyAll = true
+    private val scanTask = Runnable {
+        pendingAt = 0L
+        val only: Set<Int>? = if (dirtyAll) null else HashSet(dirtyWins)
+        dirtyAll = false; dirtyWins.clear()
+        scan(only)
+    }
 
     /**
      * 안전망: 이벤트가 안 와도 0.5초마다 화면에 떠 있는 대리 앱 창을 다시 읽는다.
@@ -179,6 +190,7 @@ class CallReaderService : AccessibilityService() {
                 runCatching { event.source?.let { collect(it, words, 0, intArrayOf(0)) } }
                 bg.post { handleClick(pkg, words) }
             }
+            dirtyAll = true
             schedule(450L)
             return
         }
@@ -186,11 +198,13 @@ class CallReaderService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             if (pkg != null) readNotification(event, pkg)
             // 대리 앱 알림이 오면 콜 카드가 같이 뜨는 경우가 많다 → 바로 화면도 읽기
+            dirtyAll = true
             schedule(0L)
             return
         }
         // 새 화면·팝업이 뜨면 바로(기다림 없이), 화면 안 내용이 바뀌는 건 모아서 0.15초에 한 번
         val windowChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        if (windowChange || event.windowId < 0) dirtyAll = true else dirtyWins += event.windowId
         schedule(if (windowChange) 0L else 150L)
     }
 
@@ -314,16 +328,17 @@ class CallReaderService : AccessibilityService() {
     private fun status(msg: String) = Store.setStatus(this, "${hm.format(java.util.Date())} $msg")
 
     /** 뒤쪽 스레드에서 실행 */
-    private fun scan() {
-        try { scanInner() } catch (e: Throwable) { status("⚠️ 읽기 오류: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}") }
+    private fun scan(only: Set<Int>? = null) {
+        try { scanInner(only) } catch (e: Throwable) { status("⚠️ 읽기 오류: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}") }
     }
 
-    private fun scanInner() {
+    private fun scanInner(only: Set<Int>? = null) {
         // 지금 화면 + 다른 앱 위에 떠 있는 팝업 창까지 모두 읽는다
         val roots = LinkedHashMap<Int, AccessibilityNodeInfo>()
         runCatching { rootInActiveWindow?.let { roots[it.windowId] = it } }
         runCatching { windows.forEach { w -> w.root?.let { r -> roots.putIfAbsent(r.windowId, r) } } }
         for (root in roots.values) {
+            if (only != null && root.windowId !in only) continue
             val pkg = root.packageName?.toString().orEmpty()
             if (pkg.isEmpty() || pkg == packageName || pkg in IGNORE_PKGS) continue
             if (!isCallApp(pkg)) continue
@@ -344,6 +359,7 @@ class CallReaderService : AccessibilityService() {
 
     /** 앱(창)마다 마지막으로 본 콜 — 다른 창에 계속 떠 있는 예전 카드가 '지금 콜'을 계속 뺏어 가지 않게 */
     private val lastKeyByPkg = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastDumpShape = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val REJECT_WORDS = setOf("거부", "거절", "배차취소", "취소", "넘기기")
     /** 기사님이 [거부]/[배차취소]를 누른 콜 (자동배차 시간이 끝나도 기록 안 함) */
@@ -399,7 +415,10 @@ class CallReaderService : AccessibilityService() {
             val joined = texts.joinToString("\n")
             val looks = CallParser.looksLikeCall(joined)
             // 그림 이름도 같이 남긴다 (〔그림〕 줄) — 글자로 안 읽히는 표시를 찾을 때 씀
-            Store.addDump(this, appName(pkg), texts + screenImages.map { if ('#' in it) "〔칸〕 $it" else "〔그림〕 $it" })
+            // 같은 창에 숫자만 바뀐 같은 화면이면 읽기 기록 파일을 다시 열지 않는다 (분할 화면에서 매번 열고 저장하느라 느려지던 것)
+            val dump = texts + screenImages.map { if ('#' in it) "〔칸〕 $it" else "〔그림〕 $it" }
+            val shape = dump.joinToString("\n").replace(Regex("""\d+"""), "#")
+            if (lastDumpShape.put(win, shape) != shape) Store.addDump(this, appName(pkg), dump)
             screenImages = emptyList()
             // "취소 되었습니다", "오더거부 성공" → 방금 자동배차로 넣은 기록 빼기
             val n = joined.replace(Regex("""\s+"""), "")
