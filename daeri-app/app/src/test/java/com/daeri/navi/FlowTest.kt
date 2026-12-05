@@ -574,4 +574,19 @@ class FlowTest {
         svc.handleClick(IDRIVE, listOf("운행 시작"))
         assertEquals(t0.startAt, trips().single().startAt)
     }
+
+    /** 같은 앱의 두 창(뒤 창에 예전 콜, 앞 창에 새 카드): 매번 읽어도 지금 콜이 왔다 갔다 하지 않고 새 카드에 말풍선 */
+    @Test fun twoWindowsSameAppDoNotPingPong() {
+        val back = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 500m / 약 8분", "수원시 영통구", "영통동 토야주차장",
+            "화성시 병점구", "병점노을3로 8", "약 18분 운행", "카드 | 확정", "실제수익", "20,000")
+        val front = listOf("콜 대기", "콜 수요 지도", "리스트 설정", "출발", "도보 7.6km(약151분 )", "도착", "약 11분 운행",
+            "출발", "수원시권선구 권선동 수원권선종합시장 민영 주차장", "도착", "♥", "화성시병점구 진안동 정엄빌딩", "T 전화 | 약 11분 운행",
+            "실제 \n 수익", "현금 | 확정 | 16,000", "콜받도착", "무료보험", "닫기", "수락")
+        repeat(3) {
+            svc.handleScreen(KAKAO, back, "$KAKAO#1")
+            svc.handleScreen(KAKAO, front, "$KAKAO#2")
+            assertTrue(Store.current(ctx)!!.originRaw.contains("권선종합시장"))
+        }
+        assertEquals(1, Store.history(ctx).count { "권선종합시장" in it.originRaw })
+    }
 }

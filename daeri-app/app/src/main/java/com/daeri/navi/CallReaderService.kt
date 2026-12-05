@@ -341,7 +341,7 @@ class CallReaderService : AccessibilityService() {
             if (imgs.any { isTakMark(it) }) texts += "탁"
             // 한 창에서 콜을 읽었다고 멈추지 않고 나머지 창도 읽는다.
             // (분할 화면에 대리 앱 두 개를 띄우면, 위쪽 앱에 떠 있는 콜 때문에 아래쪽 앱의 새 콜카드를 못 읽던 것 — 기사님: 콜카드 씹힘)
-            handleScreen(pkg, texts)
+            handleScreen(pkg, texts, "$pkg#${root.windowId}")
         }
     }
 
@@ -396,7 +396,8 @@ class CallReaderService : AccessibilityService() {
     }
 
     /** 대리 앱 화면 한 장의 글자를 처리. true = 이번 읽기는 여기서 끝 */
-    internal fun handleScreen(pkg: String, texts: List<String>): Boolean {
+    /** win = 읽은 창 이름 (같은 앱의 목록 창과 카드 창을 따로 기억하려고). 모르면 앱 이름 */
+    internal fun handleScreen(pkg: String, texts: List<String>, win: String = pkg): Boolean {
         run {
             val joined = texts.joinToString("\n")
             val looks = CallParser.looksLikeCall(joined)
@@ -438,7 +439,8 @@ class CallReaderService : AccessibilityService() {
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)
             // 분할 화면의 다른 창에 계속 떠 있는 예전 카드: 이미 읽은 것이니 지금 콜을 바꾸지 않는다 (배정 화면이면 아래로 가서 기록)
-            val prevInApp = lastKeyByPkg.put(pkg, call.key)
+            // 창마다 따로 (카카오는 콜 대기 목록 창 위에 콜 카드 창이 따로 뜬다 — 앱 하나로 기억하면 두 창이 서로 '새 콜'로 번갈아 뺏음)
+            val prevInApp = lastKeyByPkg.put(win, call.key)
             if (cur != null && call.key != cur.key && prevInApp == call.key &&
                 (!call.accepted || Store.history(this).any { it.key == call.key && it.accepted })) return false
             if (call.key == cur?.key && call.accepted && !cur.accepted) {
