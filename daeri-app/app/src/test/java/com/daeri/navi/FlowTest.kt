@@ -556,4 +556,22 @@ class FlowTest {
         svc.handleScreen(KAKAO, listOf("운행중", "수원시 팔달구 인계로166번길 47-17", "화성시 수영로 61-7", "카드 | 확정", "20,000"))
         assertEquals(0, trips().size)
     }
+
+    /** 운행 시작·종료 버튼 → 잡은 기록에 실제 운행 시각 */
+    @Test fun driveStartEndRecorded() {
+        svc.handleScreen(IDRIVE, listOf("13초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "즉시배차", "바로 배차됩니다", "거부"))
+        svc.handleClick(IDRIVE, listOf("즉시배차", "바로 배차됩니다"))
+        svc.handleClick(IDRIVE, listOf("운행 시작"))
+        val t0 = trips().single()
+        assertTrue(t0.startAt > 0 && t0.endAt == 0L)
+        // '완료' 탭(목록 이름)은 종료가 아님
+        svc.handleClick(IDRIVE, listOf("완료"))
+        assertEquals(0L, trips().single().endAt)
+        svc.handleClick(IDRIVE, listOf("완료처리"))
+        assertTrue(trips().single().endAt >= t0.startAt)
+        // 이미 끝난 기록에 다시 시작은 안 들어감
+        svc.handleClick(IDRIVE, listOf("운행 시작"))
+        assertEquals(t0.startAt, trips().single().startAt)
+    }
 }

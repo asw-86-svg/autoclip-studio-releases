@@ -113,7 +113,7 @@ object CallParser {
     private val JIBUN = Regex("""([가-힣][가-힣0-9]*(?:동|리|가))\s?(\d+(?:-\d+)?)""")
     private val PRICE = Regex("""^\d{1,3}(,\d{3})+\s*원?$""")
 
-    private fun norm(s: String) = s.replace(Regex("""\s+"""), "")
+    internal fun norm(s: String) = s.replace(Regex("""\s+"""), "")
 
     /**
      * 앱마다 한글을 다르게 저장한다. 콜마너는 자모가 분리된 형태(NFD)라 화면엔 같아 보여도

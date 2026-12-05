@@ -119,7 +119,11 @@ object Store {
         val tcall: Boolean = false,
         /** 원천징수 3.3% (업체가 떼고 주는 세금) — 지출에 들어감 */
         val tax: Int = 0,
+        /** 실제 운행 시작·종료 시각 (대리 앱의 운행 시작·종료 버튼/화면을 읽어 기록, 모르면 0) */
+        val startAt: Long = 0L, val endAt: Long = 0L,
     ) {
+        /** 실제 운행 시간(분). 시작·종료를 둘 다 알 때만, 아니면 0 */
+        val driveMin get() = if (startAt > 0 && endAt > startAt) ((endAt - startAt + 30_000) / 60_000).toInt() else 0
         val isTakson get() = kind == "탁송"
         val income get() = fare + viaFee + tip
         val expense get() = commission + insurance + transport + tax
@@ -149,6 +153,7 @@ object Store {
                     o.optBoolean("ok", true), o.optString("pkg"), o.optString("kind"),
                     o.optString("recvArea"), o.optDouble("recvLat", 0.0), o.optDouble("recvLng", 0.0),
                     o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"), o.optBoolean("home"), o.optBoolean("tcall"), o.optInt("tax"),
+                    o.optLong("startAt"), o.optLong("endAt"),
                 ) else {
                     // 예전 형식(수입/지출/제목)에서 옮기기
                     val title = o.optString("title")
@@ -172,6 +177,8 @@ object Store {
         if (t.tcall) put("tcall", true)
         if (t.homeCall) put("home", true)
         if (t.tax > 0) put("tax", t.tax)
+        if (t.startAt > 0) put("startAt", t.startAt)
+        if (t.endAt > 0) put("endAt", t.endAt)
         if (t.recvArea.isNotEmpty() || t.recvLat != 0.0) { put("recvArea", t.recvArea); put("recvLat", t.recvLat); put("recvLng", t.recvLng) }
     }
 
@@ -374,6 +381,18 @@ object Store {
             if (tr.any { it.callKey == key && it.recvLat == 0.0 })
                 saveTrips(ctx, tr.map { if (it.callKey == key && it.recvLat == 0.0) it.copy(recvArea = area, recvLat = lat, recvLng = lng) else it })
         }
+    }
+
+    /**
+     * 운행 시작·종료 기록: 그 앱으로 최근 8시간 안에 잡은 기록 중 아직 끝나지 않은 가장 최근 것에 시각을 넣는다.
+     * start = true 면 시작(이미 있으면 그대로), false 면 종료(시작이 없으면 종료만). 넣었으면 그 기록
+     */
+    fun markDrive(ctx: Context, pkg: String, program: String, start: Boolean, at: Long = System.currentTimeMillis()): Trip? = synchronized(tripLock) {
+        val t = trips(ctx).filter { (it.pkg == pkg || (it.pkg.isEmpty() && it.program == program)) && at - it.time in 0..8 * 3600_000L && it.endAt == 0L }
+            .maxByOrNull { it.time } ?: return null
+        val n = if (start) { if (t.startAt > 0) return null; t.copy(startAt = at) } else t.copy(endAt = at, startAt = t.startAt)
+        upsertTrip(ctx, n)
+        n
     }
 
     fun upsertTrip(ctx: Context, t: Trip) = synchronized(tripLock) { saveTrips(ctx, trips(ctx).filter { it.id != t.id } + t) }

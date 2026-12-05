@@ -32,7 +32,7 @@ class ScreenshotTest {
         Store.upsertTrip(ctx, Store.Trip(
             id = 1L, time = now, origin = "인계동 포포인츠 바이 쉐라톤 수원", dest = "경기 수원 영통구 망포동 힐스테이트영통아파트",
             program = "카카오대리", fare = 16800, commission = 0, callKey = "k1", recvArea = "수원시 팔달구 인계동",
-            pkg = "com.kakao.driver", rec = true,
+            pkg = "com.kakao.driver", rec = true, startAt = now + 5 * 60_000, endAt = now + 27 * 60_000,
         ))
         Store.upsertTrip(ctx, Store.Trip(id = 4L, time = now - 1_800_000L, origin = "구월동 인천문화예술회관 공영주차장", dest = "경기 오산시 갈곶동 힐스테이트오산더퍼스트아파트",
             program = "카카오대리", fare = 47200, callKey = "k4", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "남동구 구월동"))

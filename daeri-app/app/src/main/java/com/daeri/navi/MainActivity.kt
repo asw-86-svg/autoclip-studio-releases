@@ -1535,6 +1535,7 @@ class MainActivity : Activity() {
             if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
             addView(line("도착", red, t.dest.ifEmpty { "-" }))
             if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 11f, grey).apply { setPadding(0, dp(2), 0, 0) })
+            driveLine(t)?.let { addView(text(it, 11f, 0xFF7FD4A0.toInt(), bold = true).apply { setPadding(0, dp(2), 0, 0) }) }
           }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
           // 지도 버튼: 누르면 이 기록의 출발지·도착지 지도 (카드의 다른 곳을 누르면 수정)
           addView(android.widget.ImageView(this@MainActivity).apply {
@@ -1861,7 +1862,7 @@ class MainActivity : Activity() {
                 commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode, tax = v(tax),
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
-                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false,
+                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false, startAt = t?.startAt ?: 0L, endAt = t?.endAt ?: 0L,
             ))
             toast(if (t != null && !t.confirmed) "운행일지에 추가했어요" else "저장했어요")
             go(editBack)
@@ -2766,12 +2767,25 @@ class MainActivity : Activity() {
         }
         // 지출 내역: 톨비·수수료·보험료·원천징수 합계 (0원인 건 빼고)
         if (list.isNotEmpty()) {
+            // 실제 운행 시간 합계 (시작·종료를 둘 다 읽은 기록만)
+            val dm = list.sumOf { it.driveMin }
+            if (dm > 0) addView(text("⏱ 실제 운행 ${dm / 60}시간 ${dm % 60}분 (${list.count { it.driveMin > 0 }}콜)" +
+                list.filter { it.driveMin > 0 }.let { l -> " · 시간당 ${won((l.sumOf { it.net } * 60L / l.sumOf { it.driveMin }).toInt())}원" }, 12f, 0xFF7FD4A0.toInt())
+                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) })
             val parts = listOf("🛣 톨비" to list.sumOf { it.transport }, "수수료" to list.sumOf { it.commission },
                 "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax }).filter { it.second > 0 }
             if (parts.isNotEmpty()) addView(text(parts.joinToString(" · ") { "${it.first} ${won(it.second)}" }, 12f, 0xFFE8A0A0.toInt())
                 .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) })
         }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
+    }
+
+    /** "⏱ 운행 20:50 ~ 21:25 (35분)" — 대리 앱에서 읽은 실제 운행 시각. 모르면 null */
+    private fun driveLine(t: Store.Trip): String? {
+        if (t.startAt == 0L && t.endAt == 0L) return null
+        val hm = SimpleDateFormat("HH:mm", Locale.KOREA)
+        return "⏱ 운행 " + (if (t.startAt > 0) hm.format(Date(t.startAt)) else "?") + " ~ " + (if (t.endAt > 0) hm.format(Date(t.endAt)) else "운행 중") +
+            if (t.driveMin > 0) " (${t.driveMin}분)" else ""
     }
 
     private fun confirm(msg: String, onYes: () -> Unit) {

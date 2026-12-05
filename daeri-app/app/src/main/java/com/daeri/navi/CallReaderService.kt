@@ -367,12 +367,32 @@ class CallReaderService : AccessibilityService() {
         // [넘기기][단독배정 확인] 두 버튼이 든 줄 전체가 눌린 걸로 오면 어느 쪽인지 알 수 없다 → 수락으로 보지 않는다
         // 카카오는 버튼을 눌러도 다른 기사에게 먼저 가거나 넘길 수 있다 → 버튼으로는 기록하지 않고 '배정 완료' 화면이 떴을 때만 기록
         //   (기사님: 잡지 않은 프로 단독배정 콜이 자동운행기록에 들어옴. 실제로 잡은 콜은 전부 '배정 완료 화면'으로 기록되고 있었음)
+        // 운행 시작·종료 버튼 → 잡은 기록에 실제 운행 시각
+        when {
+            n.size <= 3 && n.any { w -> START_WORDS.any { it == w } } -> driveMark(pkg, true, "버튼 ${words.firstOrNull().orEmpty()}")
+            n.size <= 3 && n.any { w -> END_WORDS.any { it == w } } -> driveMark(pkg, false, "버튼 ${words.firstOrNull().orEmpty()}")
+        }
+        // 운행 중일 때 누른 버튼은 이름을 기록에 남긴다 (앱마다 다른 시작·종료 버튼 이름을 찾으려고)
+        if (n.size in 1..3 && n.all { it.length in 2..12 } && Store.trips(this).any { it.pkg == pkg && System.currentTimeMillis() - it.time < 8 * 3600_000L && it.endAt == 0L })
+            status("👆 ${appName(pkg)} 버튼: ${words.joinToString(" / ").take(40)}")
         if (accept && !reject && "kakao" !in pkg.lowercase()) acceptCurrent(pkg, "수락 버튼")
         else if (reject) Store.current(this)?.takeIf { it.pkg == pkg }?.let { cur ->
             rejectedKeys += cur.key
             // 이미 자동운행기록에 들어갔으면(10분 안) 뺀다
             if (cur.accepted) cancelCurrent(pkg)
         }
+    }
+
+    /** 운행 시작으로 보는 버튼·화면 글자 (띄어쓰기 없이). 앱마다 확인하며 늘려 간다 */
+    private val START_WORDS = listOf("운행시작", "운행개시", "운행시작하기", "고객탑승", "탑승완료", "픽업완료", "출발처리", "운행출발")
+    /** 운행 종료로 보는 버튼·화면 글자. '완료' 한 글자는 목록 탭 이름과 같아서 빼 둠 */
+    private val END_WORDS = listOf("운행종료", "운행완료", "완료처리", "도착완료", "하차완료", "운행종료하기", "운행끝")
+
+    private fun driveMark(pkg: String, start: Boolean, why: String) {
+        val t = Store.markDrive(this, pkg, Store.programName(appName(pkg)), start) ?: return
+        val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA)
+        status(if (start) "⏱ 운행 시작 ${hm.format(java.util.Date(t.startAt))} ($why): ${t.origin}"
+               else "🏁 운행 종료 ${hm.format(java.util.Date(t.endAt))}" + (if (t.driveMin > 0) " · ${t.driveMin}분" else "") + " ($why): ${t.origin}")
     }
 
     /** 대리 앱 화면 한 장의 글자를 처리. true = 이번 읽기는 여기서 끝 */
@@ -393,6 +413,9 @@ class CallReaderService : AccessibilityService() {
                 }
             }
             if (CANCEL_WORDS.any { it in n }) cancelCurrent(pkg)
+            // 카카오 '운행 중' 화면 = 운행 시작, '운행 완료'·'결제 완료' 화면 = 운행 종료
+            if (texts.any { CallParser.norm(it) == "운행중" } && ("운행종료" in n || "도착지" in n || "경유지" in n)) driveMark(pkg, true, "운행 중 화면")
+            if (texts.any { CallParser.norm(it).let { t -> t == "운행완료" || t == "결제완료" || t == "운행이완료되었습니다" } }) driveMark(pkg, false, "운행 완료 화면")
             // 카카오 '배정 완료' 화면인데 주소를 못 읽었으면: 방금 본 같은 앱 콜을 '수락'으로 (확실한 배정 화면 글자일 때만)
             val assignedScreen = "배정완료" in n && ("고객과통화" in n || "도착알림" in n || "고객과메시지" in n)
             if (!looks) { if (assignedScreen) acceptAssigned(pkg, texts); return false }

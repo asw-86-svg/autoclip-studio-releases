@@ -321,4 +321,10 @@ class StoreTest {
         assertEquals(trips0, Store.trips(ctx).size)               // 운행일지는 그대로
         with(Store) { ctx.callKeepDays = 0 }
     }
+
+    @Test fun `운행 시각 저장과 운행 분`() {
+        Store.upsertTrip(ctx, Store.Trip(id = 9911, time = now, origin = "가", dest = "나", fare = 30000, startAt = now + 60_000, endAt = now + 36 * 60_000))
+        val t = Store.trips(ctx).first { it.id == 9911L }
+        assertEquals(now + 60_000, t.startAt); assertEquals(35, t.driveMin)
+    }
 }
