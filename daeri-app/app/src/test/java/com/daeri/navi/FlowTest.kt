@@ -540,4 +540,20 @@ class FlowTest {
         idleAll()
         assertTrue(Store.history(ctx).first { "화양동" in it.originRaw }.honey)
     }
+
+    /** 같은 금액(20,000) 콜을 최근에 두 개 봤으면 배정 화면 금액만으로는 어느 건지 몰라 기록하지 않는다 */
+    @Test fun kakaoAssignedAmbiguousFareNotRecorded() {
+        svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 300m / 약 5분", "인계동", "아우라더그릴 주차장",
+            "경기 화성시 병점구", "수영로 61-7", "약 20분 운행", "카드 | 확정", "실제수익", "20,000"))
+        svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 500m / 약 8분", "수원시 영통구", "영통동 토야주차장",
+            "화성시 병점구", "병점노을3로 8", "약 18분 운행", "카드 | 확정", "실제수익", "20,000"))
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "20,000", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
+        assertEquals(0, trips().size)
+    }
+
+    /** 배정 버튼이 없는 화면의 '배정완료'·'운행중' 글자(내역·목록)로는 수락이 되지 않는다 */
+    @Test fun kakaoHistoryWordIsNotAssigned() {
+        svc.handleScreen(KAKAO, listOf("운행중", "수원시 팔달구 인계로166번길 47-17", "화성시 수영로 61-7", "카드 | 확정", "20,000"))
+        assertEquals(0, trips().size)
+    }
 }

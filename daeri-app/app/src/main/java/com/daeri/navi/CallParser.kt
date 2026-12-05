@@ -404,6 +404,9 @@ object CallParser {
     private fun parseKakao(lines: List<String>, source: String): CallInfo? {
         val start = lines.indexOfFirst { norm(it).startsWith("배정완료") || norm(it) == "운행중" }
         if (start < 0) return null
+        // 진짜 배정 화면일 때만 (고객과 통화·메시지·도착알림·배정취소 버튼이 있어야) — 목록·내역 화면의 '배정완료' 글자로 '수락'이 되지 않게
+        val all = lines.joinToString("") { norm(it) }
+        if (listOf("고객과통화", "고객과메시지", "도착알림", "배정취소", "운행종료", "운행완료").none { it in all }) return null
         val body = ArrayList<String>()
         var fare = ""
         var bodyDone = false

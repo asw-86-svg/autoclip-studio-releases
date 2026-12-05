@@ -226,9 +226,14 @@ class CallReaderService : AccessibilityService() {
         val cur = Store.current(this)
         val now = System.currentTimeMillis()
         if (fare > 0) {
-            if (cur != null && cur.pkg == pkg && CallParser.won(cur.fare) == fare) { acceptCurrent(pkg, "배정 완료 화면 ${"%,d".format(fare)}원"); guessedKey = cur.key; return }
-            val h = Store.history(this).firstOrNull { it.pkg == pkg && now - it.capturedAt < 30 * 60_000L && CallParser.won(it.fare) == fare }
-            if (h == null) { status("⚠️ 배정 완료 화면 ${"%,d".format(fare)}원: 받은 콜 목록에 같은 금액 콜이 없어 기록 안 함"); return }
+            // 최근 15분 안에 본 같은 앱·같은 금액 콜이 딱 하나일 때만 (2만원처럼 흔한 금액은 여러 개일 수 있다 → 엉뚱한 콜 기록 방지)
+            val same = Store.history(this).filter { it.pkg == pkg && now - it.capturedAt < 15 * 60_000L && CallParser.won(it.fare) == fare }
+            if (same.size != 1) {
+                status("⚠️ 배정 완료 화면 ${"%,d".format(fare)}원: 같은 금액 콜이 ${if (same.isEmpty()) "없어" else "${same.size}개라 어느 건지 몰라"} 기록 안 함")
+                return
+            }
+            val h = same.first()
+            if (cur != null && cur.key == h.key) { acceptCurrent(pkg, "배정 완료 화면 ${"%,d".format(fare)}원"); guessedKey = cur.key; return }
             Store.setCurrent(this, h.copy(accepted = true)); guessedKey = h.key
             status("🚗 ${h.source} 배정 완료 화면 ${"%,d".format(fare)}원 → 받은 콜 목록에서 찾아 기록: ${h.originDisplay} → ${h.destDisplay}")
             return
