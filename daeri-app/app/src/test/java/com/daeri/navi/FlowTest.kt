@@ -632,4 +632,18 @@ class FlowTest {
         val ended = Store.trips(ctx).filter { it.id in 501L..503L && it.endAt > 0 }
         assertEquals(listOf(502L), ended.map { it.id })
     }
+
+    /** 기사님 화면: 경유 있는 배정 완료 (인계동 하운드호텔 → 상현동 경유 → 용산푸르지오써밋 57,600) */
+    @Test fun kakaoAssignedWithVia() {
+        val before = trips().size
+        // 창 읽는 순서에 따라 '배정 완료'가 맨 끝에 오는 경우 (1.26에서는 이때 주소를 못 읽었음)
+        svc.handleScreen(KAKAO, listOf("인계동", "하운드호텔", "상현동 경유", "서울 용산구 한강로2가", "용산푸르지오써밋아파트",
+            "카드 | 확정", "57,600", "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴"))
+        val t = trips().firstOrNull { it.fare == 57600 }
+        assertTrue(t != null)
+        assertTrue("하운드호텔" in t!!.origin)
+        assertTrue("용산" in t.dest)
+        assertTrue("상현동" in t.via)
+        assertEquals(before + 1, trips().size)
+    }
 }
