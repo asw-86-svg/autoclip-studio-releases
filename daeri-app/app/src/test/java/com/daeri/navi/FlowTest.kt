@@ -606,4 +606,30 @@ class FlowTest {
         svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "카드 | 확정", "20,800", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"))
         assertEquals(0, trips().size)
     }
+
+    /** 기사님 기록 23:44: 뒤에 남아 있던 예전 배정 화면(주소 먼저, '배정 완료'는 맨 끝)을 읽어도 같은 금액의 다른 콜(헤이헤어살롱)을 기록하지 않는다 */
+    @Test fun kakaoStackedAssignedScreenWithTitleLast() {
+        val old = CallInfo("카카오T 대리", "진안동 삼성우리요양병원", "경기 수원 영통구 매탄동 영통구청", listOf("진안동 삼성우리요양병원"),
+            listOf("경기 수원 영통구 매탄동 영통구청"), "20,800", pkg = KAKAO, accepted = true, capturedAt = System.currentTimeMillis() - 30 * 60_000L)
+        Store.setCurrent(ctx, old)
+        val before = trips().size
+        svc.handleScreen(KAKAO, listOf("프로 단독배정", "출발", "인계동 헤이헤어살롱 인계점", "도착", "♥", "경기 수원 팔달구 매산로 3", "약 10분 운행",
+            "실제 \n 수익", "카드 | 확정 | 20,800", "콜밭도착", "넘기기", "단독배정 수락"))
+        svc.handleScreen(KAKAO, listOf("진안동", "삼성우리요양병원", "경기 수원 영통구 매탄동", "영통구청", "카드 | 확정", "20,800",
+            "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴"), "$KAKAO#9")
+        assertTrue(trips().none { "헤이헤어" in it.origin })
+        assertEquals(before, trips().size)
+    }
+
+    /** '운행 완료' 화면이 여러 번 읽혀도 종료는 한 번, 화면 금액(20,800P)의 기록에 */
+    @Test fun driveEndOnceAndByFare() {
+        val now = System.currentTimeMillis()
+        Store.upsertTrip(ctx, Store.Trip(id = 501, time = now - 40 * 60_000L, origin = "병점동 병점중학교 후문", dest = "능동", program = "카카오대리", fare = 19200, pkg = KAKAO, confirmed = false))
+        Store.upsertTrip(ctx, Store.Trip(id = 502, time = now - 30 * 60_000L, origin = "진안동 삼성우리요양병원", dest = "영통구청", program = "카카오대리", fare = 20800, pkg = KAKAO, confirmed = false, startAt = now - 25 * 60_000L))
+        Store.upsertTrip(ctx, Store.Trip(id = 503, time = now - 20 * 60_000L, origin = "인계동 블룸앤프룻", dest = "어딘가", program = "카카오대리", fare = 18000, pkg = KAKAO, confirmed = false))
+        val done = listOf("20,800P", "카드 자동결제가 완료되었습니다.", "카드결제", "20,800 P", "고객에게 현금을 받지 마세요.", "완료", "운행 완료", "운영센터")
+        repeat(3) { svc.handleScreen(KAKAO, done) }
+        val ended = Store.trips(ctx).filter { it.id in 501L..503L && it.endAt > 0 }
+        assertEquals(listOf(502L), ended.map { it.id })
+    }
 }

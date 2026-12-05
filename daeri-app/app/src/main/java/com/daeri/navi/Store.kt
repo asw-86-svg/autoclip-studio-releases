@@ -387,9 +387,14 @@ object Store {
      * 운행 시작·종료 기록: 그 앱으로 최근 8시간 안에 잡은 기록 중 아직 끝나지 않은 가장 최근 것에 시각을 넣는다.
      * start = true 면 시작(이미 있으면 그대로), false 면 종료(시작이 없으면 종료만). 넣었으면 그 기록
      */
-    fun markDrive(ctx: Context, pkg: String, program: String, start: Boolean, at: Long = System.currentTimeMillis()): Trip? = synchronized(tripLock) {
-        val t = trips(ctx).filter { (it.pkg == pkg || (it.pkg.isEmpty() && it.program == program)) && at - it.time in 0..8 * 3600_000L && it.endAt == 0L }
-            .maxByOrNull { it.time } ?: return null
+    fun markDrive(ctx: Context, pkg: String, program: String, start: Boolean, at: Long = System.currentTimeMillis(), fare: Int = 0): Trip? = synchronized(tripLock) {
+        val all = trips(ctx)
+        // 종료는 한 번 화면이 뜰 때 여러 번 읽히므로, 같은 앱에서 3분 안에 이미 종료를 넣었으면 다시 넣지 않는다
+        // (기사님 기록: '운행 완료' 화면 한 번에 끝나지 않은 기록 세 개가 한꺼번에 종료됨)
+        if (!start && all.any { (it.pkg == pkg || it.program == program) && it.endAt > 0 && at - it.endAt in 0..3 * 60_000L }) return null
+        val open = all.filter { (it.pkg == pkg || (it.pkg.isEmpty() && it.program == program)) && at - it.time in 0..8 * 3600_000L && it.endAt == 0L }
+        // 종료 화면에 금액이 보이면 그 금액의 기록에
+        val t = (if (!start && fare > 0) open.filter { it.fare == fare }.maxByOrNull { it.time } else null) ?: open.maxByOrNull { it.time } ?: return null
         val n = if (start) { if (t.startAt > 0) return null; t.copy(startAt = at) } else t.copy(endAt = at, startAt = t.startAt)
         upsertTrip(ctx, n)
         n

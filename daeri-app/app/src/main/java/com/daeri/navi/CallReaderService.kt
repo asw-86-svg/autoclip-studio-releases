@@ -385,8 +385,8 @@ class CallReaderService : AccessibilityService() {
     /** 운행 종료로 보는 버튼·화면 글자. '완료' 한 글자는 목록 탭 이름과 같아서 빼 둠 */
     private val END_WORDS = listOf("운행종료", "운행완료", "완료처리", "도착완료", "하차완료", "운행종료하기", "운행끝")
 
-    private fun driveMark(pkg: String, start: Boolean, why: String) {
-        val t = Store.markDrive(this, pkg, Store.programName(appName(pkg)), start) ?: return
+    private fun driveMark(pkg: String, start: Boolean, why: String, fare: Int = 0) {
+        val t = Store.markDrive(this, pkg, Store.programName(appName(pkg)), start, fare = fare) ?: return
         val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA)
         status(if (start) "⏱ 운행 시작 ${hm.format(java.util.Date(t.startAt))} ($why): ${t.origin}"
                else "🏁 운행 종료 ${hm.format(java.util.Date(t.endAt))}" + (if (t.driveMin > 0) " · ${t.driveMin}분" else "") + " ($why): ${t.origin}")
@@ -413,7 +413,11 @@ class CallReaderService : AccessibilityService() {
             if (CANCEL_WORDS.any { it in n }) cancelCurrent(pkg)
             // 카카오 '운행 중' 화면 = 운행 시작, '운행 완료'·'결제 완료' 화면 = 운행 종료
             if (texts.any { CallParser.norm(it) == "운행중" } && ("운행종료" in n || "도착지" in n || "경유지" in n)) driveMark(pkg, true, "운행 중 화면")
-            if (texts.any { CallParser.norm(it).let { t -> t == "운행완료" || t == "결제완료" || t == "운행이완료되었습니다" } }) driveMark(pkg, false, "운행 완료 화면")
+            if (texts.any { CallParser.norm(it).let { t -> t == "운행완료" || t == "결제완료" || t == "운행이완료되었습니다" } }) {
+                // "20,800P" 처럼 화면에 보이는 금액 → 그 금액의 기록을 종료
+                val amt = texts.firstNotNullOfOrNull { Regex("""^\s*(\d{1,3}(?:,\d{3})+)\s*P?\s*$""").find(it)?.groupValues?.get(1) }?.let { CallParser.won(it) } ?: 0
+                driveMark(pkg, false, "운행 완료 화면", amt)
+            }
             // 카카오 '배정 완료' 화면인데 주소를 못 읽었으면: 방금 본 같은 앱 콜을 '수락'으로 (확실한 배정 화면 글자일 때만)
             val assignedScreen = "배정완료" in n && ("고객과통화" in n || "도착알림" in n || "고객과메시지" in n)
             if (!looks) { if (assignedScreen) acceptAssigned(pkg, texts); return false }
