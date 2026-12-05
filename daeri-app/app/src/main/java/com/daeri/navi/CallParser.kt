@@ -757,7 +757,8 @@ object CallParser {
             segs.filter { seg -> seg.isNotEmpty() && seg.any { it in '가'..'힣' } && !JUNK_SEG.containsMatchIn(seg) }
                 .let { ok -> ok.firstOrNull { it.count { ch -> ch in '가'..'힣' } >= 4 } ?: ok.maxByOrNull { it.count { ch -> ch in '가'..'힣' } } }
                 // 앞뒤에 붙은 영문 한 글자·"=2" 같은 표시는 뗀다
-                ?.replace(Regex("""^[A-Za-z](?=[가-힣])"""), "")?.replace(Regex("""\s*=\s*\d+\s*$"""), "")
+                // "42ⓚ용인 처인 …"(콜마너 거리·표시 '42ⓚ' → 42k) 처럼 숫자+영문이 붙은 것도
+                ?.replace(Regex("""^\d{0,4}[A-Za-z]{1,2}(?=[가-힣])"""), "")?.replace(Regex("""\s*=\s*\d+\s*$"""), "")
                 ?: segs.first()
         }.split('(').first()
             .replace(Regex("""\s*\d+\s*동\s*$"""), "") // 아파트 동 번호

@@ -554,4 +554,10 @@ class CallParserTest {
         assertTrue(c.toString(), c.any { "한강로2가" in it && "용산푸르지오써밋" in it })
         assertTrue(CallParser.candidates("서울 중구 을지로 100").any { it.endsWith("을지로 100") })
     }
+
+    /** 콜마너 "42ⓚ용인 처인 김량장동 우림다방" — 앞의 '42ⓚ' 표시는 주소가 아니다 */
+    @Test fun numberLetterMarkBeforeAddress() {
+        val c = CallParser.candidates("42ⓚ용인 처인 김량장동 우림다방")
+        assertEquals("용인 처인 김량장동 우림다방", c.first())
+    }
 }
