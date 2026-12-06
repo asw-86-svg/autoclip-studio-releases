@@ -511,6 +511,8 @@ object CallParser {
         // 지도 위 표지판: "약 40분 운행", "도보 10.2km(약203분)"
         if (Regex("""^(약\s*)?\d+(\.\d+)?\s*(분|km|m|시간)(\s*운행)?\s*$""").matches(t) || t.startsWith("도보")) return false
         if (NOT_ADDR.any { it in norm(t) }) return false
+        // 고객 요청 문장 ("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다") — 주소가 아님
+        if ("기사님" in t || Regex("""(니다|세요|해요|주요|바람)[.!~\s]*$""").containsMatchIn(t)) return false
         return t.count { it in '가'..'힣' } >= 3 && t.length >= 4
     }
 

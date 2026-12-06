@@ -646,4 +646,29 @@ class FlowTest {
         assertTrue("상현동" in t.via)
         assertEquals(before + 1, trips().size)
     }
+
+    /** 기사님 화면: 같은 카카오 콜이 두 번 기록됨 (한 번은 출발지에 고객 요청 문장) → 하나만, 출발지는 진짜 주소 */
+    @Test fun kakaoAssignedNoticeLineNotOrigin() {
+        val before = trips().size
+        svc.handleScreen(KAKAO, listOf("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다", "인계동", "빛나는바다 인계점", "경기 수원 영통구 망포동", "영통푸르지오트레시엔",
+            "카드 | 확정", "20,000", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴"), "$KAKAO#3")
+        svc.handleScreen(KAKAO, listOf("배정 완료", "배정취소", "메뉴", "인계동", "빛나는바다 인계점", "경기 수원 영통구 망포동", "영통푸르지오트레시엔",
+            "카드 | 확정", "20,000", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"), "$KAKAO#3")
+        val got = trips().filter { it.fare == 20000 }
+        assertEquals(before + 1, trips().size)
+        assertEquals(1, got.size)
+        assertTrue(got[0].origin, got[0].origin.startsWith("인계동"))
+    }
+
+    /** 같은 앱·같은 도착지·같은 요금이 10분 안에 또 오면 출발지 글자가 달라도 하나로 */
+    @Test fun sameDestFareWithinTenMinutesIsSameCall() {
+        val now = System.currentTimeMillis()
+        val before = trips().size
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "이상한 글자 안내문", "경기 수원 영통구 망포동 영통푸르지오트레시엔", listOf("이상한 글자 안내문"),
+            listOf("경기 수원 영통구 망포동 영통푸르지오트레시엔"), "20,000", pkg = KAKAO, accepted = true, capturedAt = now - 6_000))
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "인계동 빛나는바다 인계점", "경기 수원 영통구 망포동 영통푸르지오트레시엔", listOf("인계동 빛나는바다 인계점"),
+            listOf("경기 수원 영통구 망포동 영통푸르지오트레시엔"), "20,000", pkg = KAKAO, accepted = true, capturedAt = now))
+        assertEquals(before + 1, trips().size)
+        assertTrue(trips().any { it.fare == 20000 && it.origin.startsWith("인계동") })
+    }
 }

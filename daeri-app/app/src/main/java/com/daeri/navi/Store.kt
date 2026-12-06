@@ -443,6 +443,15 @@ object Store {
             abs(it.time - c.capturedAt) < SAME_CALL_MS && it.program == programName(c.source) && it.fare == fare &&
                 it.origin == c.originDisplay && it.dest == c.destDisplay
         }?.let { setStatus(ctx, "ℹ️ 이미 기록된 콜(같은 주소·요금): ${c.originDisplay} → ${c.destDisplay}"); return }
+        // 같은 앱·같은 도착지·같은 요금이 10분 안에 또 들어오면 같은 콜을 다시 읽은 것 (화면을 읽는 순서에 따라 출발지 글자가 달라짐)
+        // → 새로 넣지 않고 출발지만 고친다 (기사님: 출발지에 '5시리즈 또는 BMW 경험 기사님들만…'이 들어간 기록이 하나 더 생김)
+        if (fare > 0 && c.pkg.isNotEmpty() && c.destDisplay.isNotBlank()) list.firstOrNull {
+            !it.confirmed && it.pkg == c.pkg && it.fare == fare && it.dest == c.destDisplay && abs(it.time - c.capturedAt) < 10 * 60_000L
+        }?.let { old ->
+            if (old.origin != c.originDisplay && CallParser.looksLikeAddress(c.originRaw))
+                upsertTrip(ctx, old.copy(origin = c.originDisplay, via = c.via.ifEmpty { old.via }, callKey = c.key))
+            setStatus(ctx, "ℹ️ 이미 기록된 콜(같은 도착지·요금): ${c.originDisplay} → ${c.destDisplay}"); return
+        }
         upsertTrip(ctx, Trip(
             id = c.capturedAt, time = c.capturedAt,
             origin = c.originDisplay, via = c.via, dest = c.destDisplay, program = programName(c.source),
