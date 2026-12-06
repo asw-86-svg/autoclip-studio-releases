@@ -564,5 +564,9 @@ class CallParserTest {
         assertNotNull(call)
         assertEquals(42000, CallParser.won(call!!.fare))
         assertEquals("용인 처인 김량장동 우림다방", call.originQueries.first())
+        // 로지 팝업 (같은 모양, 47k)
+        val logi = CallParser.parse(listOf("일반배차", "출발지", "47ⓚ용인 처인 김량장동 우림다방", "도착지", "평택 이충동 반지마을주공1단지아파트", "추가", "정보", "배차받기", "닫기"), "로지")
+        assertEquals(47000, CallParser.won(logi!!.fare))
+        assertEquals("용인 처인 김량장동 우림다방", logi.originDisplay)
     }
 }
