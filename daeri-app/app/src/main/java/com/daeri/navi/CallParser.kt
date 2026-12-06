@@ -57,8 +57,8 @@ data class CallInfo(
      */
     val roundTrip: Boolean get() = CallParser.ROUND.containsMatchIn((originRaw + " " + destRaw + " " + notes).replace(Regex("""[\u200B\uFE0E\uFE0F]"""), ""))
 
-    /** 카카오T 대리 제휴콜은 꿀 표시를 하지 않는다 (기사님 요청) */
-    val noHoney: Boolean get() = partner && ("kakao" in pkg.lowercase() || source.startsWith("카카오"))
+    /** 카카오T 대리 제휴콜(T전화 콜 포함)은 꿀 표시를 하지 않는다 (기사님 요청) */
+    val noHoney: Boolean get() = (partner || tcall) && ("kakao" in pkg.lowercase() || source.startsWith("카카오"))
     val isTakson: Boolean get() = listOf(originRaw, destRaw, notes, source).any { "탁송" in it } ||
         // 콜마너는 '탁' 표시가 그림이라 글자로 안 읽힌다 → 주소에 톨비 안내(톨포·톨별·톨비)가 있으면 탁송
         // (대리는 손님 차라 톨비 얘기가 없음)

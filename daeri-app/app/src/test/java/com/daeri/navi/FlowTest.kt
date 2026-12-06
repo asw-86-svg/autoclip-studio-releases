@@ -683,5 +683,6 @@ class FlowTest {
         assertTrue(Store.history(ctx).none { it.key == k.key && it.honey })
         assertTrue(!k.copy(pkg = "com.callmaner", source = "콜마너").noHoney)
         assertTrue(!k.copy(partner = false).noHoney)
+        assertTrue(k.copy(partner = false, tcall = true).noHoney)   // T전화 콜도 카카오 제휴
     }
 }
