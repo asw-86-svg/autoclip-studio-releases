@@ -357,6 +357,7 @@ object Store {
 
     /** 꿀콜 표시 저장 (말풍선이 빨간색으로 뜬 탁송 콜) */
     fun setHoney(ctx: Context, key: String) {
+        if (current(ctx)?.takeIf { it.key == key }?.noHoney == true || history(ctx).any { it.key == key && it.noHoney }) return
         current(ctx)?.let { c -> if (c.key == key && !c.honey) p(ctx).edit().putString("current", toJson(c.copy(honey = true)).toString()).apply() }
         val hist = history(ctx)
         if (hist.any { it.key == key && !it.honey }) { writeHistory(ctx, hist.map { if (it.key == key) it.copy(honey = true) else it }); onChange?.invoke() }

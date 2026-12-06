@@ -612,7 +612,7 @@ class CallReaderService : AccessibilityService() {
         }
         timeLines = quick
         // 대리 꿀콜도 카드의 운행 시간으로 바로 판단 (기록·저장은 아래 계산에서)
-        bubbleRed = !call.isTakson && call.driveMin > 0 && run {
+        bubbleRed = !call.isTakson && !call.noHoney && call.driveMin > 0 && run {
             val fareWon = CallParser.won(call.fare)
             val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
             Route.perMinute(fareWon, fee, call.driveMin * 60) >= Route.DAERI_HONEY_PER_MIN && Route.honeyNetOk(fareWon - fee)
@@ -678,7 +678,7 @@ class CallReaderService : AccessibilityService() {
                     val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
                     val perHour = Route.hourly(fareWon, route?.toll ?: 0, sec, call.originRaw + call.destRaw + call.notes, fee)
                     val net = Route.taksonNet(fareWon, route?.toll ?: 0, call.originRaw + call.destRaw + call.notes, fee)
-                    red = perHour >= limit && Route.honeyNetOk(net)
+                    red = perHour >= limit && Route.honeyNetOk(net) && !call.noHoney
                     if (red) Store.setHoney(this, call.key)
                     if (perHour > 0) status("🚚 탁송 시간당 ${"%,d".format(perHour)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)} − 톨비 ${route?.toll ?: 0}원, ${sec / 60}분${Route.restNote(sec)})" + if (red) " → 빨간 말풍선" else if (perHour >= limit) " → 순익 ${"%,d".format(net)}원이라 꿀 아님" else "")
                 }
@@ -705,10 +705,10 @@ class CallReaderService : AccessibilityService() {
         val fee = CallParser.won(call.deposit).takeIf { it > 0 } ?: Store.autoCommission(this, Store.programName(call.source), fareWon)
         val perMin = Route.perMinute(fareWon, fee, sec)
         val okNet = Route.honeyNetOk(fareWon - fee)
-        val honey = perMin >= Route.DAERI_HONEY_PER_MIN && okNet
+        val honey = perMin >= Route.DAERI_HONEY_PER_MIN && okNet && !call.noHoney
         if (honey) Store.setHoney(this, call.key)
         if (perMin > 0) status("🚗 대리 분당 ${"%,d".format(perMin)}원 (요금 ${"%,d".format(fareWon)} − 수수료 ${"%,d".format(fee)}, ${(sec + 59) / 60}분)" +
-            if (honey) " → 꿀콜" else if (!okNet && perMin >= Route.DAERI_HONEY_PER_MIN) " → 순익 ${"%,d".format(fareWon - fee)}원이라 꿀 아님" else "")
+            if (honey) " → 꿀콜" else if (call.noHoney && perMin >= Route.DAERI_HONEY_PER_MIN) " → 카카오 제휴콜이라 꿀 표시 안 함" else if (!okNet && perMin >= Route.DAERI_HONEY_PER_MIN) " → 순익 ${"%,d".format(fareWon - fee)}원이라 꿀 아님" else "")
         return honey
     }
 

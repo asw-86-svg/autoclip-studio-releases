@@ -671,4 +671,17 @@ class FlowTest {
         assertEquals(before + 1, trips().size)
         assertTrue(trips().any { it.fare == 20000 && it.origin.startsWith("인계동") })
     }
+
+    /** 카카오T 대리 제휴콜은 꿀 표시 안 함 (다른 앱 제휴는 그대로) */
+    @Test fun kakaoPartnerNeverHoney() {
+        val k = CallInfo("카카오T 대리", "인계동 나혜석거리", "경기 수원 영통구 매탄동 영통구청", listOf("인계동 나혜석거리"), listOf("경기 수원 영통구 매탄동 영통구청"),
+            "40,000", pkg = KAKAO, partner = true)
+        assertTrue(k.noHoney)
+        Store.setCurrent(ctx, k)
+        Store.setHoney(ctx, k.key)
+        assertTrue(Store.current(ctx)?.honey != true)
+        assertTrue(Store.history(ctx).none { it.key == k.key && it.honey })
+        assertTrue(!k.copy(pkg = "com.callmaner", source = "콜마너").noHoney)
+        assertTrue(!k.copy(partner = false).noHoney)
+    }
 }
