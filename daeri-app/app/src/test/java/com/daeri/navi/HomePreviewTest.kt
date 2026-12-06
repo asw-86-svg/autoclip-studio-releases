@@ -31,7 +31,7 @@ class HomePreviewTest {
     /** 찾은 위치를 미리 저장 (인터넷 없이 미리보기) */
     private fun geo(queries: List<String>, lat: Double, lng: Double) {
         val k = queries.take(3).joinToString("|")
-        ctx.getSharedPreferences("geo", android.content.Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences("geo3", android.content.Context.MODE_PRIVATE).edit()
             .putString(k, JSONObject().put("lat", lat).put("lng", lng).put("label", queries.first()).put("q", queries.first()).put("t", System.currentTimeMillis()).toString()).commit()
     }
 

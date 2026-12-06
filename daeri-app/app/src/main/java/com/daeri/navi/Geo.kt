@@ -44,7 +44,8 @@ object Geo {
 
     // ---- 찾은 위치 저장 (휴대폰 안, 최근 800개) ----
     private val saveLock = Any()
-    private fun gp(ctx: Context) = ctx.getSharedPreferences("geo", Context.MODE_PRIVATE)
+    // geo3: 검색어의 동네(읍·면·구·동)와 다른 곳으로 잘못 저장된 위치(봉담읍 대박고기집 → 수원 화서동)를 버리려고 새 이름으로
+    private fun gp(ctx: Context) = ctx.getSharedPreferences("geo3", Context.MODE_PRIVATE)
     private fun saved(ctx: Context, k: String): Pt? = runCatching {
         val o = JSONObject(gp(ctx).getString(k, null) ?: return null)
         Pt(o.getDouble("lat"), o.getDouble("lng"), o.optString("label"), o.optString("q"))
@@ -173,9 +174,24 @@ object Geo {
 
     private val PROVINCE_SHORT = setOf("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주")
 
+    /**
+     * 검색어 앞쪽의 동네 이름(읍·면·군·구·시·동·리)에서 이름 부분만: "봉담읍 대박고기집" → "봉담", "이태원제1동 …" → "이태원".
+     * 카카오 가게 검색은 동네 이름을 무시하고 다른 도시의 같은 이름 가게를 먼저 줄 때가 있어서 (봉담읍 대박고기집 → 수원 화서동 본가대박고기집)
+     * 결과 주소에 이 이름이 있는지 확인한다. 숫자 붙은 행정동(광교1동)은 법정동 주소와 이름이 달라 확인하지 않는다.
+     */
+    internal fun regionStem(q: String): String? {
+        val toks = q.trim().split(Regex("""\s+"""))
+        val lead = toks.takeWhile { t -> t in PROVINCE_SHORT || Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(t) || Regex("""^[가-힣]{2}$""").matches(t) }
+            .filter { Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(it) }
+        val t = lead.lastOrNull() ?: return null
+        if ((t.endsWith("동") || t.endsWith("리")) && t.any { it.isDigit() }) return null
+        return t.dropLast(1).takeIf { it.length >= 2 && it.all { ch -> ch in '가'..'힣' } }
+    }
+
     private fun kakao(key: String, kind: String, q: String, near: Pt? = null): Pt? = runCatching {
         val nearQ = if (near != null) "&x=${near.lng}&y=${near.lat}&radius=20000" else ""
-        val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=1$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
+        val stem = if (kind == "keyword") regionStem(q) else null
+        val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=${if (stem != null) 10 else 1}$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
         val con = url.openConnection() as HttpURLConnection
         con.setRequestProperty("Authorization", "KakaoAK $key")
         con.connectTimeout = 5000; con.readTimeout = 5000
@@ -187,7 +203,11 @@ object Geo {
             return null
         }
         val body = con.inputStream.bufferedReader().use { it.readText() }
-        val doc = JSONObject(body).getJSONArray("documents").optJSONObject(0) ?: return null
+        val docs = JSONObject(body).getJSONArray("documents")
+        // 검색어에 적힌 동네와 주소가 맞는 결과만 (없으면 못 찾음 — 엉뚱한 도시로 안내하지 않게)
+        val doc = (0 until docs.length()).map { docs.getJSONObject(it) }.firstOrNull { d ->
+            stem == null || (d.optString("address_name") + " " + d.optString("road_address_name")).contains(stem)
+        } ?: return null
         val label = doc.optString("place_name").ifEmpty { doc.optString("address_name") }
         Pt(doc.getString("y").toDouble(), doc.getString("x").toDouble(), label, q)
     }.onFailure {

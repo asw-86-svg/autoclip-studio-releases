@@ -569,4 +569,14 @@ class CallParserTest {
         assertEquals(47000, CallParser.won(logi!!.fare))
         assertEquals("용인 처인 김량장동 우림다방", logi.originDisplay)
     }
+
+    /** 가게 검색 결과가 검색어의 동네 안인지 확인할 이름 (봉담읍 대박고기집 → 수원 화서동으로 찍히던 것) */
+    @Test fun regionStemForPlaceSearch() {
+        assertEquals("봉담", Geo.regionStem("봉담읍 대박고기집"))
+        assertEquals("반송", Geo.regionStem("화성시 동탄구 반송동 골프존파크 동탄반송2점"))
+        assertEquals("망포", Geo.regionStem("경기 수원 영통구 망포동 영통푸르지오트레센츠아파트"))
+        assertEquals("한강로3가".let { null }, Geo.regionStem("한강로3가 국방전우신문"))
+        assertNull(Geo.regionStem("영통3동 어딘가"))       // 숫자 붙은 행정동은 확인 안 함
+        assertNull(Geo.regionStem("빛나는바다 인계점"))
+    }
 }
