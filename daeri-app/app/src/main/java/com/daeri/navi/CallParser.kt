@@ -491,6 +491,10 @@ object CallParser {
         // 카카오 '수입 및 운행내역' 같은 지난 운행 기록 화면: 콜이 아님
         if (lines.any { norm(it).let { n -> n in HISTORY_WORDS || n.startsWith("수입및운행내역") } }) return true
         if (lines.count { norm(it) == "출발지" } >= 2) return true
+        // 카카오 '콜 리스트' 화면 (정렬옵션·예약콜 리스트): 콜이 한 줄뿐이어도 목록이다 — 위에 콜카드([수락])가 떠 있을 때만 콜
+        // (기사님: 예약콜 리스트의 '8시간 후 / 남가좌동 / 서울 중구 쌍림동' 한 줄을 새 콜로 읽어 말풍선이 뜸)
+        if (lines.any { norm(it) == "정렬옵션" || norm(it) == "예약콜리스트" } &&
+            lines.none { norm(it) in setOf("수락", "단독배정수락", "단독배정확인", "콜수락", "콜수락하기") }) return true
         if (lines.any { Regex("""^\d{1,2}:\d{2}\s*~\s*\d{1,2}:\d{2}$""").matches(it.trim()) } && lines.any { norm(it) == "총수입" }) return true
         val payLines = lines.count { l -> norm(l).let { "|확정" in it || "|미확정" in it } }
         val distLines = lines.count { Regex("""^\d+(\.\d+)?\s*k?m\b""", RegexOption.IGNORE_CASE).containsMatchIn(it.trim()) }

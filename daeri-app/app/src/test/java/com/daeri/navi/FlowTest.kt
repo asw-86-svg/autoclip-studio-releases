@@ -685,4 +685,23 @@ class FlowTest {
         assertTrue(!k.copy(partner = false).noHoney)
         assertTrue(k.copy(partner = false, tcall = true).noHoney)   // T전화 콜도 카카오 제휴
     }
+
+    /** 기사님 기록 22:11:07: 카카오 콜 리스트(예약콜 한 줄)는 콜이 아니다 → 말풍선·받은 콜 없음. 리스트 위에 뜬 콜카드는 그대로 읽는다 */
+    @Test fun kakaoListWithOneReservationRowIsNotCall() {
+        Store.clearHistory(ctx)
+        val list = listOf("프로 단독배정 적용중", "...", "내위치 : 경기 화성시 만세구 향남읍 행정리 572 향남환승터미널 전기차충전소", "귀가지원콜 자동수락 중",
+            "프로 단독배정 6분 14초", "출발지", "도착지", "실제수익", "대기중인 리스트콜이 없습니다.", "예약콜 리스트", "8시간 후", "74.0km", "남가좌동", "서울 중구 쌍림동",
+            "추천가 | 12km", "19,200", "카드 | 확정", "정렬옵션", "새로고침", "콜 대기", "콜 수요 지도", "리스트 설정")
+        assertTrue(!svc.handleScreen(KAKAO, list))
+        assertTrue(Store.history(ctx).none { "남가좌동" in it.originRaw })
+        // 21:20:03 목록 (여러 줄)
+        val list2 = listOf("프로 단독배정 적용중", "...", "내위치 : 경기 수원시 영통구 망포동 542-2 바라봄안경원 망포점", "프로 단독배정 57분 18초", "출발지", "도착지", "실제수익",
+            "3.3km", "영통3동", "오산시 내삼미동 883-3", "23분", "18,400", "카드 | 확정", "예약콜 리스트", "대기중인 예약콜이 없습니다.", "정렬옵션", "새로고침", "콜 대기", "콜 수요 지도", "리스트 설정")
+        assertTrue(!svc.handleScreen(KAKAO, list2))
+        // 21:20:06 리스트 위에 뜬 콜카드 → 읽음
+        val card = listOf("프로 단독배정 적용중", "...", "출발", "화성시동탄구 반송동 골프존파크 동탄반송2점 ♥바차 ", "도착", "화성시만세구 남양읍신남리 화성시청역 (2024년10월예정)",
+            "T 전화 | 약 24분 운행", "실제 \n 수익", "카드 | 확정 | 32,000", "무료보험", "닫기", "수락", "콜 대기", "콜 수요 지도", "리스트 설정")
+        assertTrue(svc.handleScreen(KAKAO, card))
+        assertTrue(Store.history(ctx).any { "골프존" in it.originRaw })
+    }
 }
