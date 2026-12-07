@@ -578,5 +578,8 @@ class CallParserTest {
         assertEquals("한강로3가".let { null }, Geo.regionStem("한강로3가 국방전우신문"))
         assertNull(Geo.regionStem("영통3동 어딘가"))       // 숫자 붙은 행정동은 확인 안 함
         assertNull(Geo.regionStem("빛나는바다 인계점"))
+        // "수원평동" = 수원 + 평동 ('평'은 한 글자라 그 앞의 수원시로 확인)
+        assertEquals("수원", Geo.regionStem("경기 수원시 수원평동 스마트진단"))
+        assertEquals("수원", Geo.regionStem("경기 수원시 평동 수원평동 스마트진단"))
     }
 }

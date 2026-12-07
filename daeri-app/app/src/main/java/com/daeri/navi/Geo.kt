@@ -105,8 +105,15 @@ object Geo {
         }
         if (!allowArea) return null
         // 가게 이름은 못 찾았지만 동네 이름은 있으면 그 동네 위치로 (대략)
-        val area = queries.firstOrNull()?.split(" ")?.takeWhile { t -> Regex("""(시|군|구|읍|면|동|리|가)$""").containsMatchIn(t) || t in PROVINCE_SHORT }
-            ?.joinToString(" ")?.takeIf { it.isNotBlank() } ?: return null
+        val areaToks = queries.firstOrNull()?.split(" ")?.takeWhile { t -> Regex("""(시|군|구|읍|면|동|리|가)$""").containsMatchIn(t) || t in PROVINCE_SHORT }.orEmpty()
+        val area = areaToks.joinToString(" ").takeIf { it.isNotBlank() } ?: return null
+        // 카카오 주소 찾기로 먼저 — 뒤에서부터 하나씩 줄여 가며 ("경기 수원시 평동 수원평동" → "경기 수원시 평동")
+        if (key.isNotEmpty()) for (n in areaToks.size downTo 1) {
+            val a = areaToks.take(n).joinToString(" ")
+            // 한 단어만 남으면 "봉담읍"·"동탄구"처럼 읍·면·군·구일 때만 (동 이름 하나는 여러 도시에 있음)
+            if (n == 1 && !Regex("""(읍|면|군|구)$""").containsMatchIn(a)) continue
+            if (isAreaOnly(a) && a.split(" ").last() !in PROVINCE_SHORT) kakao(key, "address", a)?.let { return it.copy(label = "$a (대략)") }
+        }
         return (near?.let { geocoder(ctx, area, it) } ?: geocoder(ctx, area))?.copy(label = "$area (대략)")
     }
 
@@ -181,9 +188,15 @@ object Geo {
      */
     internal fun regionStem(q: String): String? {
         val toks = q.trim().split(Regex("""\s+"""))
-        val lead = toks.takeWhile { t -> t in PROVINCE_SHORT || Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(t) || Regex("""^[가-힣]{2}$""").matches(t) }
+        val lead0 = toks.takeWhile { t -> t in PROVINCE_SHORT || Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(t) || Regex("""^[가-힣]{2}$""").matches(t) }
             .filter { Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(it) }
-        val t = lead.lastOrNull() ?: return null
+        // "수원시 수원평동" 처럼 앞 도시 이름이 붙은 동은 떼어 본다 ("수원평동" → "평동")
+        val lead = lead0.mapIndexed { i, t ->
+            val prev = lead0.getOrNull(i - 1)?.dropLast(1)
+            if (prev != null && prev.length >= 2 && t.startsWith(prev) && t.length > prev.length + 1) t.removePrefix(prev) else t
+        }
+        // 이름이 두 글자 이상인 것 중 가장 자세한 것 ("평동"처럼 한 글자면 그 앞의 "수원시")
+        val t = lead.lastOrNull { it.length >= 3 } ?: return null
         if ((t.endsWith("동") || t.endsWith("리")) && t.any { it.isDigit() }) return null
         return t.dropLast(1).takeIf { it.length >= 2 && it.all { ch -> ch in '가'..'힣' } }
     }

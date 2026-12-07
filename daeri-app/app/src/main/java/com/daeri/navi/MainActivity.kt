@@ -894,8 +894,9 @@ class MainActivity : Activity() {
         Thread {
             // 출발·도착을 동시에 찾는다 (전에 찾은 주소는 저장된 위치로 바로)
             var dRes: Geo.Pt? = null
-            val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries) }.getOrNull() }.apply { start() }
-            val o = runCatching { Geo.resolve(this, c.originQueries) }.getOrNull()
+            // 가게를 못 찾으면 그 동네 위치(대략)라도 핀을 찍는다 (기사님: 수원평동 스마트진단 — 카카오 검색에 없어 도착 핀이 안 나옴)
+            val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries) ?: Geo.resolve(this, c.destQueries, allowArea = true) }.getOrNull() }.apply { start() }
+            val o = runCatching { Geo.resolve(this, c.originQueries) ?: Geo.resolve(this, c.originQueries, allowArea = true) }.getOrNull()
             dThread.join()
             val d = dRes
             fun js(p: Geo.Pt?) = if (p == null) "null,null" else "${p.lat},${p.lng}"
@@ -908,7 +909,8 @@ class MainActivity : Activity() {
             val vias = c.via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.length >= 2 }.take(3).mapNotNull { v ->
                 runCatching { Geo.resolve(this, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()?.let { p -> "addVia(${p.lat},${p.lng},${q(v)});" }
             }
-            val call = "setPoints(${js(o)},${js(d)},'$why',${q(c.originDisplay.ifEmpty { c.originRaw })},${q(c.destDisplay.ifEmpty { c.destRaw })},${q(quick.first)},${q(quick.second)});" + vias.joinToString("")
+            fun approx(p: Geo.Pt?) = if (p?.label?.endsWith("(대략)") == true) " (대략)" else ""
+            val call = "setPoints(${js(o)},${js(d)},'$why',${q(c.originDisplay.ifEmpty { c.originRaw } + approx(o))},${q(c.destDisplay.ifEmpty { c.destRaw } + approx(d))},${q(quick.first)},${q(quick.second)});" + vias.joinToString("")
             runOnUiThread {
                 if (isFinishing || callWeb !== web) return@runOnUiThread
                 if (loaded) web.evaluateJavascript(call, null) else pending = (pending ?: "") + call
