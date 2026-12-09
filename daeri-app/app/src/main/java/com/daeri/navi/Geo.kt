@@ -45,7 +45,8 @@ object Geo {
     // ---- 찾은 위치 저장 (휴대폰 안, 최근 800개) ----
     private val saveLock = Any()
     // geo3: 검색어의 동네(읍·면·구·동)와 다른 곳으로 잘못 저장된 위치(봉담읍 대박고기집 → 수원 화서동)를 버리려고 새 이름으로
-    private fun gp(ctx: Context) = ctx.getSharedPreferences("geo3", Context.MODE_PRIVATE)
+    // geo4: '종로6가 JW메리어트…' 가 주소 찾기로 '종로 6'(엉뚱한 곳)에 저장된 것도 버린다
+    private fun gp(ctx: Context) = ctx.getSharedPreferences("geo4", Context.MODE_PRIVATE)
     private fun saved(ctx: Context, k: String): Pt? = runCatching {
         val o = JSONObject(gp(ctx).getString(k, null) ?: return null)
         Pt(o.getDouble("lat"), o.getDouble("lng"), o.optString("label"), o.optString("q"))
@@ -86,7 +87,7 @@ object Geo {
             cache[ck]?.let { return it }
             if (ck in misses) continue
             netErr.set(false)
-            val pt = kakao(key, "address", q) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q)
+            val pt = (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q)
             if (pt != null) { cache[ck] = pt; return pt }
         }
         for (q in queries.take(5)) {
@@ -96,7 +97,7 @@ object Geo {
             if (ck in misses) continue
             // 카카오 키가 있으면 카카오 먼저, 그래도 못 찾거나 키 오류면 휴대폰 기본 위치 찾기로
             netErr.set(false)
-            fun tryKakao() = if (key.isNotEmpty()) kakao(key, "address", q) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
+            fun tryKakao() = if (key.isNotEmpty()) (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
             // 인터넷이 잠깐 끊겼으면 한 번 더
             val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
                 ?: (near?.let { geocoder(ctx, q, it) } ?: geocoder(ctx, q))
@@ -186,6 +187,12 @@ object Geo {
      * 카카오 가게 검색은 동네 이름을 무시하고 다른 도시의 같은 이름 가게를 먼저 줄 때가 있어서 (봉담읍 대박고기집 → 수원 화서동 본가대박고기집)
      * 결과 주소에 이 이름이 있는지 확인한다. 숫자 붙은 행정동(광교1동)은 법정동 주소와 이름이 달라 확인하지 않는다.
      */
+    /**
+     * 주소 찾기는 번지·건물번호가 따로 적힌 진짜 주소일 때만 ("망포동 382-3", "언주로 202").
+     * "종로6가 JW메리어트동대문스퀘어서울" 을 주소로 찾으면 '종로 6'(광화문 쪽)이 나와 엉뚱한 곳에 찍혔음 (기사님)
+     */
+    internal fun hasAddrNumber(q: String): Boolean = q.trim().split(Regex("""\s+""")).drop(1).any { Regex("""^\d+(-\d+)?(번지)?$""").matches(it) } || isAreaOnly(q)
+
     internal fun regionStem(q: String): String? {
         val toks = q.trim().split(Regex("""\s+"""))
         val lead0 = toks.takeWhile { t -> t in PROVINCE_SHORT || Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(t) || Regex("""^[가-힣]{2}$""").matches(t) }

@@ -582,4 +582,12 @@ class CallParserTest {
         assertEquals("수원", Geo.regionStem("경기 수원시 수원평동 스마트진단"))
         assertEquals("수원", Geo.regionStem("경기 수원시 평동 수원평동 스마트진단"))
     }
+
+    /** 주소 찾기는 번지가 따로 있을 때만 — "종로6가 JW메리어트…" 가 '종로 6'으로 찍히던 것 */
+    @Test fun addressSearchOnlyWithNumber() {
+        assertTrue(!Geo.hasAddrNumber("종로6가 JW메리어트동대문스퀘어서울"))
+        assertTrue(Geo.hasAddrNumber("수원시 영통구 망포동 382-3"))
+        assertTrue(Geo.hasAddrNumber("서울 강남구 언주로 202"))
+        assertTrue(Geo.hasAddrNumber("경기 수원시 평동"))   // 동네 이름만 → 주소 찾기
+    }
 }
