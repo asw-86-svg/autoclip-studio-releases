@@ -1592,11 +1592,23 @@ class MainActivity : Activity() {
                         addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                         addView(text("${won(t.fare)}원", 16f, blue, bold = true))
                     })
-                    if (t.origin.isNotEmpty()) addView(text(dot(blue, "●  ${t.origin}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (t.via.isNotEmpty()) addView(text(dot(0xFFF5A623.toInt(), "●  ${t.via}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (t.dest.isNotEmpty()) addView(text(dot(red, "●  ${t.dest}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (t.memo.isNotEmpty()) addView(text("📝 ${t.memo}", 13f, grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 13f, grey).apply { maxLines = 1 })
+                    // 주소 줄 + 오른쪽 지도 버튼 (기사님: 검색 화면에도 지도) — 카드의 다른 곳을 누르면 수정
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            if (t.origin.isNotEmpty()) addView(text(dot(blue, "●  ${t.origin}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                            if (t.via.isNotEmpty()) addView(text(dot(0xFFF5A623.toInt(), "●  ${t.via}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                            if (t.dest.isNotEmpty()) addView(text(dot(red, "●  ${t.dest}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                            if (t.memo.isNotEmpty()) addView(text("📝 ${t.memo}", 13f, grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 13f, grey).apply { maxLines = 1 })
+                        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                        if (t.origin.isNotBlank() || t.dest.isNotBlank()) addView(android.widget.ImageView(this@MainActivity).apply {
+                            setImageResource(R.drawable.ic_map); scaleType = android.widget.ImageView.ScaleType.CENTER
+                            background = rounded(0xFF1F3354.toInt(), 10); contentDescription = "지도 보기"
+                            setOnClickListener { openTripMap(t) }
+                        }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8) })
+                    })
                 })
             }
             if (found.size > searchShown) results.addView(button("더 보기 (${found.size - searchShown}개 남음)", innerBg) { searchShown += 50; show() })

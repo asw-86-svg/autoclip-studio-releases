@@ -51,6 +51,9 @@ class ScreenshotTest {
             program = "카카오대리", fare = 36800, commission = 7360, callKey = "k3", confirmed = false, via = "서정동, 가수동"))
     }
 
+    /** 운행일지 검색 결과에도 지도 버튼 */
+    @Test fun searchWithMap() = shot("search_map", "search") { it.putExtra("q", "카카오") }
+
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
