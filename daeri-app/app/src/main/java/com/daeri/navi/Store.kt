@@ -26,7 +26,7 @@ object Store {
         // 시간순 고정 — 이미 있는 콜(목록에서 다시 열었거나 같은 콜을 또 읽음)은 제자리에서 내용만 바꾸고 처음 받은 시각 유지
         // 다시 읽은 화면에 요금 등이 안 보였으면 먼저 읽어 둔 값을 지우지 않는다
         val hist = history(ctx)
-        val same = hist.indexOfFirst { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L }
+        val same = hist.indexOfFirst { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L && !it.fareDiffers(c0) }
         val c = if (same >= 0) c0.filledFrom(hist[same]) else c0
         p(ctx).edit().putString("current", toJson(c).toString()).apply()
         val newHist = if (same >= 0) hist.toMutableList().also { it[same] = c.copy(capturedAt = hist[same].capturedAt) }
@@ -424,7 +424,9 @@ object Store {
         val list = trips(ctx)
         val fare = CallParser.won(c.fare)
         val deposit = CallParser.won(c.deposit)
-        list.firstOrNull { it.callKey == c.key && abs(it.time - c.capturedAt) < 12 * 3600_000L }?.let { old ->
+        // 같은 출발·도착이라도 요금이 다르고 10분 넘게 지났으면 다른 운행 (같은 손님이 다시 부른 콜 등)
+        list.firstOrNull { it.callKey == c.key && abs(it.time - c.capturedAt) < 12 * 3600_000L &&
+            !(fare > 0 && it.fare > 0 && it.fare != fare && abs(it.time - c.capturedAt) > 10 * 60_000L) }?.let { old ->
             // 수락할 때 요금을 못 읽어 0원으로 들어갔다가 나중에 요금을 읽었으면 자동운행기록의 0원만 채운다 (일지에 넣은 건 안 건드림)
             if (old.fare == 0 && fare > 0 && !old.confirmed) {
                 upsertTrip(ctx, old.copy(fare = fare, commission = if (deposit > 0) deposit else autoCommission(ctx, programName(c.source), fare)))

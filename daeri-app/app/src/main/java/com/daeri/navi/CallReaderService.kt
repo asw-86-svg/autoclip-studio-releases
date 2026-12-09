@@ -471,13 +471,15 @@ class CallReaderService : AccessibilityService() {
             val prevInApp = lastKeyByPkg.put(win, call.key)
             if (cur != null && call.key != cur.key && prevInApp == call.key &&
                 (!call.accepted || Store.history(this).any { it.key == call.key && it.accepted })) return false
-            if (call.key == cur?.key && call.accepted && !cur.accepted) {
+            // 출발·도착이 같아도 요금이 다르면 새 콜로 (같은 콜로 보면 처음 요금이 그대로 남았음)
+            val sameAsCur = cur != null && call.key == cur.key && !call.fareDiffers(cur)
+            if (sameAsCur && call.accepted && !cur!!.accepted) {
                 Store.setCurrent(this, cur.copy(accepted = true, fare = call.fare.ifEmpty { cur.fare }, deposit = call.deposit.ifEmpty { cur.deposit }))
                 status("🚗 ${call.source} 배정 → 자동운행기록에 넣었어요")
             }
-            if (call.key == cur?.key) {
+            if (sameAsCur) {
                 // 같은 콜: 처음 읽을 때 화면이 덜 그려져 요금 등을 못 읽었으면 이번에 읽은 것으로 빈 칸만 채운다
-                val now = Store.current(this) ?: cur
+                val now = Store.current(this) ?: cur!!
                 val filled = now.filledFrom(call)
                 if (filled != now) {
                     Store.setCurrent(this, filled)

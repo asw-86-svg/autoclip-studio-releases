@@ -50,6 +50,8 @@ data class CallInfo(
      * 내가 움직이면 숫자가 바뀌어 같은 콜이 다시 뜰 때마다 다른 콜로 쌓였다 → 거리 표시는 빼고 비교
      */
     val key: String get() = "$originRaw|$destRaw".replace(KEY_DIST, "")
+    /** 출발·도착이 같아도 둘 다 읽은 요금이 다르면 다른 콜 (기사님: 같은 길이라도 금액이 다르면 새로 수집) */
+    fun fareDiffers(o: CallInfo): Boolean = CallParser.won(fare).let { a -> CallParser.won(o.fare).let { b -> a > 0 && b > 0 && a != b } }
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
     /**
      * 왕복 콜: 콜카드에 '왕복'이 적혀 있으면 그 금액에 도착지까지 갔다가 출발지로 돌아오는 것 (기사님 설명).

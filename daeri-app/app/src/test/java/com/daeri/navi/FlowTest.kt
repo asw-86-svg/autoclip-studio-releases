@@ -715,4 +715,23 @@ class FlowTest {
         // 대기 화면 메뉴의 '귀가지원콜 … 자동수락 중'은 귀가콜 아님
         assertTrue(CallParser.parse(listOf("귀가지원콜", "수원시 권선구 외 4곳 자동수락 중", "단독배정권", "적용 중"), "카카오T 대리", allowFreeText = false)?.homeCall != true)
     }
+
+    /** 출발·도착이 같아도 요금이 다르면 받은 콜 목록에 새로 들어간다 (요금이 같으면 하나) */
+    @Test fun sameRouteDifferentFareIsNewCall() {
+        Store.clearHistory(ctx)
+        fun card(fare: String) = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 600m / 약 9분 ", "망포동", "긴자 신영통점 주차장", "경기 안양 만안구 안양동", "에버덴",
+            "약 59분 운행", "카드 | 확정", "실제수익", fare)
+        svc.handleScreen(KAKAO, card("41,600"))
+        svc.handleScreen(KAKAO, card("41,600"))
+        assertEquals(1, Store.history(ctx).count { "에버덴" in it.destRaw })
+        svc.handleScreen(KAKAO, card("45,600"))
+        val got = Store.history(ctx).filter { "에버덴" in it.destRaw }.map { CallParser.won(it.fare) }.sorted()
+        assertEquals(listOf(41600, 45600), got)
+        assertEquals(45600, CallParser.won(Store.current(ctx)!!.fare))
+        // 요금을 처음에 못 읽은 경우는 같은 콜 (요금만 채움)
+        Store.clearHistory(ctx)
+        svc.handleScreen(KAKAO, card("").dropLast(1))
+        svc.handleScreen(KAKAO, card("41,600"))
+        assertEquals(listOf(41600), Store.history(ctx).filter { "에버덴" in it.destRaw }.map { CallParser.won(it.fare) })
+    }
 }
