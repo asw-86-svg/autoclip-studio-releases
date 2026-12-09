@@ -429,7 +429,8 @@ object CallParser {
             if (n.startsWith("고객과")) break
             if (bodyDone) continue
             if (n in KAKAO_SKIP.map(::norm)) continue
-            body += l.split("\n").map { it.trim() }.filter { it.isNotEmpty() && isAddrLike(it) || it.length in 2..6 && it.endsWith("동") }
+            body += l.split("\n").map { it.trim() }.filter { it.isNotEmpty() && isAddrLike(it) || it.length in 2..6 && it.endsWith("동") ||
+                (body.isNotEmpty() && isAddrLike(body.last()) && isShortPlace(it)) }
         }
         val via = body.filter { "경유" in it }.joinToString(" ") { it.replace(Regex("""\s*경유\s*$"""), "").trim() }
         body.removeAll { "경유" in it }
@@ -510,6 +511,19 @@ object CallParser {
     /** I-Driver "(1,478M)" 처럼 주소 안에 적힌 거리 */
     private val DIST_TAG = Regex("""\(\s*[\d,.]+\s*(?:M|KM|m|km|Km)\s*\)""")
 
+    /**
+     * 주소 바로 다음 줄의 짧은 가게·건물 이름 ("경기 안양 만안구 안양동" 다음 "에버덴").
+     * 세 글자뿐이라 주소처럼 안 보여 빠지던 것 (기사님: 도착지 안 나옴)
+     */
+    private fun isShortPlace(l: String): Boolean {
+        val t = l.trim()
+        if (!Regex("""^[가-힣A-Za-z0-9&·]{2,8}$""").matches(t) || t.count { it in '가'..'힣' } < 2) return false
+        val n = norm(t)
+        if (n in UI_WORDS || NOT_ADDR.any { it in n } || n in KAKAO_SKIP.map(::norm)) return false
+        if (Regex("""(분|초|운행|운행중|완료|취소|확인|수락|거절|대기|시간)$""").containsMatchIn(t)) return false
+        return true
+    }
+
     private fun isAddrLike(l: String): Boolean {
         val t = l.replace(DIST_TAG, "").trim()
         if (norm(t) in UI_WORDS) return false
@@ -564,6 +578,8 @@ object CallParser {
             val l = lines[i].trim()
             val shortArea = l.length in 2..8 && Regex("""[가-힣]+(동|읍|면|리|구)$""").matches(l.replace(" ", ""))
             if (isAddrLike(l) || shortArea) body.add(0, l)
+            // 맨 끝의 짧은 가게 이름("에버덴")은 바로 위 줄이 주소면 넣는다
+            else if (body.isEmpty() && isShortPlace(l) && i > 0 && isAddrLike(lines[i - 1].trim())) body.add(0, l)
             else if (l.any { it in '가'..'힣' }) break   // 주소 아닌 글자(버튼 등)를 만나면 멈춤
             i--
         }

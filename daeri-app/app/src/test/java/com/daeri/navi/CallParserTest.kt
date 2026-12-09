@@ -590,4 +590,17 @@ class CallParserTest {
         assertTrue(Geo.hasAddrNumber("서울 강남구 언주로 202"))
         assertTrue(Geo.hasAddrNumber("경기 수원시 평동"))   // 동네 이름만 → 주소 찾기
     }
+
+    /** 기사님 화면: 도착지 둘째 줄이 세 글자 가게 이름("에버덴")이어도 빠지지 않는다 */
+    @Test fun shortPlaceNameAfterAddress() {
+        val assigned = listOf("망포동", "긴자 신영통점 주차장", "경기 안양 만안구 안양동", "에버덴", "카드 | 확정", "41,600", "고객과 통화", "고객과 메시지",
+            "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴")
+        val card = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 600m / 약 9분 ", "망포동", "긴자 신영통점 주차장", "경기 안양 만안구 안양동", "에버덴", "약 59분 운행", "카드 | 확정", "실제수익", "41,600")
+        for (x in listOf(assigned, card)) {
+            val c = CallParser.parse(x, "카카오T 대리", allowFreeText = false)
+            assertNotNull(c)
+            assertEquals("경기 안양 만안구 안양동 에버덴", c!!.destRaw)
+            assertEquals("망포동 긴자 신영통점 주차장", c.originRaw)
+        }
+    }
 }
