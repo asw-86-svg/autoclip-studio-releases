@@ -49,7 +49,7 @@ class CallReaderService : AccessibilityService() {
         }
 
         /** 제휴 콜이면 "출 → 도" 의 '도' 옆에 빨간 (제) */
-        fun bubbleText(lines: List<String>, partner: Boolean, red: Boolean = false): CharSequence {
+        fun bubbleText(lines: List<String>, partner: Boolean, red: Boolean = false, home: Boolean = false): CharSequence {
             val sb = android.text.SpannableStringBuilder()
             lines.forEachIndexed { i, l ->
                 if (i > 0) sb.append("\n")
@@ -61,12 +61,20 @@ class CallReaderService : AccessibilityService() {
                     sb.setSpan(android.text.style.BackgroundColorSpan(0xFFFFC400.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.setSpan(android.text.style.ForegroundColorSpan(0xFF000000.toInt()), st, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.append(" ").append(l.removePrefix("경유 "))
-                } else if (partner && l.startsWith(mark)) {
+                } else if ((partner || home) && l.startsWith(mark)) {
                     sb.append(mark)
-                    val st = sb.length
+                    // 귀가지원콜: 청록 동그라미 안에 흰 '귀'
+                    if (home) {
+                        val st = sb.length
+                        sb.append(" 귀")
+                        sb.setSpan(CircleTag(0xFF14B8A6.toInt(), 0xFFFFFFFF.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                     // 제휴: 파란·빨간 말풍선 모두 노란 동그라미 안에 검은 '제' (기사님: 노란색 제로 통일)
-                    sb.append(" 제")
-                    sb.setSpan(CircleTag(0xFFFFC400.toInt(), 0xFF000000.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (partner) {
+                        val st = sb.length
+                        sb.append(" 제")
+                        sb.setSpan(CircleTag(0xFFFFC400.toInt(), 0xFF000000.toInt()), st + 1, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                     sb.append(l.removePrefix(mark))
                 } else sb.append(l)
             }
@@ -591,7 +599,7 @@ class CallReaderService : AccessibilityService() {
         val lines = ArrayList<String>()
         // 출발지·도착지 이름은 빼고 시간만 (새 콜 직후엔 '시간 계산 중…')
         lines += timeLines.ifEmpty { if (expanded) listOf("시간 계산 중…") else listOf("출/도") }
-        b.text = bubbleText(lines, c.partner, bubbleRed)
+        b.text = bubbleText(lines, c.partner, bubbleRed, c.homeCall)
         b.textSize = 13f
         (b.background as? GradientDrawable)?.setColor(if (bubbleRed) BUBBLE_RED else BUBBLE_BLUE)
     }

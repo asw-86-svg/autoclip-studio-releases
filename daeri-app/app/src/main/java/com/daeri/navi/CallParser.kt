@@ -192,7 +192,8 @@ object CallParser {
             else -> ""
         }
         // 카카오 귀가지원콜: 콜카드에 '귀가지원' 글자 (대기 화면 메뉴의 '귀가지원콜'은 아님 — 메뉴 글자가 같이 있으면 무시)
-        val menuScreen = lines.any { norm(it).let { n -> "오늘운행마치고" in n || "자동수락" in n || n == "단독배정권" || n == "선호도착지" || n == "콜수요지도" } }
+        // 콜카드의 "1 초 뒤 자동수락" 버튼은 메뉴가 아니다 (기사님: 귀가콜인데 표시가 안 됨)
+        val menuScreen = lines.any { norm(it).let { n -> "오늘운행마치고" in n || listOf("자동수락중", "자동수락꺼짐", "자동수락켜기", "자동수락멈추기").any { w -> w in n } || n == "단독배정권" || n == "선호도착지" || n == "콜수요지도" } }
         val homeCall = !menuScreen && lines.any { "귀가지원" in norm(it) }
         return parseAll(lines, source, allowFreeText)?.let {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로

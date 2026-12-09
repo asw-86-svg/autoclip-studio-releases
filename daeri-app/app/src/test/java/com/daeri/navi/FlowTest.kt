@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.Assert.assertNotNull
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -703,5 +704,15 @@ class FlowTest {
             "T 전화 | 약 24분 운행", "실제 \n 수익", "카드 | 확정 | 32,000", "무료보험", "닫기", "수락", "콜 대기", "콜 수요 지도", "리스트 설정")
         assertTrue(svc.handleScreen(KAKAO, card))
         assertTrue(Store.history(ctx).any { "골프존" in it.originRaw })
+    }
+
+    /** 기사님 화면: 귀가지원 콜카드 ("1 초 뒤 자동수락" 버튼이 있어도 귀가콜) */
+    @Test fun kakaoHomeCallCardIsMarked() {
+        val c = CallParser.parse(listOf("귀가지원 콜", "프로 단독배정", "출발", "삼성동 전주회관", "도착", "♥", "경기 수원 영통구 이의동", "써밋플레이스광교아파트",
+            "약 31분 운행", "실제 \n 수익", "카드 | 확정 | 32,600", "추천가", "콜밭도착", "거절", "1 초 뒤 자동수락"), "카카오T 대리", allowFreeText = false)
+        assertNotNull(c)
+        assertTrue(c!!.homeCall)
+        // 대기 화면 메뉴의 '귀가지원콜 … 자동수락 중'은 귀가콜 아님
+        assertTrue(CallParser.parse(listOf("귀가지원콜", "수원시 권선구 외 4곳 자동수락 중", "단독배정권", "적용 중"), "카카오T 대리", allowFreeText = false)?.homeCall != true)
     }
 }
