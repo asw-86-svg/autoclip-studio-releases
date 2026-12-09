@@ -3,6 +3,7 @@ package com.daeri.navi
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.provider.Settings
 import android.view.View
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -125,6 +126,18 @@ class ScreenshotTest {
     @Test fun editor() = shot("editor", "edit", 3900) { it.putExtra("trip", 1L) }
     @Test fun newEditor() = shot("editor_new", "edit", 3900)
     @Test fun day() = shot("day", "day", 2600)
+    /** 출근 중 홈: 큰 글씨 오늘 순익, 아래 목표까지 남은 금액 */
+    @Test fun homeGoal() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/.CallReaderService")
+        seed()
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(System.currentTimeMillis() - with(Store) { app.dayStartHour } * 3600_000L))
+        Store.setGoal(app, today, 200000)
+        with(Store) { app.detectPaused = false }
+        shot("home_goal", "home")
+    }
+
     @Test fun home() = shot("home", "home")
     @Test fun call() = shot("call", "call", 2673)
     @Test fun calls() = shot("calls", "calls")

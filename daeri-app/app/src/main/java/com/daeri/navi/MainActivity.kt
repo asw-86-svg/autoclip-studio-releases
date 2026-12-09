@@ -351,22 +351,33 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             })
             if (working) {
-                // 목표까지 남은 금액: 모자라면 빨간 -금액 ⬇, 넘으면 파란 +금액 ⬆
+                // 큰 글씨 = 오늘 순익, 아래 작은 글씨 = 목표까지 남은 금액 (넘으면 달성)
                 val diff = netToday - (goal ?: 0)
-                val amount = TextView(this@MainActivity).apply {
-                    text = if (goal == null) "목표 입력 ›" else (if (diff >= 0) "+" else "-") + won(kotlin.math.abs(diff)) + "원 " + if (diff >= 0) "⬆" else "⬇"
-                    textSize = if (goal == null) 20f else 27f
-                    setTextColor(if (goal == null) blue else if (diff >= 0) blue else red)
-                    setTypeface(typeface, Typeface.BOLD)
+                val amount = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     setOnClickListener { askGoal(today) }
+                    addView(TextView(this@MainActivity).apply {
+                        text = if (goal == null) "목표 입력 ›" else won(netToday) + "원"
+                        textSize = if (goal == null) 20f else 27f
+                        setTextColor(if (goal == null) blue else white)
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.END
+                    })
+                    if (goal != null) addView(TextView(this@MainActivity).apply {
+                        text = if (diff >= 0) "목표 달성 +${won(diff)}원 ⬆" else "목표까지 ${won(-diff)}원 남음"
+                        textSize = 14f
+                        setTextColor(if (diff >= 0) blue else red)
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.END
+                    })
                 }
                 addView(row(
                     listOf(amount, pillButton("퇴 근", innerBg, white) { clockOut(today) }),
                     weights = listOf(2.6f, 1f),
                 ))
                 addView(text(
-                    "🟢 출근 중 · " + (goal?.let { "목표 ${won(it)}원 · 오늘 순익 ${won(netToday)}원 (금액을 누르면 목표 수정)" } ?: "콜 화면을 자동으로 읽고 있어요"),
+                    "🟢 출근 중 · " + (goal?.let { "목표 ${won(it)}원 (금액을 누르면 목표 수정)" } ?: "콜 화면을 자동으로 읽고 있어요"),
                     13f, grey,
                 ).apply { setPadding(0, dp(8), 0, 0) })
             } else {
