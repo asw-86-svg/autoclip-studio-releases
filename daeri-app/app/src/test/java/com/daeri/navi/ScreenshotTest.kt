@@ -106,21 +106,6 @@ class ScreenshotTest {
         File(out, "bubble_red_partner.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** 귀가지원콜: 청록 동그라미 '귀' (파란·빨간 말풍선) */
-    @Test fun bubbleHomeCall() {
-        assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        for ((name, red) in listOf("bubble_home_blue.png" to false, "bubble_home_red.png" to true)) {
-            val v = CallReaderService.makeBubbleView(RuntimeEnvironment.getApplication())
-            v.text = CallReaderService.bubbleText(listOf("출 - 🚶6분", "출 → 도 🚗31분", "도 → 집 🚌약37분"), partner = false, red = red, home = true)
-            if (red) (v.background as android.graphics.drawable.GradientDrawable).setColor(CallReaderService.BUBBLE_RED)
-            v.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-            val bmp = Bitmap.createBitmap(v.measuredWidth + 40, v.measuredHeight + 40, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp); c.drawColor(0xFF202020.toInt()); c.translate(20f, 20f); v.draw(c)
-            File(out, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
-
     /** 탁송 시간당 기준 이상 → 빨간 말풍선 */
     @Test fun bubbleRed() {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")

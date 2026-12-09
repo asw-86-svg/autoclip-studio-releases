@@ -599,7 +599,8 @@ class CallReaderService : AccessibilityService() {
         val lines = ArrayList<String>()
         // 출발지·도착지 이름은 빼고 시간만 (새 콜 직후엔 '시간 계산 중…')
         lines += timeLines.ifEmpty { if (expanded) listOf("시간 계산 중…") else listOf("출/도") }
-        b.text = bubbleText(lines, c.partner, bubbleRed, c.homeCall)
+        // 귀가콜은 말풍선엔 표시 안 함 (기사님: 목록에만)
+        b.text = bubbleText(lines, c.partner, bubbleRed)
         b.textSize = 13f
         (b.background as? GradientDrawable)?.setColor(if (bubbleRed) BUBBLE_RED else BUBBLE_BLUE)
     }

@@ -568,7 +568,7 @@ class MainActivity : Activity() {
             addView(dash())
             addView(line("대리", "${list.count { !it.isTakson }}콜"))
             addView(line("탁송", "${list.count { it.isTakson }}콜", if (list.any { it.isTakson }) 0xFFF5A623.toInt() else white))
-            if (list.any { it.homeCall }) addView(line("귀가지원", "${list.count { it.homeCall }}콜", 0xFF4FD1C5.toInt()))
+            if (list.any { it.homeCall }) addView(line("귀가지원", "${list.count { it.homeCall }}콜", 0xFF38BDF8.toInt()))
             if (list.any { it.solo.isNotEmpty() }) addView(line("단독배정", "${list.count { it.solo.isNotEmpty() }}콜 (프로 ${list.count { it.solo.startsWith("프로") }})", 0xFFB79CFF.toInt()))
             addView(dash())
             if (list.isEmpty()) addView(line("운행", "0콜"))
@@ -1094,7 +1094,7 @@ class MainActivity : Activity() {
     /** 카카오 귀가지원콜 표시 (청록) */
     private fun homeBadge() = TextView(this).apply {
         text = "귀가지원"; textSize = 11f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
-        setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF138A7E.toInt(), 6)
+        setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF0EA5E9.toInt(), 6)   // 하늘색 (기사님)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
