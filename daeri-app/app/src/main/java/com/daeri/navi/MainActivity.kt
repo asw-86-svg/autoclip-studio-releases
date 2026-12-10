@@ -669,26 +669,39 @@ class MainActivity : Activity() {
                 if (c.recommended) addView(recBadge())
                 if (c.fare.isNotEmpty()) addView(text(if (fareWon > 0) "${won(fareWon)}원" else c.fare, 20f, blue, bold = true).apply { maxLines = 1 })
             })
-            // 시간당 얼마: (요금 − 수수료 − 톨비) ÷ 운행 시간 (탁송 2시간 넘으면 휴게 15분 포함)
-            // 탁송은 톨비를 길찾기로 구해서 뺀다 (톨별·톨비별도면 고객 부담이라 안 뺌)
+            // 시간당 얼마: 탁송 (요금 − 수수료 − 톨비), 대리 (요금 − 수수료) ÷ 운행 시간 (2시간 넘으면 휴게 15분 포함)
+            // 운행 시간은 콜카드 값 → 지도 글씨("약 264분 운행") → 길찾기 순. 톨별·톨비별도면 톨비 안 뺌
             run {
                 val fareWon = CallParser.won(c.fare)
-                if (fareWon > 0 && c.driveMin > 0) {
+                if (fareWon > 0) {
                     val fee = CallParser.won(c.deposit).takeIf { it > 0 } ?: Store.autoCommission(this@MainActivity, Store.programName(c.source), fareWon)
                     val txt = c.originRaw + c.destRaw + c.notes
-                    fun line(toll: Int) = Route.hourly(fareWon, toll, c.driveMin * 60, txt, fee)
+                    val knownMin = c.driveMin.takeIf { it > 0 }
+                        ?: Regex("""약\s*(\d+)\s*분\s*운행""").find(c.dInfoAtCall)?.groupValues?.get(1)?.toIntOrNull()
                     val needToll = c.isTakson && !Route.tollSeparate(txt)
-                    val tv = text(if (needToll) "⏱ 시간당 계산 중… (톨비 확인)" else "⏱ 시간당 약 ${won(line(0))}원", 15f, 0xFF7FD4A0.toInt(), bold = true).apply {
+                    fun line(min: Int, toll: Int) = "⏱ 시간당 약 ${won(Route.hourly(fareWon, toll, min * 60, txt, fee))}원"
+                    val tv = text(if (knownMin != null && !needToll) line(knownMin, 0) else "⏱ 시간당 계산 중…", 15f, 0xFF7FD4A0.toInt(), bold = true).apply {
                         gravity = Gravity.END; setPadding(0, dp(2), 0, 0)
                     }
-                    if (needToll || line(0) > 0) addView(tv)
-                    if (needToll) {
+                    addView(tv)
+                    if (knownMin == null || needToll) {
                         val cc = c
                         Thread {
-                            val toll = runCatching { Route.tollFor(this@MainActivity, cc.originDisplay, cc.via, cc.destDisplay, cc.roundTrip) }.getOrNull()
-                            val s = if (toll == null) "⏱ 시간당 약 ${won(line(0))}원 (톨비 모름·안 뺌)"
-                                else "⏱ 시간당 약 ${won(line(toll))}원" + if (toll > 0) " (톨비 ${won(toll)}원 뺌)" else ""
-                            runOnUiThread { tv.text = s }
+                            val r = runCatching {
+                                val o = Geo.resolve(this@MainActivity, cc.originQueries, allowArea = true)
+                                val d = Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true)
+                                if (o == null || d == null) null
+                                else Route.driveVia(this@MainActivity, o, Route.resolveVias(this@MainActivity, cc.via), d, CallParser.reservedAt(cc.notes, cc.capturedAt), cc.roundTrip)
+                            }.getOrNull()
+                            val min = knownMin ?: r?.let { (it.sec + 59) / 60 }
+                            val toll = if (needToll && r != null && !r.estimated) r.toll else null
+                            val out = when {
+                                min == null || min <= 0 -> "⏱ 시간당: 운행 시간을 몰라 계산 못 했어요"
+                                !needToll -> line(min, 0)
+                                toll == null -> line(min, 0) + " (톨비 모름·안 뺌)"
+                                else -> line(min, toll) + if (toll > 0) " (톨비 ${won(toll)}원 뺌)" else ""
+                            }
+                            runOnUiThread { tv.text = out }
                         }.start()
                     }
                 }

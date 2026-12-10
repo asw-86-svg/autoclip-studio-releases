@@ -57,7 +57,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -197,8 +197,17 @@ class ScreenshotTest {
         val ctx = RuntimeEnvironment.getApplication()
         val c = CallParser.parse(listOf("16,300원", "위치 : 평동", "자동", "0.5", "4시간23분", "375km", "현금130", "탁", "수원도이치오토월드",
             "(진도군)지산면길은리·톨포]진도군길은길50-2", "닫기", "수락"), "콜마너", allowFreeText = false)!!
-        Store.setCurrent(ctx, c.copy(driveMin = 264, recvArea = "수원시 권선구 평동"))
+        Store.setCurrent(ctx, c.copy(dInfoAtCall = "약 264분 운행 · 375.2km", recvArea = "수원시 권선구 평동"))
         shot("call_hourly", "call", 2673, waitMs = if (System.getenv("NET") == "1") 12000 else 0)
+    }
+
+    /** 대리콜: 톨비 안 빼고 시간당 (운행 시간은 길찾기로) */
+    @Test fun callHourlyDaeri() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "수원시 영통구 영통동 1012-4", "화성시 동탄구 영천동 701-12",
+            listOf("수원시 영통구 영통동 1012-4"), listOf("화성시 동탄구 영천동 701-12"), "25,000", pkg = "com.kakao.driver"))
+        shot("call_hourly_daeri", "call", 2673, waitMs = if (System.getenv("NET") == "1") 12000 else 0)
     }
 
     /** 로지 예약 탁송 콜 */
