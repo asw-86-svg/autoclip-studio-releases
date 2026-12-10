@@ -100,6 +100,9 @@ object Geo {
             fun tryKakao() = if (key.isNotEmpty()) (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
             // 인터넷이 잠깐 끊겼으면 한 번 더
             val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
+                // "중동 미향포차" 처럼 동 이름 + 카카오에 없는 가게: 같은 이름 동 중 내 위치에서 가장 가까운 곳 (대략)
+                // (휴대폰 기본 찾기는 엉뚱한 도시의 중동을 잡았음 — 기사님: 용인 중동인데 위치 틀림)
+                ?: (if (key.isNotEmpty() && near != null) leadingDong(q)?.let { nearestDong(key, it, near) } else null)
                 ?: (near?.let { geocoder(ctx, q, it) } ?: geocoder(ctx, q))
             if (pt != null) { cache[ck] = pt; return pt }
             if (netErr.get() != true) misses += ck
@@ -116,6 +119,36 @@ object Geo {
             if (isAreaOnly(a) && a.split(" ").last() !in PROVINCE_SHORT) kakao(key, "address", a)?.let { return it.copy(label = "$a (대략)") }
         }
         return (near?.let { geocoder(ctx, area, it) } ?: geocoder(ctx, area))?.copy(label = "$area (대략)")
+    }
+
+    /** "중동 미향포차" → "중동": 시·군·구 없이 동·읍·면 이름으로 시작하고 뒤에 이름이 붙은 검색어의 그 동 이름 */
+    fun leadingDong(q: String): String? {
+        val t = q.trim().split(Regex("""\s+"""))
+        if (t.size < 2 || !Regex("""^[가-힣]{1,5}\d?(동|읍|면|리)$""").matches(t[0])) return null
+        if (t.drop(1).any { Regex("""[가-힣](시|군|구)$""").containsMatchIn(it) || it in PROVINCE_SHORT }) return null
+        return t[0]
+    }
+
+    /** 같은 이름의 동이 여러 도시에 있을 때 내 위치에서 가장 가까운 곳 (라벨에 '(대략)') */
+    fun nearestDong(key: String, dong: String, near: Pt): Pt? = runCatching {
+        val url = URL("https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(dong, "UTF-8"))
+        val con = url.openConnection() as HttpURLConnection
+        con.setRequestProperty("Authorization", "KakaoAK $key")
+        con.connectTimeout = 5000; con.readTimeout = 5000
+        if (con.responseCode != 200) return null
+        val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+        val pts = (0 until docs.length()).map { docs.getJSONObject(it) }
+            .filter { d -> d.optString("address_name").split(" ").lastOrNull() == dong }
+            .map { d -> Pt(d.getString("y").toDouble(), d.getString("x").toDouble(), d.optString("address_name") + " (대략)", dong) }
+        // 너무 멀면(50km 넘게) 내 근처 동이 아니라서 쓰지 않는다
+        pts.minByOrNull { kmBetween(it, near) }?.takeIf { kmBetween(it, near) <= 50.0 }
+    }.getOrNull()
+
+    private fun kmBetween(a: Pt, b: Pt): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(b.lat - a.lat); val dLng = Math.toRadians(b.lng - a.lng)
+        val h = Math.sin(dLat / 2).let { it * it } + Math.cos(Math.toRadians(a.lat)) * Math.cos(Math.toRadians(b.lat)) * Math.sin(dLng / 2).let { it * it }
+        return 2 * r * Math.asin(Math.sqrt(h))
     }
 
     /** 시·군·구 없이 "청계동 457", "보통리 76-1" 처럼 동·리 이름 + 번지로 된 주소인지 (가게 이름이 붙은 "가락동 다농마트"는 아님) */

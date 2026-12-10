@@ -222,10 +222,35 @@ object CallParser {
             } else emptyList()
             val viaQs = (arrowVias + slashVias).flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()
             val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || (arrowVias + slashVias).any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
-            it.copy(originQueries = oq, via = it.via.ifEmpty { (arrowVias + slashVias).joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, fare = it.fare.ifEmpty { fareNear(lines) },
+            // 카카오: 결제 금액(현금|확정 65,000)과 수익(52,000)이 둘 다 보이면 요금 = 결제 금액, 수수료(입금액) = 차액 (기사님 요청)
+            val split = kakaoFareSplit(lines)
+            it.copy(originQueries = oq, via = it.via.ifEmpty { (arrowVias + slashVias).joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall,
+                fare = split?.let { (t, _) -> "%,d".format(t) } ?: it.fare.ifEmpty { fareNear(lines) },
+                deposit = split?.let { (t, n) -> "%,d".format(t - n) } ?: it.deposit,
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
                 notes = (listOf(it.notes) + extra).filter { n -> n.isNotBlank() }.joinToString("\n"))
         }
+    }
+
+    /**
+     * 카카오 결제 금액과 수익: ("현금 | 확정 | 65,000" 또는 "현금 | 확정" 다음 줄 "65,000원") + ("실제수익" 다음 줄 "52,000" 또는 "수익 52,000").
+     * 둘 다 있고 결제 금액이 더 크면 (결제 금액, 수익), 아니면 null
+     */
+    fun kakaoFareSplit(lines: List<String>): Pair<Int, Int>? {
+        val money = Regex("""^\s*(\d{1,3}(?:,\d{3})+)\s*원?\s*P?\s*$""")
+        var total = 0; var net = 0
+        for ((i, l) in lines.withIndex()) {
+            val n = norm(l)
+            if (total == 0 && Regex("""^(현금|카드)\|(미)?확정""").containsMatchIn(n)) {
+                total = Regex("""(\d{1,3}(?:,\d{3})+)""").find(l)?.groupValues?.get(1)?.let { won(it) }
+                    ?: lines.getOrNull(i + 1)?.let { nx -> money.find(nx)?.groupValues?.get(1)?.let { won(it) } } ?: 0
+            }
+            if (net == 0 && (n.startsWith("실제수익") || n.startsWith("수익"))) {
+                net = Regex("""(\d{1,3}(?:,\d{3})+)""").find(l)?.groupValues?.get(1)?.let { won(it) }
+                    ?: lines.getOrNull(i + 1)?.let { nx -> money.find(nx)?.groupValues?.get(1)?.let { won(it) } } ?: 0
+            }
+        }
+        return if (total > 0 && net > 0 && total > net) total to net else null
     }
 
     /**

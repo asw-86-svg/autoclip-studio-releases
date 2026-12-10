@@ -1,0 +1,44 @@
+package com.daeri.navi
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** 카카오 현금콜: 요금 = 결제 금액, 수수료 = 결제 금액 − 수익 / 동 이름 + 카카오에 없는 가게 = 내 근처 같은 이름 동 */
+@RunWith(RobolectricTestRunner::class)
+class KakaoCashTest {
+    @Test fun 배정완료_현금콜() {
+        val c = CallParser.parse(listOf("배정 완료", "배정취소", "메뉴", "중동", "미향포차", "서울 도봉구 창동", "북한산아이파크아파트",
+            "현금 | 확정", "65,000원", "수익 52,000", "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림"), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("65,000", c.fare)
+        assertEquals("13,000", c.deposit)
+    }
+
+    @Test fun 단독배정카드_현금콜() {
+        val c = CallParser.parse(listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 500m / 약 8분", "중동", "미향포차",
+            "서울 도봉구 창동", "북한산아이파크아파트", "약 52분 운행", "현금 | 확정 | 65,000", "실제수익", "52,000"), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("65,000", c.fare)
+        assertEquals("13,000", c.deposit)
+    }
+
+    @Test fun 수익만있으면_그대로() {
+        assertNull(CallParser.kakaoFareSplit(listOf("카드 | 확정", "실제수익", "27,200")))
+        assertNull(CallParser.kakaoFareSplit(listOf("카드 | 확정 | 27,200", "실제 \\n 수익")))
+    }
+
+    @Test fun 동이름_앞머리() {
+        assertEquals("중동", Geo.leadingDong("중동 미향포차"))
+        assertNull(Geo.leadingDong("용인시 중동 미향포차"))
+        assertNull(Geo.leadingDong("중동"))
+    }
+
+    /** 인터넷 확인 (NET=1): 용인 기흥 근처에서 '중동' → 용인 기흥구 중동 */
+    @Test fun 내근처_중동() {
+        org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
+        val near = Geo.Pt(37.2747, 127.1157, "", "")  // 용인 기흥구 신갈 부근
+        val p = Geo.nearestDong(BuiltIn.rest, "중동", near)
+        println("NETCHK 중동 → $p")
+        assertNotNull(p)
+        assertTrue(p!!.label, "용인" in p.label)
+    }
+}
