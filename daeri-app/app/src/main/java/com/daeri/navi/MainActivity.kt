@@ -669,6 +669,30 @@ class MainActivity : Activity() {
                 if (c.recommended) addView(recBadge())
                 if (c.fare.isNotEmpty()) addView(text(if (fareWon > 0) "${won(fareWon)}원" else c.fare, 20f, blue, bold = true).apply { maxLines = 1 })
             })
+            // 시간당 얼마: (요금 − 수수료 − 톨비) ÷ 운행 시간 (탁송 2시간 넘으면 휴게 15분 포함)
+            // 탁송은 톨비를 길찾기로 구해서 뺀다 (톨별·톨비별도면 고객 부담이라 안 뺌)
+            run {
+                val fareWon = CallParser.won(c.fare)
+                if (fareWon > 0 && c.driveMin > 0) {
+                    val fee = CallParser.won(c.deposit).takeIf { it > 0 } ?: Store.autoCommission(this@MainActivity, Store.programName(c.source), fareWon)
+                    val txt = c.originRaw + c.destRaw + c.notes
+                    fun line(toll: Int) = Route.hourly(fareWon, toll, c.driveMin * 60, txt, fee)
+                    val needToll = c.isTakson && !Route.tollSeparate(txt)
+                    val tv = text(if (needToll) "⏱ 시간당 계산 중… (톨비 확인)" else "⏱ 시간당 약 ${won(line(0))}원", 15f, 0xFF7FD4A0.toInt(), bold = true).apply {
+                        gravity = Gravity.END; setPadding(0, dp(2), 0, 0)
+                    }
+                    if (needToll || line(0) > 0) addView(tv)
+                    if (needToll) {
+                        val cc = c
+                        Thread {
+                            val toll = runCatching { Route.tollFor(this@MainActivity, cc.originDisplay, cc.via, cc.destDisplay, cc.roundTrip) }.getOrNull()
+                            val s = if (toll == null) "⏱ 시간당 약 ${won(line(0))}원 (톨비 모름·안 뺌)"
+                                else "⏱ 시간당 약 ${won(line(toll))}원" + if (toll > 0) " (톨비 ${won(toll)}원 뺌)" else ""
+                            runOnUiThread { tv.text = s }
+                        }.start()
+                    }
+                }
+            }
 
             // 예약 콜이면 날짜·시간·메모
             c.notes.lines().firstOrNull { it.startsWith("[예약]") }?.let { r ->
@@ -2684,14 +2708,27 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 운행한 날이면 일고정비 */
-    /** 그날 운행과 따로 나가는 돈: 일고정비(운행한 날만) + 교통비(버스·택시 등) */
+    /** 운행했거나 출근한 날 */
+    private fun workedDay(list: List<Store.Trip>, key: String?) = list.isNotEmpty() || (key != null && key in Store.workDays(this))
+
+    /** 월고정비의 하루 몫 = 월고정비 ÷ 그 달 날짜 수 (30일 달이면 ÷30) */
+    private fun monthShare(key: String?): Int {
+        if (monthFixed <= 0 || key == null) return 0
+        val days = runCatching {
+            Calendar.getInstance().apply { time = dayKeyFmt.parse(key)!! }.getActualMaximum(Calendar.DAY_OF_MONTH)
+        }.getOrDefault(30)
+        return (monthFixed + days / 2) / days
+    }
+
+    /** 그날 운행과 따로 나가는 돈: 일고정비 + 월고정비 하루 몫(운행·출근한 날) + 교통비(버스·택시 등) */
     private fun dayFix(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) =
-        (if (list.isNotEmpty() || (key != null && key in Store.workDays(this))) dayFixed else 0) + (key?.let { Store.transitSum(this, it) } ?: 0)
+        (if (workedDay(list, key)) dayFixed + monthShare(key) else 0) + (key?.let { Store.transitSum(this, it) } ?: 0)
 
     /** "지출에 ○○ N원 포함" 의 ○○ */
     private fun dayFixLabel(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) = listOfNotNull(
-        "일고정비".takeIf { (list.isNotEmpty() || (key != null && key in Store.workDays(this))) && dayFixed > 0 }, "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
+        "일고정비".takeIf { workedDay(list, key) && dayFixed > 0 },
+        "월고정비 하루몫".takeIf { workedDay(list, key) && monthShare(key) > 0 },
+        "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
     ).joinToString("·").ifEmpty { "일고정비" }
 
     private val transitModes = listOf("버스", "지하철", "시외버스", "기차", "택시", "킥보드", "기타")

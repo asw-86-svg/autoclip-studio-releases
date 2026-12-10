@@ -362,6 +362,16 @@ class CallParserTest {
             "운행시간", "01:23 ~ 01:59", "총 수입", "32,000원"), "카카오T 대리", allowFreeText = false))
     }
 
+    @Test fun 콜마너_장거리탁송_팝업() {
+        val c = CallParser.parse(listOf("16,300원", "위치 : 평동", "자동", "0.5", "4시간23분", "375km", "현금130", "탁", "수원도이치오토월드",
+            "(진도군)지산면길은리·톨포]진도군길은길50-2", "닫기", "수락"), "콜마너", allowFreeText = false)
+        assertNotNull("팝업을 콜로 못 읽음", c)
+        assertTrue(c!!.isTakson)
+        assertEquals("130,000", c.fare)
+        assertTrue(c.originQueries.first(), "도이치오토월드" in c.originQueries.first())
+        assertTrue(c.destQueries.first(), "진도군" in c.destQueries.first() && "길은길" in c.destQueries.first())
+    }
+
     @Test fun 로지_예약탁송_팝업() {
         val c = CallParser.parse(listOf("171", "2:19", "현금100K", "탁", "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1",
             "(진주시)톨포]진주향양로75번길14", "닫기", "수락"), "로지", allowFreeText = false)!!

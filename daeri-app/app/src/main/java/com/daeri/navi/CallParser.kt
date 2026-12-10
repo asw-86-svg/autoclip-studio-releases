@@ -451,6 +451,7 @@ object CallParser {
 
     // ---------- 3. 콜 목록에서 콜을 눌렀을 때 뜨는 수락 팝업 (콜마너 등) ----------
     private val UI_WORDS = setOf("닫기", "수락", "거절", "취소", "확인", "예약콜", "일반설정", "거리", "요금", "시간", "출발지", "도착지", "넘기기", "실제", "수익")
+    private val FARE_PAY = Regex("""^(?:현금|카드|후불|선불|복합)(\d{1,3}(?:\.\d)?)$""")
     private val FARE_K = Regex("""^(?:[가-힣]{0,3})\d+(?:\.\d+)?K$""", RegexOption.IGNORE_CASE)
 
     // 주소가 아닌 줄(결제·정산·메뉴 글자)에 자주 나오는 말
@@ -551,6 +552,10 @@ object CallParser {
             val l = lines[i].trim()
             if (addr.size < 2 && isAddrLike(l)) addr.add(0, l)
             else if (addr.size == 2 && fare.isEmpty() && FARE_K.matches(norm(l))) { fare = l; break }
+            // 콜마너 팝업 "현금130" — K 없이 천 원 단위 (130 = 130,000원)
+            else if (addr.size == 2 && fare.isEmpty() && FARE_PAY.matches(norm(l))) {
+                fare = "%,d".format((FARE_PAY.find(norm(l))!!.groupValues[1].toDouble() * 1000).toInt()); break
+            }
             i--
         }
         if (addr.size < 2) return null

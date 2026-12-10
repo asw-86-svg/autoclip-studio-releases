@@ -55,13 +55,15 @@ class ScreenshotTest {
     /** 운행일지 검색 결과에도 지도 버튼 */
     @Test fun searchWithMap() = shot("search_map", "search") { it.putExtra("q", "카카오") }
 
-    private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
+    private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
         val root = act.window.decorView
+        // 인터넷으로 계산하는 글자(톨비 등)를 기다린다
+        if (waitMs > 0) Thread.sleep(waitMs)
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, w, h)
         // 화면이 그려진 뒤 실행되는 일(post)까지 처리하고 다시 배치 — 실제 휴대폰과 같게
@@ -131,7 +133,7 @@ class ScreenshotTest {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         val app = RuntimeEnvironment.getApplication()
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/.CallReaderService")
-        with(Store) { app.dayFixed = 10000; app.dayStartHour = 0; app.detectPaused = false }
+        with(Store) { app.dayFixed = 10000; app.monthFixed = 300000; app.dayStartHour = 0; app.detectPaused = false }
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date())
         Store.setGoal(app, today, 200000)
         shot("home_notrip", "home", 2340, 1080)
@@ -187,6 +189,16 @@ class ScreenshotTest {
         Store.setCurrent(ctx, CallInfo("카카오T 대리", "수원시 영통구 영통동 1012-4", "화성시 동탄구 영천동 701-12",
             listOf("수원시 영통구 영통동 1012-4"), listOf("화성시 동탄구 영천동 701-12"), "12,000", pkg = "com.kakao.driver", partner = true, solo = "프로 단독배정"))
         shot("call_kakao", "call", 2673)
+    }
+
+    /** 콜마너 장거리 탁송: 상세에 시간당 금액 */
+    @Test fun callHourly() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        val c = CallParser.parse(listOf("16,300원", "위치 : 평동", "자동", "0.5", "4시간23분", "375km", "현금130", "탁", "수원도이치오토월드",
+            "(진도군)지산면길은리·톨포]진도군길은길50-2", "닫기", "수락"), "콜마너", allowFreeText = false)!!
+        Store.setCurrent(ctx, c.copy(driveMin = 264, recvArea = "수원시 권선구 평동"))
+        shot("call_hourly", "call", 2673, waitMs = if (System.getenv("NET") == "1") 12000 else 0)
     }
 
     /** 로지 예약 탁송 콜 */
