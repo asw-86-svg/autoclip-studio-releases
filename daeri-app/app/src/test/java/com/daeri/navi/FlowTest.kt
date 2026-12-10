@@ -734,4 +734,23 @@ class FlowTest {
         svc.handleScreen(KAKAO, card("41,600"))
         assertEquals(listOf(41600), Store.history(ctx).filter { "에버덴" in it.destRaw }.map { CallParser.won(it.fare) })
     }
+
+    /** 같은 창에 같은 길 다른 금액 콜이 다시 떠도 (사이에 다른 창 콜을 봤어도) 새로 수집 */
+    @Test fun sameRouteDifferentFareAfterOtherWindow() {
+        Store.clearHistory(ctx)
+        fun card(fare: String) = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 600m / 약 9분 ", "망포동", "긴자 신영통점 주차장", "경기 안양 만안구 안양동", "에버덴",
+            "약 59분 운행", "카드 | 확정", "실제수익", fare)
+        val other = listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 500m / 약 8분", "수원시 영통구", "영통동 토야주차장",
+            "화성시 병점구", "병점노을3로 8", "약 18분 운행", "카드 | 확정", "실제수익", "20,000")
+        svc.handleScreen(KAKAO, card("41,600"), "$KAKAO#1")
+        svc.handleScreen(KAKAO, other, "$KAKAO#2")
+        svc.handleScreen(KAKAO, card("45,600"), "$KAKAO#1")
+        val got = Store.history(ctx).filter { "에버덴" in it.destRaw }.map { CallParser.won(it.fare) }.sorted()
+        assertEquals(listOf(41600, 45600), got)
+        assertEquals(45600, CallParser.won(Store.current(ctx)!!.fare))
+        // 금액까지 같은 예전 카드는 그대로 무시
+        svc.handleScreen(KAKAO, other, "$KAKAO#2")
+        svc.handleScreen(KAKAO, card("45,600"), "$KAKAO#1")
+        assertEquals(2, Store.history(ctx).count { "에버덴" in it.destRaw })
+    }
 }

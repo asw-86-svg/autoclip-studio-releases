@@ -468,8 +468,13 @@ class CallReaderService : AccessibilityService() {
             val cur = Store.current(this)
             // 분할 화면의 다른 창에 계속 떠 있는 예전 카드: 이미 읽은 것이니 지금 콜을 바꾸지 않는다 (배정 화면이면 아래로 가서 기록)
             // 창마다 따로 (카카오는 콜 대기 목록 창 위에 콜 카드 창이 따로 뜬다 — 앱 하나로 기억하면 두 창이 서로 '새 콜'로 번갈아 뺏음)
-            val prevInApp = lastKeyByPkg.put(win, call.key)
-            if (cur != null && call.key != cur.key && prevInApp == call.key &&
+            // 출발·도착이 같아도 요금이 다르면 예전 카드가 아니라 새 콜 (기사님: 같은 길 다른 금액이 수집 안 됨)
+            val fareNow = CallParser.won(call.fare)
+            val prevInApp = lastKeyByPkg.put(win, call.key + "\u0001" + fareNow)
+            val prevKey = prevInApp?.substringBefore("\u0001")
+            val prevFare = prevInApp?.substringAfter("\u0001", "0")?.toIntOrNull() ?: 0
+            val staleCard = prevKey == call.key && !(prevFare > 0 && fareNow > 0 && prevFare != fareNow)
+            if (cur != null && call.key != cur.key && staleCard &&
                 (!call.accepted || Store.history(this).any { it.key == call.key && it.accepted })) return false
             // 출발·도착이 같아도 요금이 다르면 새 콜로 (같은 콜로 보면 처음 요금이 그대로 남았음)
             val sameAsCur = cur != null && call.key == cur.key && !call.fareDiffers(cur)
