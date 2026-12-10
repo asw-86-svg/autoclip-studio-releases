@@ -605,6 +605,13 @@ object Store {
         get() = p(this).getInt("bubbleMode", 0)
         set(v) = p(this).edit().putInt("bubbleMode", v).apply()
 
+    /** 출근한 날 (영업일 "yyyy-MM-dd"). 출근만 해도 그날 일고정비가 나간다 */
+    fun workDays(ctx: Context): Set<String> = p(ctx).getStringSet("workDays", emptySet()).orEmpty()
+    fun addWorkDay(ctx: Context, day: String) {
+        val cur = workDays(ctx)
+        if (day !in cur) p(ctx).edit().putStringSet("workDays", cur + day).apply()
+    }
+
     /** 오늘의 목표 금액 (출근할 때 입력). 날짜가 바뀌면 다시 입력 */
     fun goal(ctx: Context, day: String): Int? =
         if (p(ctx).getString("goalDay", "") == day) p(ctx).getInt("goal", 0) else null

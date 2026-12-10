@@ -57,7 +57,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -126,6 +126,17 @@ class ScreenshotTest {
     @Test fun editor() = shot("editor", "edit", 3900) { it.putExtra("trip", 1L) }
     @Test fun newEditor() = shot("editor_new", "edit", 3900)
     @Test fun day() = shot("day", "day", 2600)
+    /** 출근만 하고 콜 0개: 일고정비가 오늘 지출에 들어간다 */
+    @Test fun homeNoTrip() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/.CallReaderService")
+        with(Store) { app.dayFixed = 10000; app.dayStartHour = 0; app.detectPaused = false }
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date())
+        Store.setGoal(app, today, 200000)
+        shot("home_notrip", "home", 2340, 1080)
+    }
+
     /** 출근 중 홈: 큰 글씨 오늘 순익, 아래 목표까지 남은 금액 */
     @Test fun homeGoal() {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")

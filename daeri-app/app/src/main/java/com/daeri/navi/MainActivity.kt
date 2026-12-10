@@ -336,6 +336,8 @@ class MainActivity : Activity() {
         // 오늘의 운행 (출근 = 목표 입력 + 자동 읽기 켜기, 퇴근 = 끄기)
         val working = serviceEnabled() && !detectPaused
         val today = dayKey(System.currentTimeMillis())
+        // 업데이트 전에 이미 출근해 있던 날도 출근한 날로 친다
+        if (working) Store.addWorkDay(this, today)
         val tToday = Store.trips(this).filter { it.confirmed && dayKey(it.time) == today }
         val netToday = tToday.sumOf { it.net } - dayFix(tToday, today)
         val goal = Store.goal(this, today)
@@ -489,6 +491,7 @@ class MainActivity : Activity() {
         if (!serviceEnabled()) { toast("먼저 접근성에서 콜단지를 켜주세요"); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return }
         // 이미 출근 중이 아니었으면 출근 시각 기록 (같은 영업일에 다시 누르면 처음 시각 유지)
         if (!(workStart > 0 && dayKey(workStart) == today)) workStart = System.currentTimeMillis()
+        Store.addWorkDay(this, today)
         detectPaused = false
         CallReaderService.instance?.applyBubbleMode()
         askGoal(today) { toast("출근! 콜 화면을 자동으로 읽어요") }
@@ -1255,15 +1258,16 @@ class MainActivity : Activity() {
         // 월 합계 (아래 고정)
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(6), dp(16), dp(6))
-        // 월고정비 + 일고정비 × 운행한 날
+        // 월고정비 + 일고정비 × (운행한 날 + 출근만 한 날)
         val transitM = Store.transitMonthSum(this, ym)
-        val fixed = monthFixed + dayFixed * byDay.size + transitM
+        val fixDays = (byDay.keys + Store.workDays(this).filter { it.startsWith(ym) }).size
+        val fixed = monthFixed + dayFixed * fixDays + transitM
         val note = listOfNotNull(
             transitM.takeIf { it > 0 }?.let { "교통비 ${won(it)}" },
             monthFixed.takeIf { it > 0 }?.let { "월 ${won(it)}" },
-            dayFixed.takeIf { it > 0 && byDay.isNotEmpty() }?.let { "일 ${won(it)}×${byDay.size}일" },
+            dayFixed.takeIf { it > 0 && fixDays > 0 }?.let { "일 ${won(it)}×${fixDays}일" },
         ).joinToString(" + ")
-        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + dayFixed * byDay.size > 0) "고정비($note)" else "교통비"))
+        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + dayFixed * fixDays > 0) "고정비($note)" else "교통비"))
     }
 
     private fun renderCalendar(byDay: Map<String, List<Store.Trip>>) {
@@ -2683,11 +2687,11 @@ class MainActivity : Activity() {
     /** 운행한 날이면 일고정비 */
     /** 그날 운행과 따로 나가는 돈: 일고정비(운행한 날만) + 교통비(버스·택시 등) */
     private fun dayFix(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) =
-        (if (list.isNotEmpty()) dayFixed else 0) + (key?.let { Store.transitSum(this, it) } ?: 0)
+        (if (list.isNotEmpty() || (key != null && key in Store.workDays(this))) dayFixed else 0) + (key?.let { Store.transitSum(this, it) } ?: 0)
 
     /** "지출에 ○○ N원 포함" 의 ○○ */
     private fun dayFixLabel(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) = listOfNotNull(
-        "일고정비".takeIf { list.isNotEmpty() && dayFixed > 0 }, "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
+        "일고정비".takeIf { (list.isNotEmpty() || (key != null && key in Store.workDays(this))) && dayFixed > 0 }, "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
     ).joinToString("·").ifEmpty { "일고정비" }
 
     private val transitModes = listOf("버스", "지하철", "시외버스", "기차", "택시", "킥보드", "기타")
