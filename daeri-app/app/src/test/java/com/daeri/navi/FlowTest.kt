@@ -2,6 +2,7 @@ package com.daeri.navi
 
 import com.daeri.navi.Store.detectPaused
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -767,5 +768,39 @@ class FlowTest {
         assertTrue(c.isTakson)
         // 고객 요청 문장은 여전히 주소가 아님
         assertTrue(!CallParser.looksLikeAddress("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다"))
+    }
+
+    // 기사님 읽기 기록 (12/12 00:34) — 콜 리스트 위 단독배정 카드 / '향남읍 117m' 거리 줄 / 배정 완료의 '향남읍'
+    private val kList = listOf("프로 단독배정 59분 50초", "출발지", "실제수익", "0.1km", "향남읍", "0.1km", "향남읍", "추천가 | 제휴 | 27분", "카드 | 확정",
+        "0.1km", "향남읍", "평택시 죽백동 반도유보라아이비파크2단지아파트 203동", "추천가 | 제휴 | 33분", "40,000", "현금 | 확정",
+        "0.1km", "향남읍", "경기 수원 장안구 정자동", "추천가 | 30분", "48,000", "카드 | 확정", "정렬옵션", "새로고침")
+
+    /** 콜 리스트 위에 뜬 단독배정 카드는 (버튼 글자가 없어도) 수집, 수락은 아님 */
+    @Test fun kakaoCardOverListCollected() {
+        val t = kList + listOf("출발", "향남읍 559m", "도착", "오산시 궐동 궐동 826{죽담로 69 오산세교파라곤}", "제휴 | 약 25분 운행",
+            "실제 \n 수익", "현금 | 확정 | 28,800�", "콜밭도착", "프로 단독배정", "콜 대기", "콜 수요 지도", "리스트 설정")
+        assertTrue(svc.handleScreen(KAKAO, t))
+        val c = Store.current(ctx)!!
+        assertEquals("향남읍", c.originRaw)
+        assertTrue("궐동" in c.destRaw)
+        assertEquals(28800, CallParser.won(c.fare))
+        assertTrue(!c.accepted)
+        assertTrue(trips().none { "궐동" in it.dest })
+        // 리스트만 있으면 여전히 콜 아님
+        assertNull(CallParser.parse(kList + listOf("콜 대기", "콜 수요 지도", "리스트 설정"), "카카오T 대리", allowFreeText = false))
+    }
+
+    /** 카드의 '향남읍 117m'(거리)는 출발지가 아니고, 배정 완료 화면과 같은 콜로 하나만 기록 */
+    @Test fun kakaoCardDistanceLineThenAssigned() {
+        val card = listOf("출발지", "실제수익", "출발", "향남읍 117m", "프로 단독배정", "출발", "향남읍 향남하길리공영주차장", "도착",
+            "경기 수원 장안구 정자동 백설마을5단지동양성지아파트", "약 30분 운행", "실제 \n 수익", "카드 | 확정 | 48,000�", "추천가", "콜밭도착", "닫기", "단독배정 수락")
+        val assigned = listOf("향남읍", "향남하길리공영주차장", "경기 수원 장안구 정자동", "백설마을5단지동양성지아파트", "카드 | 확정", "48,000",
+            "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴")
+        svc.handleScreen(KAKAO, card)
+        assertEquals("향남읍 향남하길리공영주차장", Store.current(ctx)!!.originRaw)
+        svc.handleScreen(KAKAO, assigned)
+        assertEquals(1, Store.history(ctx).count { "백설마을" in it.destRaw })
+        assertTrue(Store.current(ctx)!!.accepted)
+        assertEquals(1, trips().count { "백설마을" in it.dest })
     }
 }

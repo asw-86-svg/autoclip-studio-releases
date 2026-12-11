@@ -160,7 +160,20 @@ object CallParser {
     fun parse(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? {
         val lines = texts.map { clean(it).trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
-        if (isListScreen(lines)) return null
+        if (isListScreen(lines)) {
+            // 카카오 콜 리스트 위에 단독배정 카드가 떠 있으면 (버튼 글자가 아직 안 읽혀도) 카드 부분만 읽는다
+            // (기사님: '향남읍 → 오산 궐동 28,800' 단독배정 카드가 수집 안 됨)
+            val cut = lines.indexOfLast { norm(it) == "새로고침" || norm(it) == "정렬옵션" }
+            val tail = if (cut >= 0) lines.drop(cut + 1) else emptyList()
+            val card = tail.any { norm(it) == "출발" } && tail.any { norm(it) == "도착" } && tail.any { DRIVE_MIN_ANY.containsMatchIn(it) }
+            if (!card) return null
+            val r = parse(tail, source, allowFreeText) ?: return null
+            // 카드에 출발지가 '향남읍 559m'(동네 + 내 위치에서 거리)뿐이면 그 동네 이름을 출발지로
+            val dong = tail.firstNotNullOfOrNull { Regex("""^([가-힣]{1,8})\s*\d+(\.\d+)?\s*(m|km)$""", RegexOption.IGNORE_CASE).find(it.trim())?.groupValues?.get(1) }
+            val fixed = if (r.originRaw.isBlank() && dong != null) r.copy(originRaw = dong, originQueries = candidates(dong).ifEmpty { listOf(dong) }) else r
+            // 버튼이 안 읽혔을 뿐 수락 전 카드다
+            return if (fixed.originRaw.isBlank() || fixed.destRaw.isBlank()) null else fixed.copy(accepted = false)
+        }
         val rec = lines.any { "추천가" in norm(it) }
         // 'T 전화 | 약 17분 운행' 줄 (제휴 자리와 같음)
         val tcall = lines.any { norm(it).let { n -> n == "T전화" || (n.startsWith("T전화") && ("운행" in n || '|' in n)) } }
@@ -456,7 +469,7 @@ object CallParser {
             if (n.startsWith("고객과")) break
             if (bodyDone) continue
             if (n in KAKAO_SKIP.map(::norm)) continue
-            body += l.split("\n").map { it.trim() }.filter { it.isNotEmpty() && isAddrLike(it) || it.length in 2..6 && it.endsWith("동") ||
+            body += l.split("\n").map { it.trim() }.filter { it.isNotEmpty() && isAddrLike(it) || isDongName(it) ||
                 (body.isNotEmpty() && (isAddrLike(body.last()) || isDongName(body.last())) && isShortPlace(it)) }
         }
         val via = body.filter { "경유" in it }.joinToString(" ") { it.replace(Regex("""\s*경유\s*$"""), "").trim() }
@@ -557,6 +570,8 @@ object CallParser {
 
     private fun isAddrLike(l: String): Boolean {
         val t = l.replace(DIST_TAG, "").trim()
+        // 카카오 카드의 '향남읍 117m', '향남읍 559m' (내 위치에서 거리) — 주소가 아님
+        if (Regex("""^[가-힣]{1,8}\s*\d+(\.\d+)?\s*(m|km)$""", RegexOption.IGNORE_CASE).matches(t)) return false
         if (norm(t) in UI_WORDS) return false
         if (FARE_K.matches(norm(t))) return false
         if ('|' in t || MONEY.containsMatchIn(t)) return false
@@ -597,6 +612,7 @@ object CallParser {
 
     // ---------- 카카오T 대리 단독배정 카드 ----------
     // "…신동 / 아이오라여성의원 / ⌄ / ♥ 경기 용인시 기흥구 서천동로91번길 8-11 / 약 11분 운행 / 카드|확정 / 실제수익 16,800"
+    private val DRIVE_MIN_ANY = Regex("""약\s*\d+\s*분\s*운행""")
     private val DRIVE_MIN = Regex("""^약\s*\d+\s*분\s*운행$""")
 
     private fun parseKakaoCard(lines: List<String>, source: String): CallInfo? {
