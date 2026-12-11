@@ -561,7 +561,9 @@ object CallParser {
         if (Regex("""^(약\s*)?\d+(\.\d+)?\s*(분|km|m|시간)(\s*운행)?\s*$""").matches(t) || t.startsWith("도보")) return false
         if (NOT_ADDR.any { it in norm(t) }) return false
         // 고객 요청 문장 ("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다") — 주소가 아님
-        if ("기사님" in t || Regex("""(니다|세요|해요|주요|바람)[.!~\s]*$""").containsMatchIn(t)) return false
+        // 단, "송강동)비흡연기사님)대전.송강동 176-9" 처럼 번지 주소가 같이 있으면 주소 (기사님: 로지 퀵서치 말풍선 안 뜸)
+        val hasNumAddr = Regex("""[가-힣](동|리|가|로|길|읍|면)\s*\d""").containsMatchIn(t)
+        if (("기사님" in t && !hasNumAddr) || Regex("""(니다|세요|해요|주요|바람)[.!~\s]*$""").containsMatchIn(t)) return false
         return t.count { it in '가'..'힣' } >= 3 && t.length >= 4
     }
 

@@ -753,4 +753,19 @@ class FlowTest {
         svc.handleScreen(KAKAO, card("45,600"), "$KAKAO#1")
         assertEquals(2, Store.history(ctx).count { "에버덴" in it.destRaw })
     }
+
+    /** 로지 퀵서치: 도착지에 '비흡연기사님'이 섞여 있어도 번지 주소가 있으면 콜로 읽는다 (기사님: 말풍선 안 뜸) */
+    @Test fun logiQuickSearchWithDriverNote() {
+        val t = listOf("퀵서치", "1", "초 후 자동취소", "출발지", "탁송)13시쯤)수원.평동 110-5\n상세:경기 수원시 권선구 평동 110-5 평동 110-5\n금액: 60000원",
+            "도착지", "\n\n대전 유성구\n송강동)비흡연기사님)대전.송강동 176-9", "추가\n정보",
+            "후불오더입니다. 완료후 10분내 입금\n출발:탁송)13시쯤)수원.평동 110-5\n상세:경기 수원시 권선구 평동 110-5 평동 110-5\n금액: 60000원\n도착:대전 유성구\n송강동)비흡연기사님)대전.송강동 176-9",
+            "상세정보보기", "배차취소", "퀵서치\n중지")
+        assertTrue(svc.handleScreen(LOGI, t))
+        val c = Store.current(ctx)!!
+        assertTrue(c.destRaw, "송강동 176-9" in c.destRaw)
+        assertEquals(60000, CallParser.won(c.fare))
+        assertTrue(c.isTakson)
+        // 고객 요청 문장은 여전히 주소가 아님
+        assertTrue(!CallParser.looksLikeAddress("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다"))
+    }
 }
