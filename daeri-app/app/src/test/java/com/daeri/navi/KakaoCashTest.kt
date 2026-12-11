@@ -41,4 +41,16 @@ class KakaoCashTest {
         assertNotNull(p)
         assertTrue(p!!.label, "용인" in p.label)
     }
+
+    /** "인계동 / 코지" — 동 이름 다음 짧은 가게 이름도 출발지에 (기사님: 출발지가 '인계동'만 나옴) */
+    @Test fun 동이름_다음_짧은가게() {
+        val c = CallParser.parse(listOf("배정 완료", "배정취소", "메뉴", "인계동", "코지", "경기 오산시 내삼미로 142",
+            "카드 | 확정", "23,200", "고객과 통화", "고객과 메시지", "밀어서 고객에게 도착알림"), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("인계동 코지", c.originRaw)
+        assertEquals("경기 오산시 내삼미로 142", c.destRaw)
+        val card = CallParser.parse(listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 1.5km / 약 20분", "인계동", "코지",
+            "경기 오산시 내삼미로 142", "약 22분 운행", "카드 | 확정 | 23,200", "실제수익", "23,200"), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("인계동 코지", card.originRaw)
+        assertEquals("경기 오산시 내삼미로 142", card.destRaw)
+    }
 }
