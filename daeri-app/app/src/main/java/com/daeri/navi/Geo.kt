@@ -25,6 +25,7 @@ object Geo {
      *                  길안내에는 false (엉뚱한 동네 한가운데로 안내하지 않게)
      */
     fun resolve(ctx: Context, queries: List<String>, allowArea: Boolean = false): Pt? {
+        if (appCtx == null) appCtx = ctx.applicationContext
         // 전에 찾은 주소면 저장해 둔 위치를 바로 (인터넷 안 씀)
         // 시·군 없이 동 이름만 있는 주소("청계동 457")는 어느 도시인지가 내 위치에 따라 달라지므로 저장해 두지 않는다
         // (v2: 전에 다른 도시로 잘못 저장된 것도 안 쓰게 이름표를 바꿈)
@@ -102,7 +103,7 @@ object Geo {
             val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
                 // "중동 미향포차" 처럼 동 이름 + 카카오에 없는 가게: 같은 이름 동 중 내 위치에서 가장 가까운 곳 (대략)
                 // (휴대폰 기본 찾기는 엉뚱한 도시의 중동을 잡았음 — 기사님: 용인 중동인데 위치 틀림)
-                ?: (if (key.isNotEmpty() && near != null) leadingDong(q)?.let { nearestDong(key, it, near) } else null)
+                ?: (if (key.isNotEmpty() && near != null) leadingDong(q)?.takeIf { realDong(key, it) != false }?.let { nearestDong(key, it, near) } else null)
                 ?: (near?.let { geocoder(ctx, q, it) } ?: geocoder(ctx, q))
             if (pt != null) { cache[ck] = pt; return pt }
             if (netErr.get() != true) misses += ck
@@ -119,6 +120,35 @@ object Geo {
             if (isAreaOnly(a) && a.split(" ").last() !in PROVINCE_SHORT) kakao(key, "address", a)?.let { return it.copy(label = "$a (대략)") }
         }
         return (near?.let { geocoder(ctx, area, it) } ?: geocoder(ctx, area))?.copy(label = "$area (대략)")
+    }
+
+    // ---- 실제 동네 이름인지 (법정동·행정동, 읍·면·리) — 카카오 주소 검색으로 확인하고 휴대폰에 저장 ----
+    @Volatile private var appCtx: Context? = null
+    private val realCache = ConcurrentHashMap<String, Boolean>()
+    private fun dp(ctx: Context) = ctx.getSharedPreferences("realdong", Context.MODE_PRIVATE)
+
+    /** true = 우리나라에 있는 동네, false = 없는 이름(가게 이름 등), null = 확인 못 함(인터넷 등) */
+    fun realDong(key: String, name: String): Boolean? {
+        realCache[name]?.let { return it }
+        appCtx?.let { c -> if (dp(c).contains(name)) return dp(c).getBoolean(name, true).also { realCache[name] = it } }
+        if (key.isEmpty()) return null
+        val r = runCatching {
+            val url = URL("https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(name, "UTF-8"))
+            val con = url.openConnection() as HttpURLConnection
+            con.setRequestProperty("Authorization", "KakaoAK $key")
+            con.connectTimeout = 5000; con.readTimeout = 5000
+            if (con.responseCode != 200) return null
+            val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+            (0 until docs.length()).map { docs.getJSONObject(it) }.any { d ->
+                val a = d.optJSONObject("address")
+                d.optString("address_name").split(" ").lastOrNull() == name ||
+                    a?.optString("region_3depth_name") == name || a?.optString("region_3depth_h_name") == name ||
+                    a?.optString("region_3depth_name")?.split(" ")?.contains(name) == true
+            }
+        }.getOrNull() ?: return null
+        realCache[name] = r
+        appCtx?.let { c -> dp(c).edit().putBoolean(name, r).apply() }
+        return r
     }
 
     /** "중동 미향포차" → "중동": 시·군·구 없이 동·읍·면 이름으로 시작하고 뒤에 이름이 붙은 검색어의 그 동 이름 */
@@ -226,10 +256,18 @@ object Geo {
      */
     internal fun hasAddrNumber(q: String): Boolean = q.trim().split(Regex("""\s+""")).drop(1).any { Regex("""^\d+(-\d+)?(번지)?$""").matches(it) } || isAreaOnly(q)
 
-    internal fun regionStem(q: String): String? {
+    /**
+     * @param isReal "…동/읍/면/리"가 우리나라에 실제로 있는 동네 이름인지 (카카오 주소 검색으로 확인, 저장해 둠).
+     *               null 이면(인터넷 없음) 글자 모양으로만 짐작
+     */
+    internal fun regionStem(q: String, isReal: ((String) -> Boolean?)? = null): String? {
         val toks = q.trim().split(Regex("""\s+"""))
         val lead0 = toks.takeWhile { t -> t in PROVINCE_SHORT || Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(t) || Regex("""^[가-힣]{2}$""").matches(t) }
             .filter { Regex("""^[가-힣0-9]{2,}(시|군|구|읍|면|동|리)$""").matches(it) }
+            // 가게 이름이 '…동'으로 끝나는 경우 ("율전동 국수파동", "고잔동 미향동"): 실제 동네가 아니면 뺀다
+            .filter { t -> !Regex("""(동|읍|면|리)$""").containsMatchIn(t) || isReal?.invoke(t) != false }
+            // 확인을 못 했으면: 동 이름 다음의 '…동'은 가게 이름으로 짐작
+            .let { l -> if (isReal == null && l.size >= 2 && Regex("""(동|읍|면|리)$""").containsMatchIn(l[l.size - 2]) && l.last().endsWith("동")) l.dropLast(1) else l }
         // "수원시 수원평동" 처럼 앞 도시 이름이 붙은 동은 떼어 본다 ("수원평동" → "평동")
         val lead = lead0.mapIndexed { i, t ->
             val prev = lead0.getOrNull(i - 1)?.dropLast(1)
@@ -243,7 +281,7 @@ object Geo {
 
     private fun kakao(key: String, kind: String, q: String, near: Pt? = null): Pt? = runCatching {
         val nearQ = if (near != null) "&x=${near.lng}&y=${near.lat}&radius=20000" else ""
-        val stem = if (kind == "keyword") regionStem(q) else null
+        val stem = if (kind == "keyword") regionStem(q) { realDong(key, it) } else null
         val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=${if (stem != null) 10 else 1}$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
         val con = url.openConnection() as HttpURLConnection
         con.setRequestProperty("Authorization", "KakaoAK $key")

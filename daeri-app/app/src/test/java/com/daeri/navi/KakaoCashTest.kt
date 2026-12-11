@@ -53,4 +53,32 @@ class KakaoCashTest {
         assertEquals("인계동 코지", card.originRaw)
         assertEquals("경기 오산시 내삼미로 142", card.destRaw)
     }
+
+    /** "율전동 국수파동" — 가게 이름이 '…동'으로 끝나도 동네는 율전동 (기사님: 출발지 위치 안 맞음) */
+    @Test fun 동으로끝나는_가게이름() {
+        assertEquals("율전", Geo.regionStem("율전동 국수파동"))
+        assertEquals("수원", Geo.regionStem("경기 수원시 수원평동 맛집"))  // 예전과 같음
+        assertEquals("봉담", Geo.regionStem("봉담읍 대박고기집"))
+    }
+
+    @Test fun 국수파동_실제() {
+        org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
+        val p = Geo.resolve(org.robolectric.RuntimeEnvironment.getApplication(), listOf("율전동 국수파동"))
+        println("NETCHK 국수파동 → $p")
+        assertNotNull(p)
+        assertTrue(p!!.lat > 37.29 && p.lat < 37.30 && p.lng > 126.96 && p.lng < 126.98)
+    }
+
+    /** 실제 동네 이름(법정동·행정동·읍·면·리)과 가게 이름 구분 — 카카오 주소 검색 */
+    @Test fun realDongVsShopName() {
+        org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
+        val k = BuiltIn.rest
+        val real = listOf("율전동", "율천동", "고잔동", "중동", "인계동", "향남읍", "봉담읍", "상리", "한강로2가")
+        val shop = listOf("국수파동", "미향동", "만두파동")
+        val got = (real + shop).associateWith { Geo.realDong(k, it) }
+        println("NETCHK realDong $got")
+        real.forEach { assertEquals(it, true, got[it]) }
+        shop.forEach { assertEquals(it, false, got[it]) }
+        assertEquals("율전", Geo.regionStem("율전동 국수파동") { Geo.realDong(k, it) })
+    }
 }
