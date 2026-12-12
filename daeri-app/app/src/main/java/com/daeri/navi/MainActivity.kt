@@ -808,8 +808,21 @@ class MainActivity : Activity() {
             } else text(b.name, 13f, grey, bold = true).apply { gravity = Gravity.CENTER }
             v.contentDescription = "${b.name} 자전거 앱 열기"
             v.setOnClickListener { if (!BikeApps.open(this@MainActivity, b)) toast("${b.name} 앱을 열 수 없어요") }
+            // 길게 누르면 휴대폰에 깔린 앱 중에서 직접 고르기 (자동으로 못 찾을 때)
+            v.setOnLongClickListener { pickBikeApp(b); true }
             addView(v, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
+    }
+
+    private fun pickBikeApp(b: BikeApps.Bike) {
+        val apps = BikeApps.launchable(this)
+        if (apps.isEmpty()) { toast("앱 목록을 못 읽었어요"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("${b.name} 버튼으로 열 앱 고르기")
+            .setItems(apps.map { it.first }.toTypedArray()) { _, i ->
+                BikeApps.choose(this, b, apps[i].second); toast("${b.name} 버튼 → ${apps[i].first}"); render()
+            }
+            .setNegativeButton("취소", null).show()
     }
 
     /** 지도앱 버튼을 얇게 (콜 상세에서 지도를 크게 보이도록) */
