@@ -157,6 +157,12 @@ class ScreenshotTest {
     @Test fun auto() = shot("auto", "auto", 2600)
     @Test fun trash() = shot("trash", "trash")
     @Test fun settings() = shot("settings", "settings", 5200)
+    @Test fun settingsBike() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Store.setBikeFee(app, "카카오T", 9900); Store.setBikeFee(app, "지쿠", 15000)
+        shot("settings_bike", "settings", 7000)
+    }
     @Test fun log() = shot("log", "log", 2673)
     @Test fun logList() = logListAt("log_list")
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun smallLogList() = logListAt("p_small_log_list", 1280, 640)

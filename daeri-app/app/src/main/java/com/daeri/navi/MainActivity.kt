@@ -41,6 +41,7 @@ import com.daeri.navi.Store.homeDirTo
 import com.daeri.navi.Store.homeDirLastOn
 import com.daeri.navi.Store.dayFixed
 import com.daeri.navi.Store.monthFixed
+import com.daeri.navi.Store.bikeMonthly
 import com.daeri.navi.Store.detectPaused
 import com.daeri.navi.Store.workStart
 import com.daeri.navi.Store.homeAddress
@@ -761,11 +762,33 @@ class MainActivity : Activity() {
                 navGroup(red, *navApps.map { a ->
                     navBtn(a.pkg, "🚗", a.short, appColor(a), appTextColor(a)) { fullRoute(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
             ), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            // 🚲 공유 자전거 앱 바로 열기 (출발지까지 이동용)
+            addView(bikeRow(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
             // 콜카드에 적힌 그대로 (대리/탁송·주소가 이상할 때 확인용) — 다듬은 주소와 다를 때만
             val rawO = cc.originRaw.replace('\n', ' ').trim(); val rawD = cc.destRaw.replace('\n', ' ').trim()
             if (rawO != cc.originDisplay || rawD != cc.destDisplay)
                 addView(text("원문: $rawO → $rawD", 11f, grey).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) })
         })
+    }
+
+    /** [🚲][카카오T][일레클][지쿠][스윙] — 깔린 앱은 아이콘, 안 깔린 앱은 이름 (누르면 플레이스토어) */
+    private fun bikeRow() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = rounded(innerBg, 10)
+        addView(TextView(this@MainActivity).apply { text = "🚲"; textSize = 22f; gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, dp(48), 0.8f))
+        BikeApps.all.forEach { b ->
+            val pkg = BikeApps.pkg(this@MainActivity, b)
+            val icon = pkg?.let { p -> iconCache.getOrPut(p) { runCatching { packageManager.getApplicationIcon(p) }.getOrNull() } }
+            val v: View = if (icon != null) android.widget.LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                addView(android.widget.ImageView(this@MainActivity).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(text(b.name, 10f, white).apply { gravity = Gravity.CENTER })
+            } else text(b.name, 13f, grey, bold = true).apply { gravity = Gravity.CENTER }
+            v.contentDescription = "${b.name} 자전거 앱 열기"
+            v.setOnClickListener { if (!BikeApps.open(this@MainActivity, b)) toast("${b.name} 앱을 열 수 없어요") }
+            addView(v, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }
     }
 
     /** 지도앱 버튼을 얇게 (콜 상세에서 지도를 크게 보이도록) */
@@ -1298,13 +1321,14 @@ class MainActivity : Activity() {
         // 월고정비 + 일고정비 × (운행한 날 + 출근만 한 날)
         val transitM = Store.transitMonthSum(this, ym)
         val fixDays = (byDay.keys + Store.workDays(this).filter { it.startsWith(ym) }).size
-        val fixed = monthFixed + dayFixed * fixDays + transitM
+        val fixed = monthFixed + bikeMonthly + dayFixed * fixDays + transitM
         val note = listOfNotNull(
             transitM.takeIf { it > 0 }?.let { "교통비 ${won(it)}" },
             monthFixed.takeIf { it > 0 }?.let { "월 ${won(it)}" },
+            *BikeApps.all.mapNotNull { b -> Store.bikeFee(this, b.name).takeIf { it > 0 }?.let { "${b.name} ${won(it)}" } }.toTypedArray(),
             dayFixed.takeIf { it > 0 && fixDays > 0 }?.let { "일 ${won(it)}×${fixDays}일" },
         ).joinToString(" + ")
-        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + dayFixed * fixDays > 0) "고정비($note)" else "교통비"))
+        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + bikeMonthly + dayFixed * fixDays > 0) "고정비($note)" else "교통비"))
     }
 
     private fun renderCalendar(byDay: Map<String, List<Store.Trip>>) {
@@ -2111,14 +2135,20 @@ class MainActivity : Activity() {
             addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 운행일지 월 합계 지출에 들어가요\n일고정비: 프로그램 일비처럼 운행한 날마다 나가는 돈 → 그날 합계 지출에 들어가요", 12f, grey))
             fun money(v: Int) = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; if (v > 0) setText(v.toString()) }
             val mf = money(monthFixed); val df = money(dayFixed)
+            val bfs = BikeApps.all.map { it to money(Store.bikeFee(this@MainActivity, it.name)) }
             addView(row(listOf(
                 LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text("월고정비 (원)", 13f, grey)); addView(mf) },
                 LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text("일고정비 (원)", 13f, grey)); addView(df) },
             )))
+            addView(text("🚲 자전거 월 구독료 (원) — 쓰는 앱만 넣으세요. 월고정비처럼 하루 몫으로 나눠 빼요", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            bfs.chunked(2).forEach { pair -> addView(row(pair.map { (b, e) ->
+                LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text(b.name, 13f, grey)); addView(e) }
+            })) }
             addView(button("고정비 저장", blue) {
                 monthFixed = mf.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
                 dayFixed = df.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
-                toast("월 ${won(monthFixed)}원 · 일 ${won(dayFixed)}원 저장했어요"); render()
+                bfs.forEach { (b, e) -> Store.setBikeFee(this@MainActivity, b.name, e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0) }
+                toast("월 ${won(monthFixed)}원 · 일 ${won(dayFixed)}원 · 자전거 ${won(bikeMonthly)}원 저장했어요"); render()
             })
         })
 
@@ -2726,11 +2756,12 @@ class MainActivity : Activity() {
 
     /** 월고정비의 하루 몫 = 월고정비 ÷ 그 달 날짜 수 (30일 달이면 ÷30) */
     private fun monthShare(key: String?): Int {
-        if (monthFixed <= 0 || key == null) return 0
+        val mf = monthFixed + bikeMonthly
+        if (mf <= 0 || key == null) return 0
         val days = runCatching {
             Calendar.getInstance().apply { time = dayKeyFmt.parse(key)!! }.getActualMaximum(Calendar.DAY_OF_MONTH)
         }.getOrDefault(30)
-        return (monthFixed + days / 2) / days
+        return (mf + days / 2) / days
     }
 
     /** 그날 운행과 따로 나가는 돈: 일고정비 + 월고정비 하루 몫(운행·출근한 날) + 교통비(버스·택시 등) */
@@ -2740,7 +2771,7 @@ class MainActivity : Activity() {
     /** "지출에 ○○ N원 포함" 의 ○○ */
     private fun dayFixLabel(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) = listOfNotNull(
         "일고정비".takeIf { workedDay(list, key) && dayFixed > 0 },
-        "월고정비 하루몫".takeIf { workedDay(list, key) && monthShare(key) > 0 },
+        (if (bikeMonthly > 0 && monthFixed > 0) "월고정비·자전거 하루몫" else if (bikeMonthly > 0) "자전거 하루몫" else "월고정비 하루몫").takeIf { workedDay(list, key) && monthShare(key) > 0 },
         "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
     ).joinToString("·").ifEmpty { "일고정비" }
 

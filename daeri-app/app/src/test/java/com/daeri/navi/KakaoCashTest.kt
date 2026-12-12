@@ -81,4 +81,16 @@ class KakaoCashTest {
         shop.forEach { assertEquals(it, false, got[it]) }
         assertEquals("율전", Geo.regionStem("율전동 국수파동") { Geo.realDong(k, it) })
     }
+
+    /** 카카오 "인계동 무더위쉼터 NH농협은행문화로지점" — 안내 낱말 빼고도 찾기 (전엔 팔달 쪽 엉뚱한 곳) */
+    @Test fun shelterTagOrigin() {
+        val q = CallParser.candidates("인계동 무더위쉼터 NH농협은행문화로지점")
+        assertTrue(q.toString(), "인계동 NH농협은행문화로지점" in q)
+        assertEquals("인계동 무더위쉼터 NH농협은행문화로지점", q.first())
+        org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
+        val p = Geo.resolve(org.robolectric.RuntimeEnvironment.getApplication(), q)
+        println("NETCHK 농협 → $p")
+        assertNotNull(p)
+        assertTrue(p.toString(), p!!.lat > 37.26 && p.lat < 37.272 && p.lng > 127.03 && p.lng < 127.042)
+    }
 }

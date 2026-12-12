@@ -780,6 +780,17 @@ object CallParser {
             }
         }
         out += loose
+        // "인계동 무더위쉼터 NH농협은행문화로지점": 카카오가 붙인 안내(무더위쉼터 등) 때문에 통째로는 못 찾는다
+        // → 동네 이름 + 앞 낱말을 뺀 이름, 동네 이름 + 마지막 이름도 후보로 (뒤쪽에, 앞 후보를 못 찾았을 때만 쓰임)
+        for (l in loose.toList()) {
+            if (ROAD.find(l) != null || JIBUN.find(l) != null) continue
+            val toks = l.split(" ").filter { it.isNotBlank() }
+            val pre = toks.takeWhile { isRegionToken(it) || it in PROVINCES || isDongName(it) }
+            val rest = toks.drop(pre.size)
+            if (pre.isEmpty() || rest.size < 2) continue
+            out += (pre + rest.drop(1)).joinToString(" ")
+            out += (pre + rest.last()).joinToString(" ")
+        }
         return out.map { it.replace(Regex("""\s+"""), " ").trim() }.filter { it.length >= 2 }.distinct()
     }
 

@@ -642,6 +642,14 @@ object Store {
         get() = p(this).getInt("monthFixed", 0)
         set(v) = p(this).edit().putInt("monthFixed", v.coerceAtLeast(0)).apply()
 
+    /** 자전거·킥보드 앱별 월 구독료 (카카오T·일레클·지쿠·스윙) — 월고정비처럼 하루 몫으로 나눠 뺌 */
+    fun bikeFee(ctx: Context, name: String): Int = p(ctx).getInt("bikeFee_$name", 0)
+    fun setBikeFee(ctx: Context, name: String, v: Int) = p(ctx).edit().putInt("bikeFee_$name", v.coerceAtLeast(0)).apply()
+
+    /** 자전거 구독료 합계 */
+    val Context.bikeMonthly: Int
+        get() = BikeApps.all.sumOf { bikeFee(this, it.name) }
+
     /** 일고정비: 프로그램 일비처럼 운행한 날마다 나가는 돈 (그날 합계 지출에 더함) */
     var Context.dayFixed: Int
         get() = p(this).getInt("dayFixed", 0)
