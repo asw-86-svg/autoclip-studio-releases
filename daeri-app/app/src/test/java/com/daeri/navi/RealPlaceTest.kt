@@ -1,0 +1,91 @@
+package com.daeri.navi
+
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * 기사님이 "위치 틀림"이라고 알려준 주소들 — 실제 카카오 지도로 찾아서 맞는 동네에 찍히는지 전부 확인.
+ * 하나를 고치다 예전 것이 다시 틀어지면 여기서 걸린다 (올리기 전 check.sh 에서 NET=1 로 돈다).
+ */
+@RunWith(RobolectricTestRunner::class)
+class RealPlaceTest {
+    private val suwon = Geo.Pt(37.2636, 127.0286, "", "")
+    private val yongin = Geo.Pt(37.2747, 127.1157, "", "")
+    private val uiwang = Geo.Pt(37.3447, 126.9683, "", "")
+
+    /** 주소 원문, 찍힌 곳 동네 이름에 모두 들어 있어야 하는 낱말, 그때 기사님 위치 */
+    private data class Case(val raw: String, val want: List<String>, val near: Geo.Pt? = null)
+
+    private val cases = listOf(
+        Case("율전동 국수파동", listOf("수원", "장안구")),
+        Case("인계동 무더위쉼터 NH농협은행문화로지점", listOf("수원", "팔달구", "인계동")),
+        Case("인계동 코지", listOf("수원", "팔달구"), suwon),
+        Case("중동 미향포차", listOf("용인"), yongin),
+        Case("봉담읍 대박고기집", listOf("화성", "봉담")),
+        Case("청계동 457", listOf("의왕"), uiwang),
+        Case("인천 영종구 중산동)영종도하늘도시KCC", listOf("인천", "중산동")),
+        Case("종로6가 JW메리어트동대문스퀘어서울", listOf("서울", "종로구")),
+        Case("경기 수원시 평동 수원평동", listOf("수원", "권선구")),
+        Case("부천 삼정동 366-1", listOf("부천")),
+        Case("충북 청주시 성화동)청주구룡산로24", listOf("청주")),
+        Case("30일9시/용인 금어로276", listOf("용인")),
+        Case("대전.송강동 176-9", listOf("대전", "유성구")),
+        Case("충남 당진시 대덕동)당진시대덕1로 102-57", listOf("당진")),
+        Case("경기 수원 영통구 영통동 신나무실5단지주공아파트 514동", listOf("수원", "영통구")),
+        Case("탁송)매송고색로882", listOf("수원", "권선구"), suwon),
+        Case("강원 춘천시 석사동)춘천시 스무숲3길 6/톨포", listOf("춘천")),
+        Case("(진도군)지산면길은리·톨포]진도군길은길50-2", listOf("진도")),
+        Case("(성동구)+옥수동한남하이츠", listOf("서울", "성동구")),
+        Case("경기 오산시 내삼미로 142", listOf("오산")),
+        Case("서울 중구 쌍림동", listOf("서울", "중구")),
+    )
+
+    private fun region(lat: Double, lng: Double): String {
+        val con = URL("https://dapi.kakao.com/v2/local/geo/coord2regioncode.json?x=$lng&y=$lat").openConnection() as HttpURLConnection
+        con.setRequestProperty("Authorization", "KakaoAK ${BuiltIn.rest}")
+        val d = JSONObject(con.inputStream.bufferedReader().readText()).getJSONArray("documents")
+        return (0 until d.length()).joinToString(" / ") { i ->
+            val o = d.getJSONObject(i); "${o.optString("address_name")}"
+        }
+    }
+
+    @Test fun allReportedPlaces() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        val bad = ArrayList<String>()
+        for (c in cases) {
+            Geo.testNear = c.near
+            val q = CallParser.candidates(c.raw).ifEmpty { listOf(c.raw) }
+            val p = runCatching { Geo.resolve(app, q) ?: Geo.resolve(app, q, allowArea = true) }.getOrNull()
+            val r = p?.let { runCatching { region(it.lat, it.lng) }.getOrDefault("?") } ?: "못 찾음"
+            val ok = p != null && c.want.all { it in r }
+            println("NETCHK ${if (ok) "OK " else "XX "} ${c.raw} → $r  [${p?.label}]")
+            if (!ok) bad += "${c.raw} → $r (원했던 곳: ${c.want.joinToString(" ")})"
+        }
+        Geo.testNear = null
+        assertTrue("위치 틀림:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    /** 기사님이 지도에서 고친 위치: 같은 주소면 그걸 쓰고, 동네 이름만 있는 주소엔 걸지 않고, 되돌리면 지워진다 */
+    @Test fun userFixedWins() {
+        val app = RuntimeEnvironment.getApplication()
+        val q = CallParser.candidates("인계동 무더위쉼터 NH농협은행문화로지점")
+        assertTrue(Geo.setFixed(app, q, 37.1, 127.2))
+        val p = Geo.resolve(app, q)!!
+        assertTrue(p.lat == 37.1 && p.lng == 127.2 && p.label.endsWith("(직접 고침)"))
+        // 칸 띄어쓰기가 달라도 같은 주소로
+        assertTrue(Geo.fixed(app, listOf("인계동 무더위쉼터  NH농협은행문화로지점")) != null)
+        // 동네 이름만 → 고칠 수 없음 (다른 콜에도 걸리므로)
+        assertTrue(!Geo.setFixed(app, listOf("인계동"), 37.0, 127.0))
+        assertTrue(Geo.fixed(app, listOf("인계동")) == null)
+        Geo.clearFixed(app, q)
+        assertTrue(Geo.fixed(app, q) == null)
+    }
+}

@@ -34,6 +34,11 @@
   .info span{background:#fff;color:#111;font:700 13px sans-serif;padding:5px 8px}
   /* 내 위치 (파란 점 + 퍼지는 원) */
   .me{width:16px;height:16px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 8px rgba(47,128,237,.25),0 1px 4px rgba(0,0,0,.5)}
+  /* 위치 고치기: 가운데 + 표시와 아래 [여기로 저장][취소] */
+  .cross{position:absolute;left:50%;top:50%;z-index:1001;display:none;transform:translate(-50%,-100%);pointer-events:none}
+  .fixbar{position:absolute;left:10px;right:70px;bottom:24px;z-index:1002;display:none;gap:8px}
+  .fixbar a{flex:1;text-align:center;padding:14px 0;border-radius:10px;font:700 16px sans-serif;color:#fff;user-select:none}
+  .fixtip{position:absolute;left:10px;right:70px;top:10px;z-index:1002;display:none;background:rgba(0,0,0,.75);color:#fff;font:700 14px/1.35 sans-serif;padding:8px 10px;border-radius:10px}
   .callout:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
 </style>
 <script src="leaflet/leaflet.js"></script>
@@ -42,6 +47,9 @@
 <div class="msg" id="msg">위치 찾는 중…</div>
 <div class="zoom" id="zoom"><a id="zin">+</a><a id="zout">−</a></div>
 <div class="fit" id="fit" title="출발·도착 한눈에">⤢</div>
+<div class="cross" id="cross"></div>
+<div class="fixtip" id="fixtip"></div>
+<div class="fixbar" id="fixbar"><a id="fixok" style="background:#2F80ED">여기로 저장</a><a id="fixno" style="background:#555">취소</a></div>
 <script>
   // 주소에 ?kakao=자바스크립트키 가 있으면 카카오 지도, 없거나 실패하면 OpenStreetMap
   // 물방울 핀 (색, 글자) + 보이면 주소 말풍선
@@ -79,6 +87,7 @@
         });
       },
       focus: function (p) { map.setView([p[0], p[1]], 17); },
+      center: function () { var c = map.getCenter(); return [c.lat, c.lng]; },
       me: function (lat, lng) {
         if (meOv) meOv.setLatLng([lat, lng]);
         else meOv = L.marker([lat, lng], {icon: L.divIcon({className: '', html: '<div class="me" style="transform:translate(-50%,-50%)"></div>', iconSize: [0, 0]}), zIndexOffset: -100}).addTo(map);
@@ -120,6 +129,7 @@
             });
           },
           focus: function (p) { map.setLevel(4); map.setCenter(new km.LatLng(p[0], p[1])); },
+          center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; },
           me: function (lat, lng) {
             var pos = new km.LatLng(lat, lng);
             if (meOv) meOv.setPosition(pos);
@@ -179,6 +189,29 @@
     for (var i = 0; i < lastPts.length; i++) if (lastPts[i][5] == which) lastPts[i][6] = text;
     if (impl) impl.set(lastPts);
   }
+
+  // 위치 고치기: 그 핀으로 확대 → 지도를 움직여 가운데 + 를 맞는 곳에 → [여기로 저장] → 앱이 기억
+  var fixWhich = null;
+  function fixMode(which) {
+    fixWhich = which;
+    var on = which != null;
+    var color = which == 'o' ? '#2F80ED' : '#E5484D';
+    var cross = document.getElementById('cross');
+    cross.innerHTML = on ? pinHtml([0, 0, color, which == 'o' ? '출발' : '도착', '', which, ''], false) : '';
+    cross.style.display = on ? 'block' : 'none';
+    document.getElementById('fixbar').style.display = on ? 'flex' : 'none';
+    var tip = document.getElementById('fixtip');
+    tip.textContent = on ? '지도를 움직여 ' + (which == 'o' ? '출발' : '도착') + ' 핀을 맞는 곳에 놓고 [여기로 저장]' : '';
+    tip.style.display = on ? 'block' : 'none';
+    if (on) { var i = lastPts.findIndex(function (p) { return p[5] == which; }); if (i >= 0 && impl) impl.focus(lastPts[i]); }
+  }
+  document.getElementById('fixok').onclick = function () {
+    if (!impl || !fixWhich) return;
+    var c = impl.center(), w = fixWhich;
+    fixMode(null);
+    if (window.App) App.fixAt(w, c[0], c[1]);
+  };
+  document.getElementById('fixno').onclick = function () { fixMode(null); };
 
   // 안드로이드 ⊙ 버튼: focusPoint('o') 출발 / focusPoint('d') 도착 — 그 위치로 크게 확대하고 주소 말풍선
   function focusPoint(which) {

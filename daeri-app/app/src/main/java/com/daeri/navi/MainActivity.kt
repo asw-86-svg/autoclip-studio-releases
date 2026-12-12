@@ -736,6 +736,8 @@ class MainActivity : Activity() {
             }
             // 지도: 출발(파란 핀) / 도착(빨간 핀)
             addView(mapView(c))
+            // 핀이 틀렸으면 기사님이 직접 고친다 → 같은 주소가 다시 오면 고친 위치로
+            addView(fixRow(c), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
 
             // 맨 아래: 왼쪽 출발지 / 오른쪽 도착지 — 줄마다 나란히 (이름표 / 주소 / 버튼), 빈 칸 없이 촘촘하게
             fun pair(left: View, right: View, top: Int) = LinearLayout(this@MainActivity).apply {
@@ -769,6 +771,25 @@ class MainActivity : Activity() {
             if (rawO != cc.originDisplay || rawD != cc.destDisplay)
                 addView(text("원문: $rawO → $rawD", 11f, grey).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) })
         })
+    }
+
+    /** "📍 핀이 틀렸으면 [출발지 고치기] [도착지 고치기]" — 고친 쪽은 [되돌리기] 도 */
+    private fun fixRow(c: CallInfo) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(text("📍 핀이 틀렸으면", 12f, grey), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(6) })
+        fun one(which: String, label: String, color: Int, qs: List<String>): View {
+            val isFixed = Geo.fixed(this@MainActivity, qs) != null
+            return text(if (isFixed) "$label 되돌리기" else "$label 고치기", 13f, if (isFixed) grey else color, bold = true).apply {
+                gravity = Gravity.CENTER; background = rounded(innerBg, 10); setPadding(dp(6), 0, dp(6), 0)
+                setOnClickListener {
+                    if (isFixed) { Geo.clearFixed(this@MainActivity, qs); toast("$label 고친 위치를 지웠어요"); render() }
+                    else if (qs.none { q -> !Geo.isAreaOnly(q) }) toast("동네 이름만 있는 주소는 고칠 수 없어요 (다른 콜에도 걸려서)")
+                    else callWeb?.evaluateJavascript("fixMode('$which')", null)
+                }
+            }
+        }
+        addView(one("o", "출발지", blue, c.originQueries), LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
+        addView(one("d", "도착지", red, c.destQueries), LinearLayout.LayoutParams(0, dp(40), 1f))
     }
 
     /** [🚲][카카오T][일레클][지쿠][스윙] — 깔린 앱은 아이콘, 안 깔린 앱은 이름 (누르면 플레이스토어) */
@@ -930,6 +951,17 @@ class MainActivity : Activity() {
         val web = android.webkit.WebView(this)
         callWeb = web
         web.settings.javaScriptEnabled = true
+        // 지도 [위치 고치기] → [여기로 저장]: 그 주소에 고친 위치를 기억하고 화면을 다시 그린다
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun fixAt(which: String, lat: Double, lng: Double) {
+                runOnUiThread {
+                    val qs = if (which == "o") c.originQueries else c.destQueries
+                    val label = if (which == "o") "출발지" else "도착지"
+                    if (Geo.setFixed(this@MainActivity, qs, lat, lng)) { toast("$label 위치를 고쳤어요. 같은 주소가 다시 오면 이 위치로 찍어요"); render() }
+                    else toast("동네 이름만 있는 주소는 고칠 수 없어요")
+                }
+            }
+        }, "App")
         web.settings.domStorageEnabled = true
         web.setBackgroundColor(0xFF1E1E21.toInt())
         // 지도를 움직일 때 바깥 화면이 같이 스크롤되지 않게

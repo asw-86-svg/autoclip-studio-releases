@@ -26,6 +26,8 @@ object Geo {
      */
     fun resolve(ctx: Context, queries: List<String>, allowArea: Boolean = false): Pt? {
         if (appCtx == null) appCtx = ctx.applicationContext
+        // 기사님이 지도에서 직접 고친 위치가 있으면 그걸 제일 먼저
+        fixed(ctx, queries)?.let { return it }
         // 전에 찾은 주소면 저장해 둔 위치를 바로 (인터넷 안 씀)
         // 시·군 없이 동 이름만 있는 주소("청계동 457")는 어느 도시인지가 내 위치에 따라 달라지므로 저장해 두지 않는다
         // (v2: 전에 다른 도시로 잘못 저장된 것도 안 쓰게 이름표를 바꿈)
@@ -36,8 +38,43 @@ object Geo {
         return found
     }
 
+    /** 시험용: '지금 내 위치' 대신 쓸 곳 (실제 앱에선 늘 null) */
+    @Volatile internal var testNear: Pt? = null
+
+    // ---- 기사님이 직접 고친 위치 (콜 상세 지도 [위치 고치기]) — 같은 주소가 다시 오면 이 위치를 쓴다 ----
+    private fun fp(ctx: Context) = ctx.getSharedPreferences("geofix", Context.MODE_PRIVATE)
+    /** 고친 위치를 걸어 둘 검색어: 가게·건물 이름이나 번지가 있는 것만 ("인계동"처럼 동네 이름만 있는 건 다른 콜에도 걸리므로 뺌) */
+    private fun fixKeys(queries: List<String>) = queries.filter { it.isNotBlank() && !isAreaOnly(it) }.take(2)
+        .map { it.replace(Regex("""\s+"""), "").lowercase() }
+
+    fun fixed(ctx: Context, queries: List<String>): Pt? = runCatching {
+        val prefs = fp(ctx)
+        fixKeys(queries).firstNotNullOfOrNull { k -> prefs.getString(k, null) }?.let { j ->
+            val o = JSONObject(j)
+            Pt(o.getDouble("lat"), o.getDouble("lng"), o.optString("label"), o.optString("q"))
+        }
+    }.getOrNull()
+
+    fun setFixed(ctx: Context, queries: List<String>, lat: Double, lng: Double): Boolean {
+        val keys = fixKeys(queries)
+        if (keys.isEmpty()) return false
+        val label = queries.firstOrNull { !isAreaOnly(it) }.orEmpty() + " (직접 고침)"
+        val j = JSONObject().put("lat", lat).put("lng", lng).put("label", label).put("q", queries.first()).put("t", System.currentTimeMillis()).toString()
+        val e = fp(ctx).edit()
+        keys.forEach { e.putString(it, j) }
+        e.apply()
+        return true
+    }
+
+    fun clearFixed(ctx: Context, queries: List<String>) {
+        val e = fp(ctx).edit()
+        fixKeys(queries).forEach { e.remove(it) }
+        e.apply()
+    }
+
     /** 저장해 둔 위치만 (인터넷 안 씀, 화면 그릴 때 바로 쓰는 용) */
     fun cachedOnly(ctx: Context, queries: List<String>): Pt? {
+        fixed(ctx, queries)?.let { return it }
         val pk = queries.take(3).joinToString("|")
         if (queries.any { bareDong(it) }) return queries.take(5).firstNotNullOfOrNull { q -> cache.entries.firstOrNull { it.key.contains("|$q|") }?.value }
         return if (pk.isBlank()) null else saved(ctx, pk)
@@ -64,7 +101,7 @@ object Geo {
     private fun resolveNet(ctx: Context, queries: List<String>, allowArea: Boolean): Pt? {
         val key = ctx.kakaoKey.trim()
         // "고덕동"처럼 여러 곳에 있는 이름은 지금 내 위치 근처(약 35km)부터 찾는다
-        val near = Loc.lastPt(ctx)
+        val near = testNear ?: Loc.lastPt(ctx)
         // 업체/건물 이름이 있는 콜이면 "화성시 만세구" 같은 동네 이름 후보로 대충 찍지 않는다
         val specific = queries.firstOrNull()?.let { !isAreaOnly(it) } == true
         // 0) "청계동 457" 처럼 시·군 없이 동 이름만 있는 주소: 같은 이름의 동이 여러 도시에 있다 (의왕 청계동 / 화성 청계동).
