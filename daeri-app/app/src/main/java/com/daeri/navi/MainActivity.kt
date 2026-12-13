@@ -224,7 +224,14 @@ class MainActivity : Activity() {
     private val scrollPos = HashMap<Screen, Int>()
     private var restoreScroll: Int? = null
 
+    /**
+     * 출발지 도착지 정보 화면에서 보고 있는 콜 — 보는 중에 새 콜이 수집돼도 화면이 저절로 바뀌지 않게 붙잡아 둔다
+     * (기사님: 보고 있는데 새 콜로 넘어가면 짜증남). 다른 화면으로 가거나 말풍선·목록에서 콜을 열면 다시 정함
+     */
+    private var pinnedCall: CallInfo? = null
+
     private fun go(s: Screen) {
+        if (s != Screen.CALL) pinnedCall = null
         if (s == screen) { render(); return }
         scrollPos[screen] = scroll.scrollY
         val idx = backStack.lastIndexOf(s)
@@ -238,10 +245,10 @@ class MainActivity : Activity() {
 
     private fun handleIntent(i: Intent?) {
         // 알림·말풍선·공유로 바로 열린 화면은 그 전 기록을 버린다 (뒤로 = 홈)
-        if (i?.getStringExtra("open") != null || i?.action == Intent.ACTION_SEND) backStack.clear()
+        if (i?.getStringExtra("open") != null || i?.action == Intent.ACTION_SEND) { backStack.clear(); pinnedCall = null }
         when (i?.getStringExtra("open")) {
             "auto" -> screen = Screen.AUTO
-            "call" -> screen = Screen.CALL
+            "call" -> { screen = Screen.CALL; pinnedCall = null }   // 말풍선·알림으로 열면 지금 콜
             "calls" -> screen = Screen.CALLS
             "log" -> { screen = Screen.LOG; logListMode = i.getBooleanExtra("list", logListMode) }
             "report" -> { screen = Screen.HOME; reportPreview = true }
@@ -257,7 +264,7 @@ class MainActivity : Activity() {
             }
         }
         if (i?.action == Intent.ACTION_SEND) {
-            i.getStringExtra(Intent.EXTRA_TEXT)?.let { if (parseAndSet(it, "공유")) screen = Screen.CALL }
+            i.getStringExtra(Intent.EXTRA_TEXT)?.let { if (parseAndSet(it, "공유")) { screen = Screen.CALL; pinnedCall = null } }
         }
     }
 
@@ -268,6 +275,7 @@ class MainActivity : Activity() {
             return false
         }
         Store.setCurrent(this, c)
+        pinnedCall = null
         CallReaderService.instance?.let { if (it.bubbleFor(c.pkg)) { it.showBubble(); it.bubbleEta(c) } }
         return true
     }
@@ -634,12 +642,25 @@ class MainActivity : Activity() {
         setTop("출발지 도착지 정보", true)
         originModeLabels.clear()
         // 운행일지에서 지도 버튼으로 연 기록이면 그 기록을 보여 준다 (지금 콜은 건드리지 않음)
-        var c = viewCall ?: Store.current(this)
-        // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다
-        if (c != null && c.fare.isEmpty() && viewCall == null) {
+        val cur = Store.current(this)
+        // 보고 있던 콜이 있으면 그 콜 그대로 (배정·요금 등 바뀐 내용은 같은 콜이면 반영)
+        if (viewCall == null) pinnedCall = pinnedCall?.let { p ->
+            cur?.takeIf { it.key == p.key && !it.fareDiffers(p) }
+                ?: Store.history(this).firstOrNull { it.key == p.key && !it.fareDiffers(p) } ?: p
+        } ?: cur
+        var c = viewCall ?: pinnedCall
+        // 요금을 못 읽은 콜이면 저장해 둔 '읽은 글자'에서 다시 찾아 채운다 (지금 콜일 때만)
+        if (c != null && c.fare.isEmpty() && viewCall == null && cur != null && c.key == cur.key) {
             val f = Store.fillFromDumps(this, c)
-            if (f.fare.isNotEmpty()) { Store.setCurrent(this, f); c = f }
+            if (f.fare.isNotEmpty()) { Store.setCurrent(this, f); c = f; pinnedCall = f }
         }
+        // 보는 중에 새 콜이 들어왔으면 위에 알림만 (누르면 새 콜로)
+        val newer = cur?.takeIf { viewCall == null && c != null && (it.key != c.key || it.fareDiffers(c)) }
+        if (newer != null) root.addView(text("🔔 새 콜: ${newer.originDisplay.ifEmpty { newer.originRaw }} → ${newer.destDisplay.ifEmpty { newer.destRaw }}  ›  눌러서 보기", 14f, white, bold = true).apply {
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+            background = rounded(0xFF2F5FD0.toInt(), 12); setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener { pinnedCall = newer; render(); scroll.post { scroll.scrollTo(0, 0) } }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         if (c == null) {
             root.addView(card().apply { addView(text("아직 읽어온 콜이 없어요.\n대리 프로그램에서 콜 화면을 열면 자동으로 나타납니다.", 15f, grey)) })
             return
@@ -1189,6 +1210,7 @@ class MainActivity : Activity() {
 
     private fun openCall(h: CallInfo) {
         Store.setCurrent(this, h)
+        pinnedCall = h
         // 목록에서 지난 콜을 열어 보기만 한 것 → 말풍선은 띄우지 않는다 (대리 앱으로 돌아가면 그 콜 말풍선이 떠서 헷갈림)
         go(Screen.CALL)
     }

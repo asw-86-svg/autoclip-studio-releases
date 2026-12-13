@@ -834,4 +834,17 @@ class FlowTest {
         assertEquals(0, trips().count { "안중읍" in it.dest })
         assertFalse(Store.current(ctx)!!.accepted)
     }
+
+    // 기사님: 카카오 콜 카드에 '픽' 표시가 있으면 수집하지 마
+    @Test fun kakaoPickCardNotCollected() {
+        val base = listOf("4.8", "경기 평택시 용이동 470-5", "수원,강남", "카드 | 확정 | 25,600", "닫기", "수락", "예약콜")
+        svc.handleScreen(KAKAO, listOf("픽") + base)
+        assertEquals(null, Store.current(ctx))
+        svc.handleScreen(KAKAO, listOf("4.8", "픽 경기 평택시 용이동 470-5") + base.drop(2))
+        assertEquals(null, Store.current(ctx))
+        assertTrue(svc.isPickMark("ivPickBadge")); assertTrue(svc.isPickMark("ic_pick")); assertFalse(svc.isPickMark("pickup_time"))
+        // 픽이 없는 같은 카드는 그대로 수집 (다른 줄의 '픽업'은 픽 표시 아님)
+        svc.handleScreen(KAKAO, base + "수원픽업요망")
+        assertTrue(Store.current(ctx)?.originRaw.orEmpty().contains("용이동"))
+    }
 }
