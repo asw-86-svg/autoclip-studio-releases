@@ -327,4 +327,19 @@ class StoreTest {
         val t = Store.trips(ctx).first { it.id == 9911L }
         assertEquals(now + 60_000, t.startAt); assertEquals(35, t.driveMin)
     }
+
+    // 기사님: 오늘 쓴 비용에 식비도 (순익에서 뺌) — 교통비와 따로 저장
+    @Test fun foodSeparateFromTransit() {
+        val c = org.robolectric.RuntimeEnvironment.getApplication()
+        Store.addTransit(c, "2026-12-13", 1650, "버스")
+        Store.addTransit(c, "2026-12-13", 9000, "저녁", "food")
+        Store.addTransit(c, "2026-12-14", 2000, "커피·음료", "food")
+        org.junit.Assert.assertEquals(1650, Store.transitSum(c, "2026-12-13"))
+        org.junit.Assert.assertEquals(9000, Store.foodSum(c, "2026-12-13"))
+        org.junit.Assert.assertEquals(11000, Store.foodMonthSum(c, "2026-12"))
+        org.junit.Assert.assertEquals(1650, Store.transitMonthSum(c, "2026-12"))
+        Store.removeTransit(c, "2026-12-13", 0, "food")
+        org.junit.Assert.assertEquals(0, Store.foodSum(c, "2026-12-13"))
+        org.junit.Assert.assertEquals(1650, Store.transitSum(c, "2026-12-13"))
+    }
 }

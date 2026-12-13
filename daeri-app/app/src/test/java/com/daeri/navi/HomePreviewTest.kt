@@ -150,8 +150,8 @@ class HomePreviewTest {
         val bmp = Bitmap.createBitmap(w, v.measuredHeight, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
         File(out, "transit_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }        // 교통수단 목록을 펼친 모습
-        MainActivity::class.java.declaredMethods.first { it.name.startsWith("askTransit") && it.parameterTypes.size == 5 }.apply { isAccessible = true }
-            .invoke(act, today, "🚌 교통비", "버스", true, null)
+        MainActivity::class.java.declaredMethods.first { it.name.startsWith("askTransit") && it.parameterTypes.size == 6 }.apply { isAccessible = true }
+            .invoke(act, today, "🚌 교통비", "버스", true, null, false)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val v2 = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().window!!.decorView
         v2.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))

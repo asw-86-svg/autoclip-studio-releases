@@ -359,8 +359,8 @@ class CallReaderService : AccessibilityService() {
             screenImages = imgs.distinct().take(60)
             // 그림으로 된 탁송 표시(콜마너 초록 '탁'): 그림 이름에 tak·consign 이 있으면 '탁' 글자로 넣어 준다
             if (imgs.any { isTakMark(it) }) texts += "탁"
-            // 카카오 '픽' 표시가 그림이면 (이름에 pick 낱말) '픽' 글자로 넣어 준다 → 아래에서 수집 안 함
-            if ("kakao" in pkg.lowercase() && imgs.any { isPickMark(it) }) texts += "픽"
+            // 콜마너 '픽' 표시가 그림이면 (이름에 pick 낱말) '픽' 글자로 넣어 준다 → 아래에서 수집 안 함
+            if ("callmaner" in pkg.lowercase() && imgs.any { isPickMark(it) }) texts += "픽"
             // 한 창에서 콜을 읽었다고 멈추지 않고 나머지 창도 읽는다.
             // (분할 화면에 대리 앱 두 개를 띄우면, 위쪽 앱에 떠 있는 콜 때문에 아래쪽 앱의 새 콜카드를 못 읽던 것 — 기사님: 콜카드 씹힘)
             handleScreen(pkg, texts, "$pkg#${root.windowId}")
@@ -450,9 +450,9 @@ class CallReaderService : AccessibilityService() {
             // 카카오 '배정 완료' 화면인데 주소를 못 읽었으면: 방금 본 같은 앱 콜을 '수락'으로 (확실한 배정 화면 글자일 때만)
             val assignedScreen = "배정완료" in n && ("고객과통화" in n || "도착알림" in n || "고객과메시지" in n)
             if (!looks) { if (assignedScreen) acceptAssigned(pkg, texts); return false }
-            // 카카오 '픽' 콜 카드는 수집하지 않는다 (기사님: 픽이라고 되어 있으면 수집하지 마)
+            // 콜마너 '픽' 콜 카드는 수집하지 않는다 (기사님: 픽이라고 되어 있으면 수집하지 마)
             if (isPickCard(pkg, texts)) {
-                if (lastPickStatus.put(win, n) != n) status("⛔ 카카오 픽 콜이라 수집 안 함")
+                if (lastPickStatus.put(win, n) != n) status("⛔ 콜마너 픽 콜이라 수집 안 함")
                 return false
             }
             val parsed = CallParser.parse(texts, appName(pkg), allowFreeText = false)?.copy(pkg = pkg)
@@ -775,9 +775,9 @@ class CallReaderService : AccessibilityService() {
 
     private val lastPickStatus = HashMap<String, String>()
 
-    /** 카카오 콜 카드의 '픽' 표시: 따로 떨어진 '픽' 글자, 또는 주소 앞에 붙은 '픽' (픽 경기 평택시 …) */
+    /** 콜마너 콜 카드의 '픽' 표시: 따로 떨어진 '픽' 글자, 또는 주소 앞에 붙은 '픽' (픽 경기 평택시 …) */
     internal fun isPickCard(pkg: String, texts: List<String>): Boolean =
-        "kakao" in pkg.lowercase() && texts.any { t ->
+        "callmaner" in pkg.lowercase() && texts.any { t ->
             val x = CallParser.norm(t).replace(Regex("""[\u200b\u2060\u00a0()\[\]]"""), "")
             x == "픽" || x == "픽콜" || (x.startsWith("픽") && !x.startsWith("픽업") && CallParser.looksLikeAddress(t.trim().removePrefix("픽").trim()))
         }

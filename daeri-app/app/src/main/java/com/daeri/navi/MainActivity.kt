@@ -418,6 +418,16 @@ class MainActivity : Activity() {
                 addView(smallButton("+ 교통비", innerBg) { askTransit(today) }.apply { textSize = 14f; minHeight = dp(40); minimumHeight = dp(40); background = rounded(innerBg, 12, line) },
                     LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
             })
+            // 오늘 식비 (밥·커피…) — 순익에서 뺌
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+                val sum = Store.foodSum(this@MainActivity, today)
+                addView(text("🍚 오늘 식비  ", 14f, grey))
+                addView(text(won(sum) + "원", 15f, if (sum > 0) red else grey, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(smallButton("+ 식비", innerBg) { askTransit(today, food = true) }.apply { textSize = 14f; minHeight = dp(40); minimumHeight = dp(40); background = rounded(innerBg, 12, line) },
+                    LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
+            })
         })
 
         // '지금 콜' 칸은 뺌 (사용자 요청) — 콜 상세는 받은 콜 목록에서 열 수 있음
@@ -507,7 +517,7 @@ class MainActivity : Activity() {
     }
 
     /** 퇴근: 먼저 퇴근 교통비(집에 가는 버스·택시)를 묻고 → 리포트 */
-    private fun clockOut(today: String) = askTransit(today, "🏠 퇴근 교통비 (없으면 [없음])") { showReport(today) }
+    private fun clockOut(today: String) = askTransit(today, "🏠 퇴근 교통비 (없으면 [없음])", after = { showReport(today) })
 
     private fun showReport(today: String) {
         val dlg = android.app.Dialog(this)
@@ -1388,14 +1398,16 @@ class MainActivity : Activity() {
         // 월고정비 + 일고정비 × (운행한 날 + 출근만 한 날)
         val transitM = Store.transitMonthSum(this, ym)
         val fixDays = (byDay.keys + Store.workDays(this).filter { it.startsWith(ym) }).size
-        val fixed = monthFixed + bikeMonthly + dayFixed * fixDays + transitM
+        val foodM = Store.foodMonthSum(this, ym)
+        val fixed = monthFixed + bikeMonthly + dayFixed * fixDays + transitM + foodM
         val note = listOfNotNull(
             transitM.takeIf { it > 0 }?.let { "교통비 ${won(it)}" },
+            foodM.takeIf { it > 0 }?.let { "식비 ${won(it)}" },
             monthFixed.takeIf { it > 0 }?.let { "월 ${won(it)}" },
             *BikeApps.all.mapNotNull { b -> Store.bikeFee(this, b.name).takeIf { it > 0 }?.let { "${b.name} ${won(it)}" } }.toTypedArray(),
             dayFixed.takeIf { it > 0 && fixDays > 0 }?.let { "일 ${won(it)}×${fixDays}일" },
         ).joinToString(" + ")
-        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + bikeMonthly + dayFixed * fixDays > 0) "고정비($note)" else "교통비"))
+        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + bikeMonthly + dayFixed * fixDays > 0) "고정비($note)" else note.replace(Regex(""" [\d,]+"""), "").replace(" + ", "·")))
     }
 
     private fun renderCalendar(byDay: Map<String, List<Store.Trip>>) {
@@ -1622,6 +1634,7 @@ class MainActivity : Activity() {
         }
         // 이 날 교통비 (넣기·지우기)
         root.addView(button("🚌 이 날 교통비  ${won(Store.transitSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key) })
+        root.addView(button("🍚 이 날 식비  ${won(Store.foodSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key, food = true) })
         root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
         // 아래 일일 합계는 글씨 크기 그대로 (카드만 작게)
         footer.visibility = View.VISIBLE
@@ -2833,13 +2846,14 @@ class MainActivity : Activity() {
 
     /** 그날 운행과 따로 나가는 돈: 일고정비 + 월고정비 하루 몫(운행·출근한 날) + 교통비(버스·택시 등) */
     private fun dayFix(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) =
-        (if (workedDay(list, key)) dayFixed + monthShare(key) else 0) + (key?.let { Store.transitSum(this, it) } ?: 0)
+        (if (workedDay(list, key)) dayFixed + monthShare(key) else 0) + (key?.let { Store.transitSum(this, it) + Store.foodSum(this, it) } ?: 0)
 
     /** "지출에 ○○ N원 포함" 의 ○○ */
     private fun dayFixLabel(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) = listOfNotNull(
         "일고정비".takeIf { workedDay(list, key) && dayFixed > 0 },
         (if (bikeMonthly > 0 && monthFixed > 0) "월고정비·자전거 하루몫" else if (bikeMonthly > 0) "자전거 하루몫" else "월고정비 하루몫").takeIf { workedDay(list, key) && monthShare(key) > 0 },
         "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
+        "식비".takeIf { key != null && Store.foodSum(this, key) > 0 },
     ).joinToString("·").ifEmpty { "일고정비" }
 
     private val transitModes = listOf("버스", "지하철", "시외버스", "기차", "택시", "킥보드", "기타")
@@ -2849,13 +2863,24 @@ class MainActivity : Activity() {
         "기차" to listOf(1000, 5000, 10000), "택시" to listOf(1000, 5000, 10000), "킥보드" to listOf(500, 1000, 5000), "기타" to listOf(1000, 5000, 10000),
     )
 
-    /** 교통비 넣기: 교통수단은 누르면 아래로 펼쳐지는 목록에서 고르고, 그 아래에 금액 칸·버튼·그 교통수단으로 넣은 내역 */
-    private fun askTransit(dayKeyStr: String, title: String = "🚌 교통비", startMode: String? = null, openList: Boolean = false, after: (() -> Unit)? = null) {
-        var mode = startMode ?: transitModes[0]
+    private val foodModes = listOf("점심", "저녁", "야식", "커피·음료", "간식", "기타")
+    private val foodPresets = mapOf(
+        "점심" to listOf(1000, 5000, 10000), "저녁" to listOf(1000, 5000, 10000), "야식" to listOf(1000, 5000, 10000),
+        "커피·음료" to listOf(500, 1000, 5000), "간식" to listOf(500, 1000, 5000), "기타" to listOf(1000, 5000, 10000),
+    )
+
+    /** 교통비(food=true면 식비) 넣기: 교통수단은 누르면 아래로 펼쳐지는 목록에서 고르고, 그 아래에 금액 칸·버튼·그 교통수단으로 넣은 내역 */
+    private fun askTransit(dayKeyStr: String, title: String? = null, startMode: String? = null, openList: Boolean = false, after: (() -> Unit)? = null, food: Boolean = false) {
+        val kind = if (food) "food" else "transit"
+        val word = if (food) "식비" else "교통비"
+        val modes = if (food) foodModes else transitModes
+        val presets = if (food) foodPresets else transitPresets
+        @Suppress("NAME_SHADOWING") val title = title ?: if (food) "🍚 식비" else "🚌 교통비"
+        var mode = startMode ?: modes[0]
         val et = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; gravity = Gravity.CENTER; textSize = 22f }
         fun add(n: Int) = et.setText(((et.text.toString().toIntOrNull() ?: 0) + n).toString())
         var dlg: AlertDialog? = null
-        val had = Store.transit(this, dayKeyStr)
+        val had = Store.transit(this, dayKeyStr, kind)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var open = openList
@@ -2869,7 +2894,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 background = rounded(0xFF2A2A2E.toInt(), 12, line)
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
-                transitModes.forEachIndexed { k, m ->
+                modes.forEachIndexed { k, m ->
                     if (k > 0) addView(View(this@MainActivity).apply { setBackgroundColor(line) },
                         LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { leftMargin = dp(14); rightMargin = dp(14) })
                     addView(TextView(this@MainActivity).apply {
@@ -2884,7 +2909,7 @@ class MainActivity : Activity() {
             })
             // 탭 아래: 금액 버튼 + 이 교통수단으로 넣은 내역
             panel.removeAllViews()
-            panel.addView(row(transitPresets[mode].orEmpty().map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) } }))
+            panel.addView(row(presets[mode].orEmpty().map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) } }))
             val mine = had.withIndex().filter { it.value.mode == mode }
             if (mine.isNotEmpty()) {
                 panel.addView(text("오늘 넣은 $mode (누르면 지움)", 12f, grey).apply { setPadding(0, dp(10), 0, dp(2)) })
@@ -2892,7 +2917,7 @@ class MainActivity : Activity() {
                 mine.forEach { (i, x) ->
                     panel.addView(text("${hm.format(Date(x.at))}  ${won(x.amount)}원   ✕", 15f, white).apply {
                         setPadding(0, dp(5), 0, dp(5))
-                        setOnClickListener { Store.removeTransit(this@MainActivity, dayKeyStr, i); dlg?.dismiss(); render(); askTransit(dayKeyStr, title, mode, false, after) }
+                        setOnClickListener { Store.removeTransit(this@MainActivity, dayKeyStr, i, kind); dlg?.dismiss(); render(); askTransit(dayKeyStr, title, mode, false, after, food) }
                     })
                 }
             }
@@ -2907,7 +2932,7 @@ class MainActivity : Activity() {
         }
         dlg = AlertDialog.Builder(this).setTitle(title).setView(box)
             .setPositiveButton("넣기") { _, _ ->
-                et.text.toString().filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }?.let { Store.addTransit(this, dayKeyStr, it, mode); toast("교통비 ${won(it)}원 ($mode) 넣었어요") }
+                et.text.toString().filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }?.let { Store.addTransit(this, dayKeyStr, it, mode, kind); toast("$word ${won(it)}원 ($mode) 넣었어요") }
                 render(); after?.invoke()
             }
             .setNegativeButton(if (after != null) "없음" else "닫기") { _, _ -> render(); after?.invoke() }

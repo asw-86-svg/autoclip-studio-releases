@@ -151,6 +151,20 @@ class ScreenshotTest {
         shot("home_goal", "home")
     }
 
+    /** 홈: 오늘 식비 넣은 모습 (순익에서 빠짐) */
+    @Test fun homeFood() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/.CallReaderService")
+        seed()
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(System.currentTimeMillis() - with(Store) { app.dayStartHour } * 3600_000L))
+        Store.addTransit(app, today, 1650, "버스")
+        Store.addTransit(app, today, 9000, "저녁", "food")
+        Store.addTransit(app, today, 2000, "커피·음료", "food")
+        with(Store) { app.detectPaused = false }
+        shot("home_food", "home", 2600)
+    }
+
     @Test fun home() = shot("home", "home")
     @Test fun call() = shot("call", "call", 2673)
     @Test fun calls() = shot("calls", "calls")
