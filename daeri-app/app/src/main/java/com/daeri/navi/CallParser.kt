@@ -433,9 +433,13 @@ object CallParser {
         }.orEmpty()
         // 상세배차정보(요금 칸이 있는 화면)만 '배정된 콜'로 본다. "N초 후 자동취소" 같은 확인 화면은 제외
         // 단, "N초 자동배차 중", "자동취소", [거부]/[즉시배차]/[수락] 버튼이 있는 제안·확인 화면은 아직 확정이 아님
-        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "수락", "하시겠습니까", "제한시간", "배차요청", "배차신청")
+        // '거절': T맵 콜 카드 [거절][콜 수락하기] — 수락 버튼 글자가 사라진 순간에도 제안 화면 (기사님: 안 잡은 T맵 평택동 → 안중읍 28,800 이 기록됨)
+        val offerWords = listOf("자동배차", "자동취소", "즉시배차", "거부", "거절", "수락", "하시겠습니까", "제한시간", "배차요청", "배차신청")
         val isOffer = lines.any { l -> offerWords.any { it in norm(l) } }
-        val accepted = !isOffer && (fields.containsKey("fare") || lines.any { norm(it) == "상세배차정보" })
+        // 카카오·T맵 콜 카드(실제 수익·실수익·단독배정·'약 N분 운행')는 버튼 글자가 늦게 읽혀도 '배정'이 아니다.
+        // (기사님: 잡지 않은 카카오 비전동 → 아산 28,000, T맵 평택동 → 안중읍 28,800 이 자동운행기록에 들어옴)
+        val offerCard = lines.any { l -> norm(l).let { n -> "실제수익" in n || n == "실수익" || n == "tmapcall" || "단독배정" in n || n.startsWith("T전화") || n.startsWith("제휴|") } || DRIVE_MIN_ANY.containsMatchIn(l) }
+        val accepted = !isOffer && !offerCard && (fields.containsKey("fare") || lines.any { norm(it) == "상세배차정보" })
         val phones = extractPhones(summary) +
             listOfNotNull(fields["phone"]?.let { "전화" to it }, fields["phone2"]?.let { "전화2" to it })
         return CallInfo(

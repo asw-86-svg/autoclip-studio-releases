@@ -462,7 +462,9 @@ class CallReaderService : AccessibilityService() {
             // 자동배차 화면(로지 'N초 후 자동취소', I-Driver 'N초 자동배차 중')은 기록하지 않는다.
             // 숫자가 0이 되어도 배차된 게 아니다 (기사님 화면: 아무것도 안 눌렀고 안 잡혔는데 기록됨) → [즉시배차]를 눌렀을 때만 기록.
             // 로지는 상세배차정보 화면이 뜨면 그때 배정
-            val call = if (parsed.autoDispatch) parsed.copy(accepted = false) else parsed
+            // 카카오는 진짜 배정 화면(고객과 통화·도착알림·배정취소·운행 중/완료 버튼)일 때만 '잡은 콜' (콜 카드가 덜 읽혀 수락 버튼이 안 보여도 기록되지 않게)
+            val kakaoNotAssigned = "kakao" in pkg.lowercase() && listOf("고객과통화", "고객과메시지", "도착알림", "배정취소", "운행종료", "운행완료").none { it in n }
+            val call = if (parsed.autoDispatch || kakaoNotAssigned) parsed.copy(accepted = false) else parsed
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)

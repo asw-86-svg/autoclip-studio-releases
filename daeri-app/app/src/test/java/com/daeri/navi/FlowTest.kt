@@ -4,6 +4,7 @@ import com.daeri.navi.Store.detectPaused
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.Assert.assertNotNull
@@ -802,5 +803,35 @@ class FlowTest {
         assertEquals(1, Store.history(ctx).count { "백설마을" in it.destRaw })
         assertTrue(Store.current(ctx)!!.accepted)
         assertEquals(1, trips().count { "백설마을" in it.dest })
+    }
+
+    /** 카카오 단독배정 카드가 덜 읽혀 [넘기기][단독배정 수락] 버튼 글자가 없어도 '잡은 콜'이 아니다 (기사님: 비전동 → 아산 28,000) */
+    @Test fun kakaoCardWithoutButtonsNotRecorded() {
+        val full = listOf("프로 단독배정", "출발", "비전동 자란공영주차장", "도착", "충남 아산시 음봉면 신휴리 215-49", "제휴 | 약 20분 운행",
+            "실제 \n 수익", "카드 | 확정 | 28,000", "넘기기", "단독배정 수락")
+        val partial = listOf("프로 단독배정", "출발", "비전동 자란공영주차장", "도착", "충남 아산시 음봉면 신휴리 215-49", "제휴 | 약 20분 운행",
+            "실제 \n 수익", "카드 | 확정 | 28,000")
+        val short = listOf("출발", "비전동", "도착", "충남 아산시 음봉면 신휴리 215-49", "실제수익", "28,000")
+        assertFalse(CallParser.parse(partial, "카카오T 대리", allowFreeText = false)!!.accepted)
+        assertFalse(CallParser.parse(short, "카카오T 대리", allowFreeText = false)!!.accepted)
+        svc.handleScreen(KAKAO, full)
+        svc.handleScreen(KAKAO, partial)
+        svc.handleScreen(KAKAO, short)
+        svc.handleScreen(KAKAO, partial)
+        assertEquals(0, trips().count { "신휴리" in it.dest })
+        assertFalse(Store.current(ctx)!!.accepted)
+    }
+
+    /** T맵 콜 카드: [콜 수락하기] 글자가 사라진 뒤 읽혀도 잡은 콜이 아니다 (기사님 기록 01:56 그대로) */
+    @Test fun tmapCardWithoutAcceptNotRecorded() {
+        val withBtn = listOf("tmapcall", "카드", "실수익", "28,800", "point", "이동", "도보 0분", "약 8m", "출발", "평택동 서울e라인치과교정과치과의원",
+            "약 30분 운행", "도착", "평택시 안중읍 이화마을건영캐스빌아파트", "top glow", "거절", "9", "콜 수락하기")
+        val noBtn = withBtn.dropLast(2)
+        assertFalse(CallParser.parse(noBtn, "T맵대리", allowFreeText = false)!!.accepted)
+        assertFalse(CallParser.parse(noBtn.dropLast(1), "T맵대리", allowFreeText = false)!!.accepted)
+        svc.handleScreen(TMAP, withBtn)
+        svc.handleScreen(TMAP, noBtn)
+        assertEquals(0, trips().count { "안중읍" in it.dest })
+        assertFalse(Store.current(ctx)!!.accepted)
     }
 }
