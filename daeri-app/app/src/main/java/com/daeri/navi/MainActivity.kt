@@ -27,6 +27,7 @@ import com.daeri.navi.Store.bubbleKeepSec
 import com.daeri.navi.Store.bubbleMode
 import com.daeri.navi.Store.bubbleVibrate
 import com.daeri.navi.Store.autoToLog
+import com.daeri.navi.Store.useFood
 import com.daeri.navi.Store.commissionRate
 import com.daeri.navi.Store.netApps
 import com.daeri.navi.Store.taksonRedHourly
@@ -418,8 +419,8 @@ class MainActivity : Activity() {
                 addView(smallButton("+ 교통비", innerBg) { askTransit(today) }.apply { textSize = 14f; minHeight = dp(40); minimumHeight = dp(40); background = rounded(innerBg, 12, line) },
                     LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
             })
-            // 오늘 식비 (밥·커피…) — 순익에서 뺌
-            addView(LinearLayout(this@MainActivity).apply {
+            // 오늘 식비 (밥·커피…) — 순익에서 뺌 (설정에서 식비 넣기를 끄면 안 보임)
+            if (useFood) addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(8), 0, 0)
                 val sum = Store.foodSum(this@MainActivity, today)
@@ -1634,7 +1635,7 @@ class MainActivity : Activity() {
         }
         // 이 날 교통비 (넣기·지우기)
         root.addView(button("🚌 이 날 교통비  ${won(Store.transitSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key) })
-        root.addView(button("🍚 이 날 식비  ${won(Store.foodSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key, food = true) })
+        if (useFood) root.addView(button("🍚 이 날 식비  ${won(Store.foodSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key, food = true) })
         root.addView(button("🗑 휴지통 (${Store.trash(this).size})", innerBg) { trashBack = Screen.DAY; go(Screen.TRASH) })
         // 아래 일일 합계는 글씨 크기 그대로 (카드만 작게)
         footer.visibility = View.VISIBLE
@@ -2230,6 +2231,14 @@ class MainActivity : Activity() {
                 bfs.forEach { (b, e) -> Store.setBikeFee(this@MainActivity, b.name, e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0) }
                 toast("월 ${won(monthFixed)}원 · 일 ${won(dayFixed)}원 · 자전거 ${won(bikeMonthly)}원 저장했어요"); render()
             })
+            // 식비 넣기 켜기·끄기 (기사님 요청)
+            addView(space(12))
+            addView(button("🍚 식비 넣기: " + if (useFood) "켜짐" else "꺼짐", if (useFood) blue else innerBg) {
+                useFood = !useFood
+                toast(if (useFood) "홈에 식비 칸이 생기고 순익에서 식비를 빼요" else "식비 칸을 숨기고 순익에서 식비를 안 빼요 (넣어 둔 식비는 남아 있어요)")
+                render()
+            })
+            addView(text("켜면 홈·날짜 화면에 식비 칸이 생기고, 넣은 식비를 그날 순익에서 빼요", 12f, grey).apply { setPadding(0, dp(4), 0, 0) })
         })
 
         root.addView(card().apply {

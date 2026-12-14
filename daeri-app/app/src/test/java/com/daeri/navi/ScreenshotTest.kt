@@ -165,6 +165,12 @@ class ScreenshotTest {
         shot("home_food", "home", 2600)
     }
 
+    /** 설정: 고정비 카드의 식비 넣기 켜기·끄기 */
+    @Test fun settingsFood() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        shot("settings_food", "settings", 5200)
+    }
+
     @Test fun home() = shot("home", "home")
     @Test fun call() = shot("call", "call", 2673)
     @Test fun calls() = shot("calls", "calls")

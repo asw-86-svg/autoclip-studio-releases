@@ -342,4 +342,16 @@ class StoreTest {
         org.junit.Assert.assertEquals(0, Store.foodSum(c, "2026-12-13"))
         org.junit.Assert.assertEquals(1650, Store.transitSum(c, "2026-12-13"))
     }
+
+    // 기사님: 식비 넣을지 말지 설정 — 끄면 순익에서 안 빼고, 넣어 둔 식비는 남아 있다가 다시 켜면 그대로
+    @Test fun foodSettingOff() {
+        val c = org.robolectric.RuntimeEnvironment.getApplication()
+        Store.addTransit(c, "2026-12-14", 9000, "점심", "food")
+        org.junit.Assert.assertEquals(9000, Store.foodSum(c, "2026-12-14"))
+        with(Store) { c.useFood = false }
+        org.junit.Assert.assertEquals(0, Store.foodSum(c, "2026-12-14"))
+        org.junit.Assert.assertEquals(0, Store.foodMonthSum(c, "2026-12"))
+        with(Store) { c.useFood = true }
+        org.junit.Assert.assertEquals(9000, Store.foodSum(c, "2026-12-14"))
+    }
 }

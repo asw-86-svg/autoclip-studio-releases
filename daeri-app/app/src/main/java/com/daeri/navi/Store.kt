@@ -296,9 +296,14 @@ object Store {
     fun removeTransit(ctx: Context, day: String, index: Int, kind: String = "transit") =
         saveTransit(ctx, day, transit(ctx, day, kind).filterIndexed { i, _ -> i != index }, kind)
 
-    /** 식비 (그날 순익에서 뺌) */
-    fun foodSum(ctx: Context, day: String) = transitSum(ctx, day, "food")
-    fun foodMonthSum(ctx: Context, ym: String) = transitMonthSum(ctx, ym, "food")
+    /** 식비 넣기 켜짐/꺼짐 (설정). 끄면 홈·날짜 화면에서 식비 칸이 숨고 순익에서도 안 뺀다 (넣어 둔 식비는 지우지 않고 남겨 둠 → 다시 켜면 그대로) */
+    var Context.useFood: Boolean
+        get() = p(this).getBoolean("useFood", true)
+        set(v) = p(this).edit().putBoolean("useFood", v).apply()
+
+    /** 식비 (그날 순익에서 뺌). 식비 넣기를 꺼 두면 0 */
+    fun foodSum(ctx: Context, day: String) = if (ctx.useFood) transitSum(ctx, day, "food") else 0
+    fun foodMonthSum(ctx: Context, ym: String) = if (ctx.useFood) transitMonthSum(ctx, ym, "food") else 0
 
     // ---------------- 삭제된 기록 (되살리기 가능) ----------------
     data class Trashed(val trip: Trip, val deletedAt: Long, val reason: String)
