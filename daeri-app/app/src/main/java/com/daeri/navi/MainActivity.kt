@@ -1377,8 +1377,11 @@ class MainActivity : Activity() {
                 text = "‹"; textSize = 30f; setTextColor(blue); gravity = Gravity.CENTER
                 setOnClickListener { logMonth.add(Calendar.MONTH, -1); render() }
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(text(monthFmt.format(logMonth.time), 20f, white, bold = true).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // 년·월 글자를 누르면 원하는 년·월로 바로 이동 (기사님 요청)
+            addView(text(monthFmt.format(logMonth.time) + " ▾", 20f, white, bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
+                setOnClickListener { pickLogMonth() }
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(TextView(this@MainActivity).apply {
                 text = "›"; textSize = 30f; setTextColor(blue); gravity = Gravity.CENTER
                 setOnClickListener { logMonth.add(Calendar.MONTH, 1); render() }
@@ -2945,6 +2948,37 @@ class MainActivity : Activity() {
                 render(); after?.invoke()
             }
             .setNegativeButton(if (after != null) "없음" else "닫기") { _, _ -> render(); after?.invoke() }
+            .show()
+    }
+
+    /** 운행일지: 년·월 고르기 창 (년 · 월 돌리개 + [이번 달]) */
+    private fun pickLogMonth() {
+        val nowYear = Calendar.getInstance().get(Calendar.YEAR)
+        val firstYear = minOf(2020, logMonth.get(Calendar.YEAR))
+        val years = (firstYear..nowYear + 1).toList()
+        // 가운데 글자에도 '년'·'월'이 붙도록 글자 목록으로 (setFormatter 는 처음에 숫자만 보이는 문제가 있음)
+        val yp = android.widget.NumberPicker(this).apply {
+            minValue = 0; maxValue = years.size - 1; displayedValues = years.map { "${it}년" }.toTypedArray()
+            value = years.indexOf(logMonth.get(Calendar.YEAR)).coerceAtLeast(0)
+            wrapSelectorWheel = false; descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        val mp = android.widget.NumberPicker(this).apply {
+            minValue = 1; maxValue = 12; displayedValues = (1..12).map { "${it}월" }.toTypedArray()
+            value = logMonth.get(Calendar.MONTH) + 1
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), 0)
+            addView(yp, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
+            addView(mp, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        AlertDialog.Builder(this).setTitle("📅 몇 년 몇 월로 갈까요?").setView(box)
+            .setPositiveButton("이동") { _, _ ->
+                logMonth = (logMonth.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.YEAR, years[yp.value]); set(Calendar.MONTH, mp.value - 1) }
+                render()
+            }
+            .setNeutralButton("이번 달") { _, _ -> logMonth = bizToday(); render() }
+            .setNegativeButton("닫기", null)
             .show()
     }
 
