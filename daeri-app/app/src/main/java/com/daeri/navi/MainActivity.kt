@@ -45,6 +45,7 @@ import com.daeri.navi.Store.monthFixed
 import com.daeri.navi.Store.bikeMonthly
 import com.daeri.navi.Store.detectPaused
 import com.daeri.navi.Store.workStart
+import com.daeri.navi.Store.breakStart
 import com.daeri.navi.Store.homeAddress
 import com.daeri.navi.Store.kakaoBubble
 import com.daeri.navi.Store.kakaoKey
@@ -392,6 +393,23 @@ class MainActivity : Activity() {
                     "🟢 출근 중 · " + (goal?.let { "목표 ${won(it)}원 (금액을 누르면 목표 수정)" } ?: "콜 화면을 자동으로 읽고 있어요"),
                     13f, grey,
                 ).apply { setPadding(0, dp(8), 0, 0) })
+                // 근무 시간 (출근 ~ 지금, 휴식 뺌) + 휴식 버튼 (기사님 요청)
+                val onBreak = breakStart > 0
+                val wt = workTime(today)
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(10), 0, 0)
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(text("⏱ 근무 ${durText(wt.first)}", 15f, white, bold = true))
+                        addView(text(if (onBreak) "☕ 휴식 중 · ${durText(System.currentTimeMillis() - breakStart)}째 (휴식 합계 ${durText(wt.second)})"
+                            else if (wt.second > 0) "휴식 합계 ${durText(wt.second)}" else "휴식 시간은 근무 시간에서 빠져요", 12f, if (onBreak) 0xFFF5B84A.toInt() else grey))
+                    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(smallButton(if (onBreak) "▶ 휴식 끝" else "☕ 휴식", if (onBreak) blue else innerBg) { toggleBreak(today) }.apply {
+                        textSize = 15f; minHeight = dp(44); minimumHeight = dp(44)
+                        background = rounded(if (onBreak) blue else innerBg, 12, if (onBreak) null else line)
+                    }, LinearLayout.LayoutParams(dp(116), WRAP_CONTENT))
+                })
             } else {
                 addView(row(listOf(pillButton("출 근", blue, white) { clockIn(today) })))
                 addView(text("⚪ 퇴근 · 자동 읽기 꺼짐", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
@@ -517,8 +535,39 @@ class MainActivity : Activity() {
         askGoal(today) { toast("출근! 콜 화면을 자동으로 읽어요") }
     }
 
+    /** 휴식 시작 / 끝 (콜은 휴식 중에도 계속 읽음 — 근무 시간 계산에서만 뺌) */
+    private fun toggleBreak(today: String) {
+        val now = System.currentTimeMillis()
+        if (breakStart > 0) {
+            val ms = now - breakStart
+            Store.addBreakMs(this, dayKey(breakStart), ms); breakStart = 0L
+            toast("휴식 끝! ${durText(ms)} 쉬었어요")
+        } else {
+            breakStart = now
+            toast("휴식 시작 — 이 시간은 근무 시간에서 빠져요")
+        }
+        render()
+    }
+
+    /** 지금 휴식 중이면 끝낸다 (퇴근할 때) */
+    private fun endBreak() {
+        if (breakStart > 0) { Store.addBreakMs(this, dayKey(breakStart), System.currentTimeMillis() - breakStart); breakStart = 0L }
+    }
+
+    /** 오늘 (근무 시간, 휴식 시간) 밀리초. 근무 = 출근 ~ 지금 − 휴식 */
+    private fun workTime(today: String, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
+        val start = workStart.takeIf { it > 0 && dayKey(it) == today } ?: return 0L to 0L
+        val rest = Store.breakMs(this, today) + (if (breakStart > 0) now - breakStart else 0L)
+        return (now - start - rest).coerceAtLeast(0L) to rest
+    }
+
+    private fun durText(ms: Long): String {
+        val m = (ms / 60_000L).toInt()
+        return if (m >= 60) "${m / 60}시간 ${m % 60}분" else "${m}분"
+    }
+
     /** 퇴근: 먼저 퇴근 교통비(집에 가는 버스·택시)를 묻고 → 리포트 */
-    private fun clockOut(today: String) = askTransit(today, "🏠 퇴근 교통비 (없으면 [없음])", after = { showReport(today) })
+    private fun clockOut(today: String) = endBreak().let { askTransit(today, "🏠 퇴근 교통비 (없으면 [없음])", after = { showReport(today) }) }
 
     private fun showReport(today: String) {
         val dlg = android.app.Dialog(this)
@@ -555,7 +604,9 @@ class MainActivity : Activity() {
         val goal = Store.goal(this, today)
         val now = System.currentTimeMillis()
         val start = workStart.takeIf { it > 0 && dayKey(it) == today } ?: list.firstOrNull()?.time ?: now
-        val hours = (now - start) / 3600_000.0
+        // 시급은 휴식 뺀 근무 시간으로
+        val rest = Store.breakMs(this, today) + (if (breakStart > 0) now - breakStart else 0L)
+        val hours = ((now - start - rest).coerceAtLeast(0L)) / 3600_000.0
         val full = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA)
 
         fun dash() = View(this).apply {
@@ -612,6 +663,8 @@ class MainActivity : Activity() {
             addView(dash())
             addView(line("총콜수", "${list.size}콜"))
             addView(line("콜평균", if (list.isEmpty()) "0원" else won(income / list.size) + "원"))
+            addView(line("근무시간", durText((hours * 3600_000).toLong())))
+            if (rest > 0) addView(line("휴식시간", durText(rest)))
             addView(line("시급", if (hours < 0.1) "-" else won(((income / hours) / 100).toInt() * 100) + "원"))
             addView(dash())
             addView(row(listOf(

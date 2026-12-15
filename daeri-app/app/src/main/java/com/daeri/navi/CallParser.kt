@@ -246,7 +246,12 @@ object CallParser {
             val slashVias = if (it.via.isEmpty() && arrowVias.isEmpty()) {
                 Regex("""(?:^|[)\]/])경유\)(.+)""").find(it.originRaw.substringBefore("상세").replace('\n', ' '))?.groupValues?.get(1)
                     ?.split('/')?.map { v -> v.trim() }?.drop(1)
+                    // "스틱)구리시체육관" 처럼 앞에 붙은 표시는 떼고 본다
+                    ?.map { v -> v.replace(Regex("""^(?:[^)/\s]{1,4}\))+"""), "").trim() }
                     ?.filter { v -> v.count { ch -> ch in '가'..'힣' } >= 2 && timeNote(v) == null && !JUNK_SEG.containsMatchIn(v) }
+                    // 출발지와 같은 곳은 경유지가 아님 — 콜마너 "경유)타스만/스틱)구리시체육관/미사17단지" 의 '경유'는 연료(디젤)라
+                    // 타스만·스틱 뒤의 구리시체육관이 출발지인데 경유로도 찍혔음 (기사님: 왜 경유가 두 개 찍혀?)
+                    ?.filterNot { v -> it.originQueries.firstOrNull()?.let { o -> norm(o).isNotEmpty() && (norm(v) == norm(o) || norm(o) in norm(v) || norm(v) in norm(o)) } == true }
                     ?.take(2).orEmpty()
             } else emptyList()
             val viaQs = (arrowVias + slashVias).flatMap { v -> candidates(v) + v }.map { q -> norm(q) }.toSet()

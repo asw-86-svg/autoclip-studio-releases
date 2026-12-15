@@ -706,6 +706,17 @@ object Store {
         set(v) = p(this).edit().putBoolean("paused", v).apply()
 
     /** 출근 누른 시각 (퇴근 리포트·시급 계산용) */
+    /** 휴식 중이면 휴식 시작 시각, 아니면 0 (기사님: 출근 중간에 휴식 버튼) */
+    var Context.breakStart: Long
+        get() = p(this).getLong("breakStart", 0L)
+        set(v) = p(this).edit().putLong("breakStart", v).apply()
+
+    /** 그날(영업일) 끝난 휴식 시간 합계 (밀리초) */
+    fun breakMs(ctx: Context, day: String): Long = p(ctx).getLong("breakMs_$day", 0L)
+    fun addBreakMs(ctx: Context, day: String, ms: Long) {
+        if (ms > 0) p(ctx).edit().putLong("breakMs_$day", breakMs(ctx, day) + ms).apply()
+    }
+
     var Context.workStart: Long
         get() = p(this).getLong("workStart", 0L)
         set(v) = p(this).edit().putLong("workStart", v).apply()

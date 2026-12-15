@@ -623,4 +623,14 @@ class CallParserTest {
         assertEquals("후불", pay(listOf("9", "초 후 자동취소", "출발지", "탁송)11:30/수원서둔동323-51", "도착지", "인천 제물포구 항동7가)항동7가 57-8", "추가 정보", "후불오더입니다.", "상세정보보기", "배차취소"), "로지"))
         assertEquals("", CallParser.payOf(listOf("인계동 나혜석거리", "현금영수증 발행")))
     }
+
+    // 기사님: 콜마너 "경유)타스만/스틱)구리시체육관/미사17단지" — 출발지 구리시체육관이 경유로도 찍혀 경유가 두 개
+    @Test fun callmanerFuelNotVia() {
+        val c = CallParser.parse(listOf("거리", "요금", "시간", "출발지", "도착지", "0.8", "16분", "55K", "경유)타스만/스틱)구리시체육관/미사17단지", "(시흥시)대야동시흥대야역*0", "닫기", "수락"), "콜마너", allowFreeText = false)!!
+        assertEquals("구리시체육관", c.originQueries.first())
+        assertEquals("미사17단지", c.via)
+        // 예전 모양은 그대로: 첫 조각이 출발지, 나머지가 경유지
+        val d = CallParser.parse(listOf("거리", "요금", "시간", "출발지", "도착지", "0.8", "16분", "30K", "(KD)카/경유)수지죽전노브랜드앞/모현읍풍산햇빛마을", "인계동 나혜석거리", "닫기", "수락"), "콜마너", allowFreeText = false)!!
+        assertEquals("모현읍풍산햇빛마을", d.via)
+    }
 }
