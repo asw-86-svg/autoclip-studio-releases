@@ -700,6 +700,7 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 val fareWon = CallParser.won(c.fare)
                 if (c.recommended) addView(recBadge())
+                if (c.pay.isNotEmpty()) addView(payBadge(c.pay))
                 if (c.fare.isNotEmpty()) addView(text(if (fareWon > 0) "${won(fareWon)}원" else c.fare, 20f, blue, bold = true).apply { maxLines = 1 })
             })
             // 시간당 얼마: 탁송 (요금 − 수수료 − 톨비), 대리 (요금 − 수수료) ÷ 운행 시간 (2시간 넘으면 휴게 15분 포함)
@@ -1181,6 +1182,7 @@ class MainActivity : Activity() {
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
                             if (h.recommended) addView(recBadge())
+                            if (h.pay.isNotEmpty()) addView(payBadge(h.pay))
                             addView(text(CallParser.won(h.fare).takeIf { it > 0 }?.let { won(it) } ?: h.fare, 22f, blue, bold = true).apply { maxLines = 1 })
                         })
                     })
@@ -1299,6 +1301,14 @@ class MainActivity : Activity() {
     }
 
     /** 금액 옆 빨간 '추천가' 표시 */
+    /** 결제 방식 표시 (현금·카드·복합·후불·선불) — 요금 앞 */
+    private fun payBadge(pay: String) = TextView(this).apply {
+        text = pay; textSize = 12f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        val c = when (pay) { "현금" -> 0xFF2E9D5B; "카드" -> 0xFF3B6FD8; "복합" -> 0xFF8A5CD6; "후불" -> 0xFFD9822B; else -> 0xFF6B7280 }.toInt()
+        setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(c, 6)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(6) }
+    }
+
     private fun recBadge() = TextView(this).apply {
         text = "추천가"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD)
         setPadding(dp(6), dp(2), dp(6), dp(2)); background = rounded(red, 6)

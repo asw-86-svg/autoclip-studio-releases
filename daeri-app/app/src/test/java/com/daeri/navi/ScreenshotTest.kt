@@ -264,7 +264,7 @@ class ScreenshotTest {
                 spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, bmp))
             }
             Store.setCurrent(ctx, CallInfo(name, "인계동 출발지 ${i + 1}", "영통동 도착지 ${i + 1}", listOf("인계동 출발지 ${i + 1}"), listOf("영통동 도착지 ${i + 1}"),
-                "${20 + i},000", pkg = pkg, capturedAt = now - (5 - i) * 60_000L))
+                "${20 + i},000", pkg = pkg, capturedAt = now - (5 - i) * 60_000L, pay = listOf("현금", "카드", "복합", "후불", "")[i]))
         }
         shot("calls_icons", "calls", 3000)
     }

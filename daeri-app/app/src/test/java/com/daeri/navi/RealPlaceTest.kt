@@ -73,6 +73,16 @@ class RealPlaceTest {
         assertTrue("위치 틀림:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
+    /** 같은 동네에 같은 이름이 두 곳 (매탄동 성일아파트 1199 / 810-4): 내 위치(영통구청 근처)에서 가까운 810-4 로 */
+    @Test fun sameNameNearest() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(37.2597, 127.0466, "", "")   // 영통구청 근처 (기사님 대기 위치)
+        val p = Geo.resolve(app, CallParser.candidates("매탄동 성일아파트 204동"))
+        Geo.testNear = null
+        assertTrue("매탄동 성일아파트 → $p", p != null && Math.abs(p.lat - 37.2653) < 0.003 && Math.abs(p.lng - 127.0441) < 0.004)
+    }
+
     /** 기사님이 지도에서 고친 위치: 같은 주소면 그걸 쓰고, 동네 이름만 있는 주소엔 걸지 않고, 되돌리면 지워진다 */
     @Test fun userFixedWins() {
         val app = RuntimeEnvironment.getApplication()

@@ -44,6 +44,8 @@ data class CallInfo(
     val oInfoAtCall: String = "", val dInfoAtCall: String = "",
     /** 꿀콜: 탁송 시간당 수익이 설정한 기준 이상 (말풍선이 빨간색으로 뜬 콜) */
     val honey: Boolean = false,
+    /** 결제 방식: 현금 / 카드 / 복합 / 후불 / 선불 (콜카드 글자에서, 모르면 빈칸) */
+    val pay: String = "",
 ) {
     /**
      * 같은 콜인지 알아보는 글자. I-Driver 는 출발 칸에 "(1,478M)" 처럼 나와의 거리를 적는데,
@@ -82,6 +84,7 @@ data class CallInfo(
         recvArea = if (recvLat != 0.0) recvArea else o.recvArea,
         recvLat = if (recvLat != 0.0) recvLat else o.recvLat, recvLng = if (recvLat != 0.0) recvLng else o.recvLng,
         oInfoAtCall = oInfoAtCall.ifEmpty { o.oInfoAtCall }, dInfoAtCall = dInfoAtCall.ifEmpty { o.dInfoAtCall }, honey = honey || o.honey,
+        pay = pay.ifEmpty { o.pay },
     )
 }
 
@@ -157,7 +160,20 @@ object CallParser {
     }
 
     /** allowFreeText=false: 자동 읽기에서는 '출발: / 도착:' 자유 글 형식은 쓰지 않는다 (채팅 등 오인 방지) */
-    fun parse(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? {
+    fun parse(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? =
+        parseInner(texts, source, allowFreeText)?.let { c -> if (c.pay.isNotEmpty()) c else c.copy(pay = payOf(texts)) }
+
+    private val PAY_WORD = Regex("""복합|후불|선불|현금|카드""")
+    /** 결제 방식 (기사님 요청: 현금·카드·복합·후불): 콜카드 글자에서 처음 나오는 것. '현금영수증'·'카드등록' 같은 안내 말은 뺌 */
+    fun payOf(texts: List<String>): String {
+        for (t in texts) {
+            val n = norm(clean(t)).replace(Regex("""현금영수증|카드등록|카드사|카드관리|카드변경"""), "")
+            PAY_WORD.find(n)?.let { return it.value }
+        }
+        return ""
+    }
+
+    private fun parseInner(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? {
         val lines = texts.map { clean(it).trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
         if (isListScreen(lines)) {
@@ -167,7 +183,7 @@ object CallParser {
             val tail = if (cut >= 0) lines.drop(cut + 1) else emptyList()
             val card = tail.any { norm(it) == "출발" } && tail.any { norm(it) == "도착" } && tail.any { DRIVE_MIN_ANY.containsMatchIn(it) }
             if (!card) return null
-            val r = parse(tail, source, allowFreeText) ?: return null
+            val r = parseInner(tail, source, allowFreeText) ?: return null
             // 카드에 출발지가 '향남읍 559m'(동네 + 내 위치에서 거리)뿐이면 그 동네 이름을 출발지로
             val dong = tail.firstNotNullOfOrNull { Regex("""^([가-힣]{1,8})\s*\d+(\.\d+)?\s*(m|km)$""", RegexOption.IGNORE_CASE).find(it.trim())?.groupValues?.get(1) }
             val fixed = if (r.originRaw.isBlank() && dong != null) r.copy(originRaw = dong, originQueries = candidates(dong).ifEmpty { listOf(dong) }) else r

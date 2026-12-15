@@ -319,7 +319,7 @@ object Geo {
     private fun kakao(key: String, kind: String, q: String, near: Pt? = null): Pt? = runCatching {
         val nearQ = if (near != null) "&x=${near.lng}&y=${near.lat}&radius=20000" else ""
         val stem = if (kind == "keyword") regionStem(q) { realDong(key, it) } else null
-        val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=${if (stem != null) 10 else 1}$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
+        val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=${if (stem != null) 10 else if (kind == "keyword" && near != null) 5 else 1}$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
         val con = url.openConnection() as HttpURLConnection
         con.setRequestProperty("Authorization", "KakaoAK $key")
         con.connectTimeout = 5000; con.readTimeout = 5000
@@ -333,9 +333,15 @@ object Geo {
         val body = con.inputStream.bufferedReader().use { it.readText() }
         val docs = JSONObject(body).getJSONArray("documents")
         // 검색어에 적힌 동네와 주소가 맞는 결과만 (없으면 못 찾음 — 엉뚱한 도시로 안내하지 않게)
-        val doc = (0 until docs.length()).map { docs.getJSONObject(it) }.firstOrNull { d ->
+        val ok = (0 until docs.length()).map { docs.getJSONObject(it) }.filter { d ->
             stem == null || (d.optString("address_name") + " " + d.optString("road_address_name")).contains(stem)
-        } ?: return null
+        }
+        val first = ok.firstOrNull() ?: return null
+        // 같은 동네에 같은 이름이 여러 곳이면 (매탄동 성일아파트가 1199번지·810-4번지 두 곳) 내 위치에서 가까운 곳으로
+        // (기사님: 매탄동 성일아파트가 여기가 아닌데 — 콜은 보통 내 근처에서 오니까)
+        fun nm(d: JSONObject) = d.optString("place_name").replace(Regex("""\s+"""), "")
+        val same = if (near != null && kind == "keyword") ok.filter { nm(it) == nm(first) && nm(it).isNotEmpty() } else emptyList()
+        val doc = if (same.size > 1) same.minBy { kmBetween(Pt(it.getString("y").toDouble(), it.getString("x").toDouble(), "", ""), near!!) } else first
         val label = doc.optString("place_name").ifEmpty { doc.optString("address_name") }
         Pt(doc.getString("y").toDouble(), doc.getString("x").toDouble(), label, q)
     }.onFailure {

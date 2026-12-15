@@ -756,7 +756,7 @@ object Store {
         put("accepted", c.accepted); put("deposit", c.deposit); put("pkg", c.pkg); put("auto", c.autoDispatch); put("rec", c.recommended); put("partner", c.partner); put("tcall", c.tcall); put("via", c.via)
         put("walkMin", c.walkMin); put("walkKm", c.walkKm); put("driveMin", c.driveMin)
         put("recvArea", c.recvArea); put("recvLat", c.recvLat); put("recvLng", c.recvLng); put("solo", c.solo); put("home", c.homeCall)
-        put("oAt", c.oInfoAtCall); put("dAt", c.dInfoAtCall); put("honey", c.honey)
+        put("oAt", c.oInfoAtCall); put("dAt", c.dInfoAtCall); put("honey", c.honey); put("pay", c.pay)
         put("phones", JSONArray().apply { c.phones.forEach { put(JSONArray(listOf(it.first, it.second))) } })
     }
 
@@ -772,7 +772,7 @@ object Store {
         walkMin = o.optInt("walkMin"), walkKm = o.optDouble("walkKm", 0.0), driveMin = o.optInt("driveMin"),
         recvArea = o.optString("recvArea"), recvLat = o.optDouble("recvLat", 0.0), recvLng = o.optDouble("recvLng", 0.0),
         solo = o.optString("solo"), homeCall = o.optBoolean("home"),
-        oInfoAtCall = o.optString("oAt"), dInfoAtCall = o.optString("dAt"), honey = o.optBoolean("honey"),
+        oInfoAtCall = o.optString("oAt"), dInfoAtCall = o.optString("dAt"), honey = o.optBoolean("honey"), pay = o.optString("pay"),
         phones = o.optJSONArray("phones")?.let { a ->
             (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
         }.orEmpty(),
