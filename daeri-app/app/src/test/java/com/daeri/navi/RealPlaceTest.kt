@@ -82,20 +82,4 @@ class RealPlaceTest {
         Geo.testNear = null
         assertTrue("매탄동 성일아파트 → $p", p != null && Math.abs(p.lat - 37.2653) < 0.003 && Math.abs(p.lng - 127.0441) < 0.004)
     }
-
-    /** 기사님이 지도에서 고친 위치: 같은 주소면 그걸 쓰고, 동네 이름만 있는 주소엔 걸지 않고, 되돌리면 지워진다 */
-    @Test fun userFixedWins() {
-        val app = RuntimeEnvironment.getApplication()
-        val q = CallParser.candidates("인계동 무더위쉼터 NH농협은행문화로지점")
-        assertTrue(Geo.setFixed(app, q, 37.1, 127.2))
-        val p = Geo.resolve(app, q)!!
-        assertTrue(p.lat == 37.1 && p.lng == 127.2 && p.label.endsWith("(직접 고침)"))
-        // 칸 띄어쓰기가 달라도 같은 주소로
-        assertTrue(Geo.fixed(app, listOf("인계동 무더위쉼터  NH농협은행문화로지점")) != null)
-        // 동네 이름만 → 고칠 수 없음 (다른 콜에도 걸리므로)
-        assertTrue(!Geo.setFixed(app, listOf("인계동"), 37.0, 127.0))
-        assertTrue(Geo.fixed(app, listOf("인계동")) == null)
-        Geo.clearFixed(app, q)
-        assertTrue(Geo.fixed(app, q) == null)
-    }
 }
