@@ -1215,7 +1215,7 @@ class MainActivity : Activity() {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
                         // 앱 이름은 빼고(아이콘으로 앎) 표시만: [대리/탁송][프로단독][수락 전] / 받은 시각
-                        addView(LinearLayout(this@MainActivity).apply {
+                        addView(FitRow(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (h.honey) addView(honeyBadge())
@@ -1234,13 +1234,16 @@ class MainActivity : Activity() {
                     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     if (h.fare.isNotEmpty()) addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL; gravity = Gravity.END
-                        addView(text("요금", 12f, grey).apply { gravity = Gravity.END })
+                        // 추천가·결제 표시는 '요금' 글자 줄에 (금액 줄이 넓어져 왼쪽 표시·금액이 잘리지 않게)
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
                             if (h.recommended) addView(recBadge())
                             if (h.pay.isNotEmpty()) addView(payBadge(h.pay))
-                            addView(text(CallParser.won(h.fare).takeIf { it > 0 }?.let { won(it) } ?: h.fare, 22f, blue, bold = true).apply { maxLines = 1 })
-                        })
+                            addView(text("요금", 12f, grey).apply { gravity = Gravity.END })
+                        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
+                        addView(text(CallParser.won(h.fare).takeIf { it > 0 }?.let { won(it) } ?: h.fare, 22f, blue, bold = true).apply {
+                            maxLines = 1; gravity = Gravity.END; setPadding(0, dp(2), 0, 0)
+                        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
                     })
                 })
                 addView(space(10))
