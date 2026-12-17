@@ -87,6 +87,8 @@ class MainActivity : Activity() {
     private var reportPreview = false
     /** 콜 상세 지도 (⊙ 버튼으로 출발/도착 확대) */
     private var callWeb: android.webkit.WebView? = null
+    /** 콜 상세에서 첫 화면에 꼭 보여야 하는 마지막 줄 (자전거 줄) — 지도 높이를 여기까지 맞춤 */
+    private var foldEnd: View? = null
     /** 콜 상세의 실시간 위치 끄기 */
     private var stopWatch: (() -> Unit)? = null
     /** 콜 상세를 보는 동안 받은 '지금' 내 위치 (오래된 위치로 계산한 결과가 덮어쓰지 않게) */
@@ -287,7 +289,7 @@ class MainActivity : Activity() {
         // 콜 상세는 지도를 크게 — 아래 여백 줄임
         root.setPadding(dp(12), dp(12), dp(12), if (screen == Screen.CALL) dp(6) else dp(24))
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
-        stopWatch?.invoke(); stopWatch = null; callWeb = null; liveHere = null; memoWeb = null
+        stopWatch?.invoke(); stopWatch = null; callWeb = null; foldEnd = null; liveHere = null; memoWeb = null
         if (screen != Screen.CALL) viewCall = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
@@ -540,7 +542,7 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         if (breakStart > 0) {
             val ms = now - breakStart
-            Store.addBreakMs(this, dayKey(breakStart), ms); breakStart = 0L
+            Store.addBreakMs(this, "s$workStart", ms); breakStart = 0L
             toast("휴식 끝! ${durText(ms)} 쉬었어요")
         } else {
             breakStart = now
@@ -551,13 +553,16 @@ class MainActivity : Activity() {
 
     /** 지금 휴식 중이면 끝낸다 (퇴근할 때) */
     private fun endBreak() {
-        if (breakStart > 0) { Store.addBreakMs(this, dayKey(breakStart), System.currentTimeMillis() - breakStart); breakStart = 0L }
+        if (breakStart > 0) { Store.addBreakMs(this, "s$workStart", System.currentTimeMillis() - breakStart); breakStart = 0L }
     }
 
-    /** 오늘 (근무 시간, 휴식 시간) 밀리초. 근무 = 출근 ~ 지금 − 휴식 */
-    private fun workTime(today: String, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
-        val start = workStart.takeIf { it > 0 && dayKey(it) == today } ?: return 0L to 0L
-        val rest = Store.breakMs(this, today) + (if (breakStart > 0) now - breakStart else 0L)
+    /**
+     * 이번 출근의 (근무 시간, 휴식 시간) 밀리초. 근무 = 출근 ~ 지금 − 휴식.
+     * 휴식은 출근 단위로 모은다 (밤 12시를 넘겨 일해도 0분이 되지 않게)
+     */
+    private fun workTime(@Suppress("UNUSED_PARAMETER") today: String, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
+        val start = workStart.takeIf { it > 0 && now - it in 0..24 * 3600_000L } ?: return 0L to 0L
+        val rest = Store.breakMs(this, "s$start") + (if (breakStart > 0) now - breakStart else 0L)
         return (now - start - rest).coerceAtLeast(0L) to rest
     }
 
@@ -603,9 +608,10 @@ class MainActivity : Activity() {
         val expense = list.sumOf { it.expense } + dayFix(list, today)
         val goal = Store.goal(this, today)
         val now = System.currentTimeMillis()
-        val start = workStart.takeIf { it > 0 && dayKey(it) == today } ?: list.firstOrNull()?.time ?: now
+        // 출근 시각 (밤 12시를 넘겨 일해도 이번 출근 시각 그대로 — 24시간 안)
+        val start = workStart.takeIf { it > 0 && (dayKey(it) == today || now - it in 0..24 * 3600_000L) } ?: list.firstOrNull()?.time ?: now
         // 시급은 휴식 뺀 근무 시간으로
-        val rest = Store.breakMs(this, today) + (if (breakStart > 0) now - breakStart else 0L)
+        val rest = if (start == workStart) Store.breakMs(this, "s$start") + (if (breakStart > 0) now - breakStart else 0L) else 0L
         val hours = ((now - start - rest).coerceAtLeast(0L)) / 3600_000.0
         val full = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA)
 
@@ -849,7 +855,27 @@ class MainActivity : Activity() {
                     navBtn(a.pkg, "🚗", a.short, appColor(a), appTextColor(a)) { fullRoute(a, cc) } }.toTypedArray()) { callWeb?.evaluateJavascript("focusPoint('d')", null) },
             ), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             // 🚲 공유 자전거 앱 바로 열기 (출발지까지 이동용)
-            addView(bikeRow(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+            addView(bikeRow().also { foldEnd = it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+            // 📞 콜에 적힌 전화번호 (전화 칸·메모·적요) — 누르면 전화 걸기 화면 (기사님 요청)
+            cc.phones.distinctBy { it.second.filter { ch -> ch.isDigit() } }.take(3).forEach { (label, num) ->
+                addView(button("📞 $label  $num", 0xFF1F3354.toInt(), white) {
+                    runCatching { startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num.filter { ch -> ch.isDigit() }))) }
+                        .onFailure { toast("전화 앱을 열 수 없어요") }
+                }.apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(16), 0, dp(16), 0); textSize = 16f },
+                    LinearLayout.LayoutParams(MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+            }
+            // 📝 메모·적요 원문 (콜카드에 적힌 그대로)
+            CallParser.memoText(cc.notes).takeIf { it.isNotEmpty() }?.let { memo ->
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; background = rounded(innerBg, 10); setPadding(dp(14), dp(10), dp(14), dp(10))
+                    addView(text("📝 메모·적요 (누르면 복사)", 12f, grey, bold = true))
+                    addView(text(memo, 15f, white).apply { setPadding(0, dp(4), 0, 0); setTextIsSelectable(false) })
+                    setOnClickListener {
+                        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("memo", memo))
+                        toast("메모를 복사했어요")
+                    }
+                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+            }
             // 콜카드에 적힌 그대로 (대리/탁송·주소가 이상할 때 확인용) — 다듬은 주소와 다를 때만
             val rawO = cc.originRaw.replace('\n', ' ').trim(); val rawD = cc.destRaw.replace('\n', ' ').trim()
             if (rawO != cc.originDisplay || rawD != cc.destDisplay)
@@ -1140,10 +1166,19 @@ class MainActivity : Activity() {
             background = rounded(innerBg, 14)
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(360)).apply { topMargin = dp(8) }
-            // 화면이 배치되면 남는 높이만큼 지도를 키워서 스크롤 없이 한 화면에 (최소 220)
+            // 화면이 배치되면 남는 높이만큼 지도를 키워서 자전거 줄까지 한 화면에 (최소 220)
+            // 그 아래(전화번호·메모·원문)는 밑으로 내리면 보임 (기사님 요청)
             val box = this
             post {
-                val extra = scroll.height - root.height
+                val end = foldEnd
+                // 자전거 줄 아래 끝의 위치 (화면 맨 위에서부터) = 부모들을 따라 올라가며 top 을 더함
+                var endBottom = root.height
+                if (end != null) {
+                    var y = end.height; var v: View? = end
+                    while (v != null && v !== root) { y += v.top; v = v.parent as? View }
+                    if (v === root) endBottom = y + dp(28)   // 카드 아래 여백
+                }
+                val extra = scroll.height - minOf(endBottom, root.height)
                 if (scroll.height > 0) {
                     val h = (box.height + extra - dp(4)).coerceAtLeast(dp(220))
                     if (kotlin.math.abs(h - box.height) > dp(4)) box.layoutParams = (box.layoutParams as LinearLayout.LayoutParams).apply { height = h }

@@ -633,4 +633,15 @@ class CallParserTest {
         val d = CallParser.parse(listOf("거리", "요금", "시간", "출발지", "도착지", "0.8", "16분", "30K", "(KD)카/경유)수지죽전노브랜드앞/모현읍풍산햇빛마을", "인계동 나혜석거리", "닫기", "수락"), "콜마너", allowFreeText = false)!!
         assertEquals("모현읍풍산햇빛마을", d.via)
     }
+
+    // 기사님: 메모·적요에 적힌 전화번호·내용을 콜 상세에 (📞 버튼 + 📝 메모 칸)
+    @Test fun memoAndPhones() {
+        val c = CallParser.parse(listOf("상세배차정보", "요금", "45000원", "메모", "고객 010-1234-5678 도착하면 전화", "적요", "[테스트탁송 1600-0000 12:03]\n고객과의 거리: 500미터",
+            "전화", "0508-0000-0001", "출발지", "인계동 나혜석거리", "도착지", "경기 오산시 내삼미로 142"), "로지")!!
+        val nums = c.phones.map { it.second }
+        assertTrue(nums.toString(), "010-1234-5678" in nums && "0508-0000-0001" in nums)
+        val m = CallParser.memoText(c.notes)
+        assertTrue(m, m.startsWith("[메모] 고객 010-1234-5678") && "[적요] [테스트탁송" in m && "고객과의 거리" in m)
+        assertEquals("", CallParser.memoText("[탁송]\n[예약] 30일 9시"))
+    }
 }

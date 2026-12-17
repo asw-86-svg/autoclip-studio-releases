@@ -711,7 +711,7 @@ object Store {
         get() = p(this).getLong("breakStart", 0L)
         set(v) = p(this).edit().putLong("breakStart", v).apply()
 
-    /** 그날(영업일) 끝난 휴식 시간 합계 (밀리초) */
+    /** 끝난 휴식 시간 합계 (밀리초). key = "s<출근 시각>" (출근 한 번 단위) */
     fun breakMs(ctx: Context, day: String): Long = p(ctx).getLong("breakMs_$day", 0L)
     fun addBreakMs(ctx: Context, day: String, ms: Long) {
         if (ms > 0) p(ctx).edit().putLong("breakMs_$day", breakMs(ctx, day) + ms).apply()

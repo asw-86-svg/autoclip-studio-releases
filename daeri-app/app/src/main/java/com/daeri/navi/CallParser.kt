@@ -701,6 +701,21 @@ object CallParser {
         )
     }
 
+    /** 콜 상세에 보여줄 메모·적요 원문: notes 의 "[메모] …", "[적요] …" 부분만 (다음 [탁송]·[예약] 표시 전까지) */
+    fun memoText(notes: String): String {
+        val out = ArrayList<String>()
+        var on = false
+        for (l in notes.lines()) {
+            val t = l.trim()
+            when {
+                t.startsWith("[메모]") || t.startsWith("[적요]") -> { on = true; out += t }
+                t.startsWith("[탁송]") || t.startsWith("[예약]") -> on = false
+                on && t.isNotEmpty() -> out += t
+            }
+        }
+        return out.joinToString("\n").trim()
+    }
+
     private fun extractPhones(text: String): List<Pair<String, String>> =
         PHONE.findAll(text).map { m ->
             val before = text.substring(0, m.range.first).takeLast(8)

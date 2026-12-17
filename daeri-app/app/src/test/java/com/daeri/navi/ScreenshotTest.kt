@@ -57,7 +57,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri", "call_memo") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -267,6 +267,16 @@ class ScreenshotTest {
                 "${20 + i},000", pkg = pkg, capturedAt = now - (5 - i) * 60_000L, pay = listOf("현금", "카드", "복합", "후불", "")[i]))
         }
         shot("calls_icons", "calls", 3000)
+    }
+
+    /** 콜 상세: 📞 전화번호 버튼 + 📝 메모·적요 칸 */
+    @Test fun callMemo() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        val c = CallParser.parse(listOf("상세배차정보", "요금", "45000원", "메모", "고객 010-1234-5678 도착하면 전화", "적요", "[테스트탁송 1600-0000 12:03]\n고객과의 거리: 500미터",
+            "전화", "0508-0000-0001", "출발지", "인계동 나혜석거리", "도착지", "경기 오산시 내삼미로 142"), "로지")!!
+        Store.setCurrent(ctx, c.copy(pkg = "com.logi"))
+        shot("call_memo", "call", 2673)
     }
 
     /** 긴 주소는 잘리지 않고 두 줄로 */
