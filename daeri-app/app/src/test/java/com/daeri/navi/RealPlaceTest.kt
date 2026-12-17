@@ -82,4 +82,15 @@ class RealPlaceTest {
         Geo.testNear = null
         assertTrue("매탄동 성일아파트 → $p", p != null && Math.abs(p.lat - 37.2653) < 0.003 && Math.abs(p.lng - 127.0441) < 0.004)
     }
+
+    /** 카카오 배정 완료 "영통동 / 수원영통동 노상주차장 - 가로등형 전기차충전소" → 영통동 안 (동 이름만으로 잡히지 않게) */
+    @Test fun chargerOrigin() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(37.2516, 127.0730, "", "")
+        val p = Geo.resolve(app, CallParser.candidates("영통동 수원영통동 노상주차장 - 가로등형 전기차충전소"))
+        Geo.testNear = null
+        println("CHARGER " + p)
+        assertTrue("충전소 → $p", p != null && "충전" in (p.label + p.query))
+    }
 }

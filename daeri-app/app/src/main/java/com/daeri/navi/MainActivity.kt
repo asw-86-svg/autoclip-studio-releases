@@ -762,6 +762,8 @@ class MainActivity : Activity() {
                 if (c.pay.isNotEmpty()) addView(payBadge(c.pay))
                 if (c.fare.isNotEmpty()) addView(text(if (fareWon > 0) "${won(fareWon)}원" else c.fare, 20f, blue, bold = true).apply { maxLines = 1 })
             })
+            // 카카오 추가 포인트: 금액 밑에 작게
+            if (c.bonus.isNotEmpty()) addView(bonusText(c.bonus), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
             // 시간당 얼마: 탁송 (요금 − 수수료 − 톨비), 대리 (요금 − 수수료) ÷ 운행 시간 (2시간 넘으면 휴게 15분 포함)
             // 운행 시간은 콜카드 값 → 지도 글씨("약 264분 운행") → 길찾기 순. 톨별·톨비별도면 톨비 안 뺌
             run {
@@ -1244,6 +1246,7 @@ class MainActivity : Activity() {
                         addView(text(CallParser.won(h.fare).takeIf { it > 0 }?.let { won(it) } ?: h.fare, 22f, blue, bold = true).apply {
                             maxLines = 1; gravity = Gravity.END; setPadding(0, dp(2), 0, 0)
                         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
+                        if (h.bonus.isNotEmpty()) addView(bonusText(h.bonus), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
                     })
                 })
                 addView(space(10))
@@ -1367,6 +1370,9 @@ class MainActivity : Activity() {
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(c, 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(6) }
     }
+
+    /** 금액 밑 작은 추가 포인트 "+2,000P" (카카오) */
+    private fun bonusText(b: String) = text(b, 12f, 0xFFF2B33D.toInt(), bold = true).apply { maxLines = 1; gravity = Gravity.END }
 
     private fun recBadge() = TextView(this).apply {
         text = "추천가"; textSize = 11f; setTextColor(white); setTypeface(typeface, Typeface.BOLD)

@@ -46,6 +46,8 @@ data class CallInfo(
     val honey: Boolean = false,
     /** 결제 방식: 현금 / 카드 / 복합 / 후불 / 선불 (콜카드 글자에서, 모르면 빈칸) */
     val pay: String = "",
+    /** 카카오 추가 포인트 "(+2,000P)" → "+2,000P" (없으면 빈칸) */
+    val bonus: String = "",
 ) {
     /**
      * 같은 콜인지 알아보는 글자. I-Driver 는 출발 칸에 "(1,478M)" 처럼 나와의 거리를 적는데,
@@ -84,7 +86,7 @@ data class CallInfo(
         recvArea = if (recvLat != 0.0) recvArea else o.recvArea,
         recvLat = if (recvLat != 0.0) recvLat else o.recvLat, recvLng = if (recvLat != 0.0) recvLng else o.recvLng,
         oInfoAtCall = oInfoAtCall.ifEmpty { o.oInfoAtCall }, dInfoAtCall = dInfoAtCall.ifEmpty { o.dInfoAtCall }, honey = honey || o.honey,
-        pay = pay.ifEmpty { o.pay },
+        pay = pay.ifEmpty { o.pay }, bonus = bonus.ifEmpty { o.bonus },
     )
 }
 
@@ -161,7 +163,19 @@ object CallParser {
 
     /** allowFreeText=false: 자동 읽기에서는 '출발: / 도착:' 자유 글 형식은 쓰지 않는다 (채팅 등 오인 방지) */
     fun parse(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? =
-        parseInner(texts, source, allowFreeText)?.let { c -> if (c.pay.isNotEmpty()) c else c.copy(pay = payOf(texts)) }
+        parseInner(texts, source, allowFreeText)?.let { c ->
+            if (c.pay.isNotEmpty()) c
+            // 콜마너 "현금35K": 요금 칸에 결제 방식이 붙어 있으면 그것 (뒤에 깔린 목록의 '후불25K' 를 먼저 집지 않게)
+            else c.copy(pay = PAY_WORD.find(norm(c.fare))?.value ?: payOf(texts))
+        }
+            ?.let { c -> if (c.bonus.isNotEmpty()) c else c.copy(bonus = bonusOf(texts)) }
+
+    private val BONUS = Regex("""\+\s*(\d{1,3}(?:,\d{3})+|\d{3,6})\s*[Pp](?![가-힣A-Za-z])""")
+    /** 카카오 요금 옆 추가 포인트 "36,800 (+2,000P)" → "+2,000P" */
+    fun bonusOf(texts: List<String>): String {
+        for (t in texts) BONUS.find(clean(t))?.let { m -> won(m.groupValues[1]).takeIf { it > 0 }?.let { return "+%,dP".format(it) } }
+        return ""
+    }
 
     private val PAY_WORD = Regex("""복합|후불|선불|현금|카드""")
     /** 결제 방식 (기사님 요청: 현금·카드·복합·후불): 콜카드 글자에서 처음 나오는 것. '현금영수증'·'카드등록' 같은 안내 말은 뺌 */
@@ -176,25 +190,15 @@ object CallParser {
     private fun parseInner(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? {
         val lines = texts.map { clean(it).trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
-        if (isListScreen(lines)) {
-            // 카카오 콜 리스트 위에 단독배정 카드가 떠 있으면 (버튼 글자가 아직 안 읽혀도) 카드 부분만 읽는다
-            // (기사님: '향남읍 → 오산 궐동 28,800' 단독배정 카드가 수집 안 됨)
-            val cut = lines.indexOfLast { norm(it) == "새로고침" || norm(it) == "정렬옵션" }
-            val tail = if (cut >= 0) lines.drop(cut + 1) else emptyList()
-            val card = tail.any { norm(it) == "출발" } && tail.any { norm(it) == "도착" } && tail.any { DRIVE_MIN_ANY.containsMatchIn(it) }
-            if (!card) return null
-            val r = parseInner(tail, source, allowFreeText) ?: return null
-            // 카드에 출발지가 '향남읍 559m'(동네 + 내 위치에서 거리)뿐이면 그 동네 이름을 출발지로
-            val dong = tail.firstNotNullOfOrNull { Regex("""^([가-힣]{1,8})\s*\d+(\.\d+)?\s*(m|km)$""", RegexOption.IGNORE_CASE).find(it.trim())?.groupValues?.get(1) }
-            val fixed = if (r.originRaw.isBlank() && dong != null) r.copy(originRaw = dong, originQueries = candidates(dong).ifEmpty { listOf(dong) }) else r
-            // 버튼이 안 읽혔을 뿐 수락 전 카드다
-            return if (fixed.originRaw.isBlank() || fixed.destRaw.isBlank()) null else fixed.copy(accepted = false)
-        }
+        // 콜 리스트 화면은 콜이 아님. 리스트 위 '프로 단독배정' 미리보기 창(출발 '서현동 566m', 버튼 없음)도 수집 안 함 (기사님 12/17).
+        // [수락]·[넘기기] 버튼이 읽힌 진짜 콜카드는 isListScreen 이 false 라 아래에서 읽힌다
+        if (isListScreen(lines)) return null
         val rec = lines.any { "추천가" in norm(it) }
         // 'T 전화 | 약 17분 운행' 줄 (제휴 자리와 같음)
         val tcall = lines.any { norm(it).let { n -> n == "T전화" || (n.startsWith("T전화") && ("운행" in n || '|' in n)) } }
         // 'T 전화' + '무료보험' 이 같이 있으면 제휴콜 (기사님 설명)
-        val partner = lines.any { "제휴" in norm(it) } || (tcall && lines.any { "무료보험" in norm(it) })
+        // 카카오 "제휴 | 약 25분 운행" / "추천가 | 제휴 | 27분" 처럼 칸으로 적힌 것만 (콜마너 목록의 "(제휴)철쿡" 은 다른 콜 줄)
+        val partner = lines.any { Regex("""(^|\|)제휴(\||$)""").containsMatchIn(norm(it)) } || (tcall && lines.any { "무료보험" in norm(it) })
         // 콜카드에 시간이 적혀 있으면 그대로 쓴다
         val walk = lines.firstNotNullOfOrNull { Regex("""도보\s*([\d.]+)\s*(km|m)\s*[/(]?\s*약?\s*(\d+)\s*분""", RegexOption.IGNORE_CASE).find(it) }
         var walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0
@@ -495,7 +499,10 @@ object CallParser {
             if (bodyDone) continue
             if (n in KAKAO_SKIP.map(::norm)) continue
             body += l.split("\n").map { it.trim() }.filter { it.isNotEmpty() && isAddrLike(it) || isDongName(it) ||
-                (body.isNotEmpty() && (isAddrLike(body.last()) || isDongName(body.last())) && isShortPlace(it)) }
+                (body.isNotEmpty() && (isAddrLike(body.last()) || isDongName(body.last())) && isShortPlace(it)) ||
+                // 동 이름 바로 다음 줄은 장소 이름: '정산빌딩'·'충전소'처럼 메뉴 글자가 섞여 있어도 주소 (배정 완료 화면은 '동 / 장소 / 시·도 동 / 장소' 순서)
+                (body.isNotEmpty() && isDongName(body.last()) && it.count { ch -> ch in '가'..'힣' } >= 2 && '|' !in it && !MONEY.containsMatchIn(it) &&
+                    norm(it) !in UI_WORDS && norm(it) !in KAKAO_SKIP.map(::norm) && !norm(it).startsWith("고객")) }
         }
         val via = body.filter { "경유" in it }.joinToString(" ") { it.replace(Regex("""\s*경유\s*$"""), "").trim() }
         body.removeAll { "경유" in it }
@@ -570,7 +577,9 @@ object CallParser {
     }
 
     /** 대리 앱 메뉴·결제 글자인지 (주소가 아님) */
-    fun isMenuText(t: String): Boolean = NOT_ADDR.any { it in norm(t) }
+    fun isMenuText(t: String): Boolean = notAddr(norm(t))
+    /** 메뉴·결제 글자가 들었는지. '전기차충전소'·'수소충전소' 같은 장소 이름의 '충전소'는 주소 (기사님: 출발지가 '영통동'만 찍힘) */
+    private fun notAddr(n: String): Boolean = n.replace("충전소", "").let { m -> NOT_ADDR.any { it in m } }
 
     private val MONEY = Regex("""\d{1,3}(,\d{3})+""")
 
@@ -588,7 +597,7 @@ object CallParser {
         val t = l.trim()
         if (!Regex("""^[가-힣A-Za-z0-9&·]{2,8}$""").matches(t) || t.count { it in '가'..'힣' } < 2) return false
         val n = norm(t)
-        if (n in UI_WORDS || NOT_ADDR.any { it in n } || n in KAKAO_SKIP.map(::norm)) return false
+        if (n in UI_WORDS || notAddr(n) || n in KAKAO_SKIP.map(::norm)) return false
         if (Regex("""(분|초|운행|운행중|완료|취소|확인|수락|거절|대기|시간)$""").containsMatchIn(t)) return false
         return true
     }
@@ -602,7 +611,7 @@ object CallParser {
         if ('|' in t || MONEY.containsMatchIn(t)) return false
         // 지도 위 표지판: "약 40분 운행", "도보 10.2km(약203분)"
         if (Regex("""^(약\s*)?\d+(\.\d+)?\s*(분|km|m|시간)(\s*운행)?\s*$""").matches(t) || t.startsWith("도보")) return false
-        if (NOT_ADDR.any { it in norm(t) }) return false
+        if (notAddr(norm(t))) return false
         // 고객 요청 문장 ("5시리즈 또는 BMW 경험 기사님들만 운행 가능합니다") — 주소가 아님
         // 단, "송강동)비흡연기사님)대전.송강동 176-9" 처럼 번지 주소가 같이 있으면 주소 (기사님: 로지 퀵서치 말풍선 안 뜸)
         val hasNumAddr = Regex("""[가-힣](동|리|가|로|길|읍|면)\s*\d""").containsMatchIn(t)
@@ -727,7 +736,8 @@ object CallParser {
     fun candidates(raw0: String): List<String> {
         // "부안군번영로57-1", "안성시죽산면칠장로37" 처럼 붙어 있는 시·군·구·읍·면을 띄운다
         // "[예약 30일 10:00]", "[교통비포함]" 처럼 괄호로 닫힌 안내는 주소가 아니므로 통째로 뺀다
-        val raw = (reservation(raw0)?.first ?: raw0).replace(DIST_TAG, "").replace(Regex("""\[[^\[\]]*]"""), " ").replace(GLUED_REGION) { m ->
+        // 콜마너 "(평택시)지산동(1135{송탄공원로(146(아주아파트})": 동·로 이름 바로 뒤 '(' + 번지는 괄호가 아니라 띄어쓰기
+        val raw = (reservation(raw0)?.first ?: raw0).replace(Regex("""(?<=[가-힣])\s*\((?=\d)"""), " ").replace(DIST_TAG, "").replace(Regex("""\[[^\[\]]*]"""), " ").replace(GLUED_REGION) { m ->
             val t = m.groupValues[1]
             // "충북 청주시 성화동)청주구룡산로24" — '청주구'가 아니라 '청주' + '구룡산로' ('시'를 뺀 도시 이름이 도로명 앞에 붙음)
             if (t.endsWith("구") && t.length >= 3 && (t.dropLast(1) + "시") in raw0) t.dropLast(1) + "시 구" else "$t "

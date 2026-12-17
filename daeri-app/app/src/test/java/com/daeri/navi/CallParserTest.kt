@@ -624,6 +624,49 @@ class CallParserTest {
         assertEquals("", CallParser.payOf(listOf("인계동 나혜석거리", "현금영수증 발행")))
     }
 
+    // 기사님(12/18): 카카오 배정 완료 "영통동 / 수원영통동 노상주차장 - 가로등형 전기차충전소" — '충전' 글자 때문에 출발지가 '영통동'만
+    @Test fun kakaoAssignedChargerOrigin() {
+        val t = listOf("영통동", "수원영통동 노상주차장 - 가로등형 전기차충전소", "서울 마포구 상암동", "상암월드컵파크4단지 주차장", "카드 | 확정", "53,600",
+            "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "고객에게 위치정보가 공유됩니다.", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴")
+        val c = CallParser.parse(t, "카카오T 대리", allowFreeText = false)!!
+        assertEquals("영통동 수원영통동 노상주차장 - 가로등형 전기차충전소", c.originRaw)
+        assertEquals("서울 마포구 상암동 상암월드컵파크4단지 주차장", c.destRaw)
+        assertTrue(CallParser.isMenuText("잔액 충전"))
+        // 다른 메뉴 글자가 든 장소 이름도
+        for ((a, b) in listOf("광교동" to "광교 수소충전소", "인계동" to "SK LPG충전소 인계점", "매탄동" to "매탄 정산빌딩")) {
+            val c2 = CallParser.parse(listOf(a, b) + t.drop(2), "카카오T 대리", allowFreeText = false)!!
+            assertEquals("$a $b", c2.originRaw)
+        }
+    }
+
+    /** 콜마너 괄호 번지 여러 모양 */
+    @Test fun callmanerParenVariants() {
+        assertEquals("수원시 매탄로 25", CallParser.candidates("(수원시)매탄동(810-4{매탄로(25(성일아파트})").first())
+        assertTrue("오산시 죽담로 69" in CallParser.candidates("(오산시)궐동 (826{죽담로 (69}"))
+        assertTrue("오산시 궐동 826" in CallParser.candidates("(오산시)궐동 (826{죽담로 (69}"))
+        assertEquals("평택시 지산동 1135", CallParser.candidates("(평택시)지산동(1135)").first())
+    }
+
+    // 기사님(12/17): 콜마너 목록 위 콜카드 "현금35K 영통동하누담 → (평택시)지산동(1135{송탄공원로(146(아주아파트})" — 도착지 번지·도로명이 빠지고 결제는 목록의 '후불'
+    @Test fun callmanerParenNumberDest() {
+        val d = "(평택시)지산동(1135{송탄공원로(146(아주아파트})"
+        val c = CallParser.parse(listOf("거리", "요금", "시간", "출발지", "도착지", "0.2", "후불25K", "뻥영통동칭따오양꼬치", "11분", "(용인시기흥구)공세동호수타운",
+            "0.4", "33분", "현금35K", "영통동하누담", d, "닫기", "수락", "4.3", "후불31K", "(제휴)철쿡"), "콜마너", allowFreeText = false)!!
+        assertEquals("평택시 송탄공원로 146", c.destQueries.first())
+        assertTrue("평택시 지산동 1135" in c.destQueries)
+        assertEquals("현금", c.pay)
+        assertTrue(!c.partner)
+    }
+
+    // 기사님: 카카오 "카드 | 확정 | 36,800 (+2,000P)" 의 추가 포인트를 금액 밑에 작게
+    @Test fun kakaoBonusPoint() {
+        val c = CallParser.parse(listOf("출발", "서현동 LG에클라트2차 주차장", "도착", "경기 수원 장안구 이목동 수원장안힐스테이트아파트", "약 24분 운행",
+            "실제 \n 수익", "카드 | 확정 | 36,800", "(+2,000P)", "추천가", "닫기", "수락"), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("+2,000P", c.bonus)
+        assertEquals("+2,000P", CallParser.bonusOf(listOf("카드 | 확정 | 36,800 (+2,000P)")))
+        assertEquals("", CallParser.bonusOf(listOf("카드 | 확정 | 36,800", "+82 10")))
+    }
+
     // 기사님: 콜마너 "경유)타스만/스틱)구리시체육관/미사17단지" — 출발지 구리시체육관이 경유로도 찍혀 경유가 두 개
     @Test fun callmanerFuelNotVia() {
         val c = CallParser.parse(listOf("거리", "요금", "시간", "출발지", "도착지", "0.8", "16분", "55K", "경유)타스만/스틱)구리시체육관/미사17단지", "(시흥시)대야동시흥대야역*0", "닫기", "수락"), "콜마너", allowFreeText = false)!!

@@ -57,7 +57,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri", "call_memo") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
+        if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri", "call_memo", "call_bonus") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
@@ -265,7 +265,7 @@ class ScreenshotTest {
             }
             Store.setCurrent(ctx, CallInfo(name, "인계동 출발지 ${i + 1}", "영통동 도착지 ${i + 1}", listOf("인계동 출발지 ${i + 1}"), listOf("영통동 도착지 ${i + 1}"),
                 "${20 + i},000", pkg = pkg, capturedAt = now - (5 - i) * 60_000L, pay = listOf("현금", "카드", "복합", "후불", "카드")[i],
-                recommended = i == 4, honey = i == 4, homeCall = i == 4, partner = i == 4))
+                recommended = i == 4, honey = i == 4, homeCall = i == 4, partner = i == 4, bonus = if (i == 4) "+2,000P" else ""))
         }
         shot("calls_icons", "calls", 3000)
     }
@@ -278,6 +278,16 @@ class ScreenshotTest {
             "전화", "0508-0000-0001", "출발지", "인계동 나혜석거리", "도착지", "경기 오산시 내삼미로 142"), "로지")!!
         Store.setCurrent(ctx, c.copy(pkg = "com.logi"))
         shot("call_memo", "call", 2673)
+    }
+
+    /** 카카오 추가 포인트: 금액 밑에 작게 */
+    @Test fun callBonus() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val ctx = RuntimeEnvironment.getApplication()
+        Store.setCurrent(ctx, CallInfo("카카오T 대리", "서현동 LG에클라트2차 주차장", "경기 수원 장안구 이목동 수원장안힐스테이트아파트",
+            listOf("서현동 LG에클라트2차 주차장"), listOf("경기 수원 장안구 이목동 수원장안힐스테이트아파트"), "36,800", pkg = "com.kakao.driver",
+            recommended = true, pay = "카드", bonus = "+2,000P"))
+        shot("call_bonus", "call", 2673)
     }
 
     /** 긴 주소는 잘리지 않고 두 줄로 */

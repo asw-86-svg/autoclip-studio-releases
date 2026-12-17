@@ -776,16 +776,20 @@ class FlowTest {
         "0.1km", "향남읍", "평택시 죽백동 반도유보라아이비파크2단지아파트 203동", "추천가 | 제휴 | 33분", "40,000", "현금 | 확정",
         "0.1km", "향남읍", "경기 수원 장안구 정자동", "추천가 | 30분", "48,000", "카드 | 확정", "정렬옵션", "새로고침")
 
-    /** 콜 리스트 위에 뜬 단독배정 카드는 (버튼 글자가 없어도) 수집, 수락은 아님 */
-    @Test fun kakaoCardOverListCollected() {
+    /** 기사님(12/17): 콜 리스트 위 '프로 단독배정' 미리보기 창(버튼 없음)은 수집 안 함 */
+    @Test fun kakaoListPreviewNotCollected() {
+        Store.clearHistory(ctx)
+        val t = kList + listOf("출발", "서현동 566m", "도착", "경기 광주시 초월읍", "약 24분 운행",
+            "실제 \n 수익", "카드 | 확정 | 27,200", "프로 단독배정 17분 6초", "콜 대기", "콜 수요 지도", "리스트 설정")
+        assertTrue(!svc.handleScreen(KAKAO, t))
+        assertTrue(Store.history(ctx).none { "초월읍" in it.destRaw })
+    }
+
+    /** 버튼 없는 미리보기 창 ('향남읍 559m')도 수집 안 함 */
+    @Test fun kakaoCardOverListNotCollected() {
         val t = kList + listOf("출발", "향남읍 559m", "도착", "오산시 궐동 궐동 826{죽담로 69 오산세교파라곤}", "제휴 | 약 25분 운행",
             "실제 \n 수익", "현금 | 확정 | 28,800�", "콜밭도착", "프로 단독배정", "콜 대기", "콜 수요 지도", "리스트 설정")
-        assertTrue(svc.handleScreen(KAKAO, t))
-        val c = Store.current(ctx)!!
-        assertEquals("향남읍", c.originRaw)
-        assertTrue("궐동" in c.destRaw)
-        assertEquals(28800, CallParser.won(c.fare))
-        assertTrue(!c.accepted)
+        assertTrue(!svc.handleScreen(KAKAO, t))
         assertTrue(trips().none { "궐동" in it.dest })
         // 리스트만 있으면 여전히 콜 아님
         assertNull(CallParser.parse(kList + listOf("콜 대기", "콜 수요 지도", "리스트 설정"), "카카오T 대리", allowFreeText = false))
