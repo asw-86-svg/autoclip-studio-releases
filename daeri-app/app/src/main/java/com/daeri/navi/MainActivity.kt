@@ -366,25 +366,30 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             })
             if (working) {
-                // 큰 글씨 = 오늘 순익, 아래 작은 글씨 = 목표까지 남은 금액 (넘으면 달성)
+                // 큰 글씨 = 목표 대비 금액, 아래 작은 글씨 = 오늘 순익 (기사님 요청으로 초반 모양)
                 val diff = netToday - (goal ?: 0)
                 val amount = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     setOnClickListener { askGoal(today) }
+                    // 기사님 요청: 초반처럼 큰 글씨 = 목표 대비 (+넘은 금액 ⬆ 파랑 / -모자란 금액 ⬇ 빨강), 아래 작은 글씨 = 오늘 순익
                     addView(TextView(this@MainActivity).apply {
-                        text = if (goal == null) "목표 입력 ›" else won(netToday) + "원"
+                        text = if (goal == null) "목표 입력 ›" else (if (diff >= 0) "+" else "-") + won(kotlin.math.abs(diff)) + "원 " + if (diff >= 0) "⬆" else "⬇"
                         textSize = if (goal == null) 20f else 27f
-                        setTextColor(if (goal == null) blue else white)
+                        setTextColor(if (goal == null) blue else if (diff >= 0) blue else red)
                         setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.END
+                        gravity = Gravity.END; maxLines = 1
+                        setAutoSizeTextTypeUniformWithConfiguration(14, if (goal == null) 20 else 27, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                     })
                     if (goal != null) addView(TextView(this@MainActivity).apply {
-                        text = if (diff >= 0) "목표 달성 +${won(diff)}원 ⬆" else "목표까지 ${won(-diff)}원 남음"
-                        textSize = 14f
-                        setTextColor(if (diff >= 0) blue else red)
+                        text = (if (diff >= 0) "🎯 목표 달성 · " else "") + "순익 ${won(netToday)}원"
+                        textSize = 15f
+                        setTextColor(white)
                         setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.END
+                        gravity = Gravity.END; maxLines = 1; setPadding(0, dp(2), 0, 0)
+                        setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                     })
                 }
                 addView(row(

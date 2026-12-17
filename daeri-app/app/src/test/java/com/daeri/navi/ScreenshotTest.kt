@@ -149,6 +149,12 @@ class ScreenshotTest {
         Store.setGoal(app, today, 200000)
         with(Store) { app.detectPaused = false }
         shot("home_goal", "home")
+        // 목표를 넘긴 날 (목표 달성 크게)
+        Store.setGoal(app, today, 10000)
+        shot("home_goal_done", "home")
+        // 긴 금액도 안 잘리게
+        Store.setGoal(app, today, 1)
+        shot("home_goal_long", "home")
     }
 
     /** 홈: 오늘 식비 넣은 모습 (순익에서 빠짐) */
