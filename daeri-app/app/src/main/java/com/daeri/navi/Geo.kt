@@ -174,7 +174,28 @@ object Geo {
             .filter { d -> d.optString("address_name").split(" ").lastOrNull() == dong }
             .map { d -> Pt(d.getString("y").toDouble(), d.getString("x").toDouble(), d.optString("address_name") + " (대략)", dong) }
         // 너무 멀면(50km 넘게) 내 근처 동이 아니라서 쓰지 않는다
-        pts.minByOrNull { kmBetween(it, near) }?.takeIf { kmBetween(it, near) <= 50.0 }
+        val p = pts.minByOrNull { kmBetween(it, near) }?.takeIf { kmBetween(it, near) <= 50.0 } ?: return null
+        // 카카오의 동 기준점은 동 경계 쪽으로 치우친 일이 있다 (인계동 기준점이 나혜석거리에서 1km 넘게 떨어짐 — 기사님: 위치 진짜 못 잡네)
+        // → 지도에 없는 가게는 보통 번화가에 있으니, 그 동 안 장소들이 몰린 가운데로
+        busyPoint(key, p.label.removeSuffix(" (대략)"))?.let { b -> p.copy(lat = b.lat, lng = b.lng) } ?: p
+    }.getOrNull()
+
+    /** "경기 수원시 팔달구 인계동" 안의 장소들(카카오 키워드 검색)이 몰린 가운데 (가운데 값). 장소가 3곳 안 되면 null */
+    fun busyPoint(key: String, region: String): Pt? = runCatching {
+        val toks = region.trim().split(" ")
+        if (toks.size < 2) return null
+        val con = URL("https://dapi.kakao.com/v2/local/search/keyword.json?size=15&query=" + URLEncoder.encode(region, "UTF-8")).openConnection() as HttpURLConnection
+        con.setRequestProperty("Authorization", "KakaoAK $key")
+        con.connectTimeout = 5000; con.readTimeout = 5000
+        if (con.responseCode != 200) return null
+        val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+        val head = toks.dropLast(1).joinToString(" ")
+        val inDong = (0 until docs.length()).map { docs.getJSONObject(it) }.filter { d ->
+            val a = d.optString("address_name"); a.startsWith(head) && a.removePrefix(head).trim().split(" ").firstOrNull() == toks.last()
+        }
+        if (inDong.size < 3) return null
+        val la = inDong.map { it.getString("y").toDouble() }.sorted(); val lo = inDong.map { it.getString("x").toDouble() }.sorted()
+        Pt(la[la.size / 2], lo[lo.size / 2], region, region)
     }.getOrNull()
 
     private fun kmBetween(a: Pt, b: Pt): Double {

@@ -93,4 +93,16 @@ class RealPlaceTest {
         println("CHARGER " + p)
         assertTrue("충전소 → $p", p != null && "충전" in (p.label + p.query))
     }
+
+    /** 카카오에 없는 가게 "인계동 청화대": 동 기준점(경계 쪽) 말고 번화가(나혜석거리 근처)로 대략 */
+    @Test fun unknownShopBusyArea() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(37.2636, 127.0286, "", "")
+        val p = Geo.resolve(app, CallParser.candidates("인계동 청화대"), allowArea = true)
+        Geo.testNear = null
+        println("CHH " + p)
+        // 나혜석거리 (인계동 1140) 37.2640, 127.0330 에서 600m 안
+        assertTrue("인계동 청화대 → $p", p != null && Math.abs(p.lat - 37.2640) < 0.005 && Math.abs(p.lng - 127.0330) < 0.006)
+    }
 }
