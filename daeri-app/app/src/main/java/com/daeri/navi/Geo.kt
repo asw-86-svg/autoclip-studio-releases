@@ -92,6 +92,8 @@ object Geo {
             if (ck in misses) continue
             netErr.set(false)
             val pt = (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q)
+                // 콜카드에서 이름 끝이 잘려 온 것 ("평택비전에듀포레푸르" ← …푸르지오): 끝 글자를 조금씩 빼고 다시 (동네가 맞는 결과만)
+                ?: truncVariants(q).firstNotNullOfOrNull { v -> kakao(key, "keyword", v, near) ?: kakao(key, "keyword", v) }?.copy(query = q)
             if (pt != null) { cache[ck] = pt; return pt }
         }
         for (q in queries.take(5)) {
@@ -248,6 +250,26 @@ object Geo {
     /** 방금(since 이후) 생긴 실패 이유만. 예전 인터넷 오류가 남아서 엉뚱한 이유로 보이지 않게 (기사님: 주소를 잘못 읽은 건데 인터넷 오류로 보임) */
     fun errorSince(since: Long): String = if (lastErrorAt >= since) lastError else ""
 
+    /** "경기 평택 용이동 평택비전에듀포레푸르" → 마지막 이름에서 끝 글자 1~3개를 뺀 것들 (이름이 6글자 이상, 앞에 동네가 있을 때만) */
+    fun truncVariants(q: String): List<String> {
+        val toks = q.trim().split(Regex("""\s+"""))
+        if (toks.size < 2) return emptyList()
+        val name = toks.last()
+        if (name.length < 6 || name.count { it in '가'..'힣' } < 5 || hasAddrNumber(q)) return emptyList()
+        if (toks.dropLast(1).none { Regex("""[가-힣](시|군|구|읍|면|동|리|가)$""").containsMatchIn(it) }) return emptyList()
+        val head = toks.dropLast(1).joinToString(" ")
+        return (1..3).map { name.dropLast(it) }.filter { it.length >= 5 }.map { "$head $it" }
+    }
+
+    /** 검색어에 적힌 시·군 이름 ("경기 평택 용이동 …" → 평택, "화성시 …" → 화성) */
+    fun cityOf(q: String): String? {
+        val toks = q.trim().split(Regex("""\s+"""))
+        toks.firstOrNull { Regex("""^[가-힣]{2,4}(시|군)$""").matches(it) }?.let { return it.dropLast(1) }
+        val i = toks.indexOfFirst { it in PROVINCE_SHORT }
+        val t = toks.getOrNull(i + 1)?.takeIf { i >= 0 && Regex("""^[가-힣]{2,3}$""").matches(it) && !Regex("""(구|동|읍|면|리)$""").containsMatchIn(it) }
+        return t
+    }
+
     @Suppress("DEPRECATION")
     private fun geocoder(ctx: Context, q: String, near: Pt? = null): Pt? = runCatching {
         if (!Geocoder.isPresent()) { lastError = "휴대폰 기본 위치 찾기 없음"; return null }
@@ -260,6 +282,8 @@ object Geo {
         // "경기도 화성시 팔탄면" 처럼 번지 없이 동네 이름에서 끝나면 대략적인 위치일 뿐이다.
         // 검색어가 업체/건물 이름이었다면 이 결과는 버리고 지도앱 검색에 맡긴다.
         if (isAreaOnly(line) && !isAreaOnly(q)) return null
+        // 검색어에 '평택'이 있는데 서울 노원구를 주는 일이 있다 (기사님: 평택 용이동 아파트가 서울에 찍힘) → 시·군이 다르면 버림
+        cityOf(q)?.let { c -> if (c !in line) return null }
         Pt(a.latitude, a.longitude, line, q)
     }.onFailure { lastError = "기본 위치 찾기 오류: ${it.javaClass.simpleName} ${it.message.orEmpty().take(60)}" }.getOrNull()
 

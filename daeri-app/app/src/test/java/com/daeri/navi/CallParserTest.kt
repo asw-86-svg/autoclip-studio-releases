@@ -647,6 +647,18 @@ class CallParserTest {
         assertEquals("평택시 지산동 1135", CallParser.candidates("(평택시)지산동(1135)").first())
     }
 
+    /** 잘린 이름 다시 찾기 후보 / 검색어의 시·군 (휴대폰 기본 찾기가 다른 도시를 주면 버리는 데 씀) */
+    @Test fun truncAndCity() {
+        assertEquals(listOf("경기 평택 용이동 평택비전에듀포레푸", "경기 평택 용이동 평택비전에듀포레", "경기 평택 용이동 평택비전에듀포"),
+            Geo.truncVariants("경기 평택 용이동 평택비전에듀포레푸르"))
+        assertTrue(Geo.truncVariants("인계동 청화대").isEmpty())
+        assertTrue(Geo.truncVariants("평택비전에듀포레푸르").isEmpty())
+        assertEquals("평택", Geo.cityOf("경기 평택 용이동 평택비전에듀포레푸르"))
+        assertEquals("화성", Geo.cityOf("화성시 병점동 123"))
+        assertEquals(null, Geo.cityOf("서울 마포구 상암동 상암월드컵파크4단지 주차장"))
+        assertEquals(null, Geo.cityOf("인계동 청화대"))
+    }
+
     // 기사님(12/18): 카카오 배정 완료 위에 '차종 안내' 창 — 출발지가 "차종 안내 닫기 궐동 궐동제3공영주차장"
     @Test fun kakaoAssignedPopupNotOrigin() {
         val tail = listOf("궐동", "궐동제3공영주차장", "경기 화성 동탄구 영천동", "동탄파크한양수자인아파트", "카드 | 확정", "23,200",

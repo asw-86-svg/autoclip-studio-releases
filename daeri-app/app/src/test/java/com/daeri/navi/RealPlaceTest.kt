@@ -116,4 +116,15 @@ class RealPlaceTest {
         println("GWOL " + p)
         assertTrue("궐동제3공영주차장 → $p", p != null && "공영주차장" in p.label && Math.abs(p.lat - 37.158) < 0.02)
     }
+
+    /** 이름 끝이 잘려 온 콜 "경기 평택 용이동 평택비전에듀포레푸르" (← 평택비전에듀포레푸르지오아파트) — 서울에서 받았어도 평택으로 */
+    @Test fun truncatedAptName() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(37.5262, 126.8756, "", "")   // 양천구 목동
+        val p = Geo.resolve(app, CallParser.candidates("경기 평택 용이동 평택비전에듀포레푸르"))
+        Geo.testNear = null
+        println("TRUNC " + p)
+        assertTrue("평택비전에듀포레푸르 → $p", p != null && "에듀포레" in p.label && Math.abs(p.lat - 37.0) < 0.06)
+    }
 }
