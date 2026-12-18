@@ -1100,6 +1100,7 @@ class MainActivity : Activity() {
         Thread {
             // 출발·도착을 동시에 찾는다 (전에 찾은 주소는 저장된 위치로 바로)
             var dRes: Geo.Pt? = null
+            val t0 = System.currentTimeMillis()
             // 가게를 못 찾으면 그 동네 위치(대략)라도 핀을 찍는다 (기사님: 수원평동 스마트진단 — 카카오 검색에 없어 도착 핀이 안 나옴)
             val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries) ?: Geo.resolve(this, c.destQueries, allowArea = true) }.getOrNull() }.apply { start() }
             val o = runCatching { Geo.resolve(this, c.originQueries) ?: Geo.resolve(this, c.originQueries, allowArea = true) }.getOrNull()
@@ -1107,7 +1108,7 @@ class MainActivity : Activity() {
             val d = dRes
             fun js(p: Geo.Pt?) = if (p == null) "null,null" else "${p.lat},${p.lng}"
             // 못 찾았으면 이유(카카오 키 오류 등)를 지도에 글자로
-            val why = if (o == null || d == null) Geo.lastError.replace("\\", "").replace("'", "") else ""
+            val why = if (o == null || d == null) Geo.errorSince(t0).replace("\\", "").replace("'", "") else ""
             fun q(t: String) = "'" + t.replace("\\", "").replace("'", "").replace("\n", " ") + "'"
             // 핀부터 바로 찍고, 걸리는 시간(길찾기)은 계산되는 대로 붙인다
             val quick = pinInfoQuick(c)

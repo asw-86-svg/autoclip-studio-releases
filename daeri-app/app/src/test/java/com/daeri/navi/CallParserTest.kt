@@ -647,6 +647,20 @@ class CallParserTest {
         assertEquals("평택시 지산동 1135", CallParser.candidates("(평택시)지산동(1135)").first())
     }
 
+    // 기사님(12/18): 카카오 배정 완료 위에 '차종 안내' 창 — 출발지가 "차종 안내 닫기 궐동 궐동제3공영주차장"
+    @Test fun kakaoAssignedPopupNotOrigin() {
+        val tail = listOf("궐동", "궐동제3공영주차장", "경기 화성 동탄구 영천동", "동탄파크한양수자인아파트", "카드 | 확정", "23,200",
+            "고객과 통화", "고객과 메시지", "고객과 만날 장소 길찾기", "밀어서 고객에게 도착알림", "배정 완료", "배정취소", "메뉴")
+        for (pre in listOf(listOf("차종 안내", "닫기"), listOf("차종 안내", "고객님의 차량은 수동 차량입니다", "닫기"), listOf("차종 안내 닫기"))) {
+            val c = CallParser.parse(pre + tail, "카카오T 대리", allowFreeText = false)!!
+            assertEquals("궐동 궐동제3공영주차장", c.originRaw)
+            assertEquals("경기 화성 동탄구 영천동 동탄파크한양수자인아파트", c.destRaw)
+        }
+        // 안내 창이 주소 뒤에 읽혀도
+        val c2 = CallParser.parse(tail.take(4) + listOf("차종 안내", "닫기") + tail.drop(4), "카카오T 대리", allowFreeText = false)!!
+        assertEquals("궐동 궐동제3공영주차장", c2.originRaw)
+    }
+
     // 기사님(12/17): 콜마너 목록 위 콜카드 "현금35K 영통동하누담 → (평택시)지산동(1135{송탄공원로(146(아주아파트})" — 도착지 번지·도로명이 빠지고 결제는 목록의 '후불'
     @Test fun callmanerParenNumberDest() {
         val d = "(평택시)지산동(1135{송탄공원로(146(아주아파트})"

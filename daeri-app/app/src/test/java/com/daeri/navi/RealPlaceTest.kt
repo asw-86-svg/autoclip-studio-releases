@@ -105,4 +105,15 @@ class RealPlaceTest {
         // 나혜석거리 (인계동 1140) 37.2640, 127.0330 에서 600m 안
         assertTrue("인계동 청화대 → $p", p != null && Math.abs(p.lat - 37.2640) < 0.005 && Math.abs(p.lng - 127.0330) < 0.006)
     }
+
+    /** 카카오 배정 완료 "궐동 / 궐동제3공영주차장" (오산) */
+    @Test fun gwoldongParking() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(37.1585, 127.0590, "", "")   // 오산 궐동
+        val p = Geo.resolve(app, CallParser.candidates("궐동 궐동제3공영주차장"))
+        Geo.testNear = null
+        println("GWOL " + p)
+        assertTrue("궐동제3공영주차장 → $p", p != null && "공영주차장" in p.label && Math.abs(p.lat - 37.158) < 0.02)
+    }
 }

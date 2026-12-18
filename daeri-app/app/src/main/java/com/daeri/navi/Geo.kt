@@ -243,6 +243,10 @@ object Geo {
 
     /** 마지막 위치 찾기 실패 이유 (문제 해결용) */
     @Volatile var lastError: String = ""
+        set(v) { field = v; lastErrorAt = System.currentTimeMillis() }
+    @Volatile var lastErrorAt: Long = 0L
+    /** 방금(since 이후) 생긴 실패 이유만. 예전 인터넷 오류가 남아서 엉뚱한 이유로 보이지 않게 (기사님: 주소를 잘못 읽은 건데 인터넷 오류로 보임) */
+    fun errorSince(since: Long): String = if (lastErrorAt >= since) lastError else ""
 
     @Suppress("DEPRECATION")
     private fun geocoder(ctx: Context, q: String, near: Pt? = null): Pt? = runCatching {

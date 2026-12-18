@@ -489,9 +489,17 @@ object CallParser {
         var bodyDone = false
         // 창을 읽는 순서에 따라 '배정 완료' 글자가 맨 끝에 올 때도 있다 (기사님 기록: 주소·금액·버튼 다음에 '배정 완료·배정취소·메뉴')
         // → '배정 완료' 앞에 주소가 있으면 처음부터 읽는다 (안 그러면 주소를 못 읽어 금액으로 엉뚱한 콜을 찾았음)
-        val from = if (lines.take(start).any { isAddrLike(it) }) 0 else start + 1
+        val from0 = if (lines.take(start).any { isAddrLike(it) }) 0 else start + 1
+        // 배정 화면 위에 뜬 안내 창("차종 안내 … [닫기]")의 글자는 주소가 아니다 (기사님: 출발지가 '차종 안내 닫기 궐동 …')
+        // → 결제 줄 앞에 [닫기]가 있으면 그 다음부터 읽는다
+        val payAt = lines.indexOfFirst { norm(it).let { n -> ("카드" in n || "현금" in n) && '|' in n } }.let { if (it < 0) lines.size else it }
+        val closeAt = (from0 until payAt).lastOrNull { norm(lines[it]).endsWith("닫기") }
+            // 안내 창이 주소 뒤에 읽혔으면(그 다음에 주소가 없으면) 건너뛰지 않는다
+            ?.takeIf { c -> (c + 1 until payAt).count { isAddrLike(lines[it]) || isDongName(lines[it]) } >= 2 }
+        val from = if (closeAt != null) closeAt + 1 else from0
         for (l in lines.drop(from)) {
             val n = norm(l)
+            if (n.endsWith("안내") || n.endsWith("닫기")) continue
             if (PRICE.matches(l.trim()) || (bodyDone && MONEY.containsMatchIn(l))) { fare = MONEY.find(l)?.value ?: l.trim(); break }
             // '카드 | 확정' 다음 줄에 요금이 오므로 주소 읽기만 멈추고 요금은 계속 찾는다
             if ("카드" in n || "현금" in n) { bodyDone = true; continue }
