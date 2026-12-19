@@ -115,14 +115,21 @@ object Geo {
         }
         if (!allowArea) return null
         // 가게 이름은 못 찾았지만 동네 이름은 있으면 그 동네 위치로 (대략)
-        val areaToks = queries.firstOrNull()?.split(" ")?.takeWhile { t -> Regex("""(시|군|구|읍|면|동|리|가)$""").containsMatchIn(t) || t in PROVINCE_SHORT }.orEmpty()
+        val ft = queries.firstOrNull()?.split(" ").orEmpty()
+        // "충남 천안 서북구 쌍용동 …" 의 '천안'(시를 뺀 도시 이름)도 동네 이름 줄에 넣는다 (전에는 '충남'에서 멈춰 도 전체로 대략 찍음)
+        val areaToks = ft.withIndex().takeWhile { (i, t) -> Regex("""(시|군|구|읍|면|동|리|가)$""").containsMatchIn(t) || t in PROVINCE_SHORT ||
+            (i > 0 && ft[i - 1] in PROVINCE_SHORT && Regex("""^[가-힣]{2,3}$""").matches(t)) }.map { it.value }
         val area = areaToks.joinToString(" ").takeIf { it.isNotBlank() } ?: return null
         // 카카오 주소 찾기로 먼저 — 뒤에서부터 하나씩 줄여 가며 ("경기 수원시 평동 수원평동" → "경기 수원시 평동")
         if (key.isNotEmpty()) for (n in areaToks.size downTo 1) {
             val a = areaToks.take(n).joinToString(" ")
             // 한 단어만 남으면 "봉담읍"·"동탄구"처럼 읍·면·군·구일 때만 (동 이름 하나는 여러 도시에 있음)
             if (n == 1 && !Regex("""(읍|면|군|구)$""").containsMatchIn(a)) continue
-            if (isAreaOnly(a) && a.split(" ").last() !in PROVINCE_SHORT) kakao(key, "address", a)?.let { return it.copy(label = "$a (대략)") }
+            if (a.split(" ").last() !in PROVINCE_SHORT) kakao(key, "address", a)?.let { r ->
+                // 동·읍·면까지 있으면 그 동 기준점 대신 장소가 몰린 가운데로 (인계동 청화대와 같은 방식)
+                val b = if (Regex("""(동|읍|면|리|가)$""").containsMatchIn(a)) busyPoint(key, r.label) else null
+                return (b?.let { r.copy(lat = it.lat, lng = it.lng) } ?: r).copy(label = "$a (대략)")
+            }
         }
         return (near?.let { geocoder(ctx, area, it) } ?: geocoder(ctx, area))?.copy(label = "$area (대략)")
     }

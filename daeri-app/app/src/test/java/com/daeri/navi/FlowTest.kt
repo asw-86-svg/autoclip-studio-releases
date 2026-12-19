@@ -840,6 +840,22 @@ class FlowTest {
     }
 
     // 기사님: 콜마너 콜 카드에 '픽' 표시가 있으면 수집하지 마
+    /** 기사님(12/19): 콜마너 자동 콜카드 — 분할 화면(목록 + 카드), 다른 앱 위 팝업 — "현금45K(+3K)" 요금 */
+    @Test fun callmanerAutoCardCollected() {
+        val CM = "com.callmaner.driver"
+        val list = listOf("정산", "메뉴", "환경설정", "오더잠금", "오더", "배차", "완료", "화면전환", "빠른설정", "거부", "지역", "불당초교:233m", "10.0 Km", "자동배차중",
+            "거리", "출발지", "도착지", "2.0", "30ⓚ쌍용동족발야시장", "성환버스터미널", "2.2", "30ⓚ경)쌍용대로75>→두정동", "배방역")
+        Store.clearHistory(ctx)
+        assertTrue(svc.handleScreen(CM, list + listOf("잔액 : 16,200원", "위치", "0.6", "31분", "21km", "현금45K(+3K)", "&3/]불당동서울금방", "(아산시)선장면신성리아산신성리신성길32", "닫기", "수락")))
+        Store.current(ctx)!!.let { c ->
+            assertEquals(45000, CallParser.won(c.fare)); assertEquals("+3,000원", c.bonus); assertEquals("현금", c.pay)
+            assertEquals("아산시 선장면 신성길 32", c.destQueries.first())
+        }
+        // 다른 앱 위에 뜬 팝업만
+        assertTrue(svc.handleScreen(CM, listOf("0.3", "31분", "21km", "현금50K(+5K)", "&5/]불당동서울금방", "(아산시)선장면신성리 아산신성리신성길32", "닫기", "수락")))
+        Store.current(ctx)!!.let { c -> assertEquals(50000, CallParser.won(c.fare)); assertEquals("+5,000원", c.bonus); assertTrue("불당동" in c.originRaw) }
+    }
+
     @Test fun callmanerPickCardNotCollected() {
         val CM = "com.callmaner.driver"
         val head = listOf("위치 : 국민은행사거리  잔액 : 16,300원", "거리", "요금", "시간", "출발지", "도착지", "4.8", "16분", "25K")

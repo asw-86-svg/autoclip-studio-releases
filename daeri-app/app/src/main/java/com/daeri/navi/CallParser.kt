@@ -172,8 +172,11 @@ object CallParser {
 
     private val BONUS = Regex("""\+\s*(\d{1,3}(?:,\d{3})+|\d{3,6})\s*[Pp](?![가-힣A-Za-z])""")
     /** 카카오 요금 옆 추가 포인트 "36,800 (+2,000P)" → "+2,000P" */
+    private val BONUS_K = Regex("""\d\s*K\s*\(\s*\+\s*(\d+(?:\.\d+)?)\s*K\s*\)""", RegexOption.IGNORE_CASE)
     fun bonusOf(texts: List<String>): String {
         for (t in texts) BONUS.find(clean(t))?.let { m -> won(m.groupValues[1]).takeIf { it > 0 }?.let { return "+%,dP".format(it) } }
+        // 콜마너 "현금45K(+3K)" → "+3,000원"
+        for (t in texts) BONUS_K.find(clean(t))?.let { m -> ((m.groupValues[1].toDoubleOrNull() ?: 0.0) * 1000).toInt().takeIf { it > 0 }?.let { return "+%,d원".format(it) } }
         return ""
     }
 
@@ -530,7 +533,8 @@ object CallParser {
     // ---------- 3. 콜 목록에서 콜을 눌렀을 때 뜨는 수락 팝업 (콜마너 등) ----------
     private val UI_WORDS = setOf("닫기", "수락", "거절", "취소", "확인", "예약콜", "일반설정", "거리", "요금", "시간", "출발지", "도착지", "넘기기", "실제", "수익")
     private val FARE_PAY = Regex("""^(?:현금|카드|후불|선불|복합)(\d{1,3}(?:\.\d)?)$""")
-    private val FARE_K = Regex("""^(?:[가-힣]{0,3})\d+(?:\.\d+)?K$""", RegexOption.IGNORE_CASE)
+    // 콜마너 "현금45K(+3K)": 뒤의 (+3K)는 추가금 (금액 밑에 따로 표시)
+    private val FARE_K = Regex("""^(?:[가-힣]{0,3})\d+(?:\.\d+)?K(?:\(\+\d+(?:\.\d+)?K\))?$""", RegexOption.IGNORE_CASE)
 
     // 주소가 아닌 줄(결제·정산·메뉴 글자)에 자주 나오는 말
     private val NOT_ADDR = listOf("수익", "확정", "포인트", "정산", "잔액", "충전", "수수료", "콜받", "카드|", "현금|", "결제", "고객과",
@@ -571,6 +575,9 @@ object CallParser {
 
     fun isListScreen(lines: List<String>): Boolean {
         if (lines.any { norm(it) == "넘기기" }) return false
+        // 분할 화면: 콜마너 목록 아래에 자동으로 뜬 콜카드([닫기][수락])가 같이 읽히면 목록이 아니라 콜 (기사님: 자동으로 들어오는데 수집 안 됨)
+        val acc = lines.indexOfLast { norm(it) == "수락" }
+        if (acc > 0 && (maxOf(0, acc - 3) until acc).any { norm(lines[it]) == "닫기" } && lines.none { norm(it) == "정렬옵션" || norm(it) == "새로고침" }) return false
         // 카카오 '수입 및 운행내역' 같은 지난 운행 기록 화면: 콜이 아님
         if (lines.any { norm(it).let { n -> n in HISTORY_WORDS || n.startsWith("수입및운행내역") } }) return true
         if (lines.count { norm(it) == "출발지" } >= 2) return true
@@ -787,6 +794,10 @@ object CallParser {
 
                 ROAD.find(clean)?.let { m ->
                     val road = m.groupValues[1]; val num = trimZero(m.groupValues[2])
+                    // "신성리아산신성리신성길32" 처럼 동네·건물 이름이 도로명 앞에 붙어 있으면 맨 끝 도로명 "신성길"만으로도
+                    Regex("""(?:리|동|면|읍)([가-힣]{2,5}(?:로|길))$""").find(road)?.let { sm ->
+                        out += "${regionTokens.filter { t -> !road.startsWith(t) }.joinToString(" ")} ${sm.groupValues[1]} $num".trim()
+                    }
                     val pre = regionBefore(clean, m.range.first).ifEmpty { regionTokens.joinToString(" ") }
                     // "당진 밤절로 2-8" 처럼 '시'를 뺀 도시 이름이 바로 앞에 있으면 "당진시 …" 로도
                     val shortCity = clean.substring(0, m.range.first).trim().split(" ").lastOrNull()
@@ -843,9 +854,12 @@ object CallParser {
         for (l in loose.toList()) {
             if (ROAD.find(l) != null || JIBUN.find(l) != null) continue
             val toks = l.split(" ").filter { it.isNotBlank() }
-            val pre = toks.takeWhile { isRegionToken(it) || it in PROVINCES || isDongName(it) }
+            // "충남 천안 서북구 쌍용동 …": 시·도 바로 뒤 '천안'(시를 뺀 도시 이름)도 동네 이름으로 본다
+            val pre = toks.withIndex().takeWhile { (i, t) -> isRegionToken(t) || t in PROVINCES || isDongName(t) ||
+                (i > 0 && toks[i - 1] in PROVINCES && Regex("""^[가-힣]{2,3}$""").matches(t)) }.map { it.value }
             val rest = toks.drop(pre.size)
-            if (pre.isEmpty() || rest.size < 2) continue
+            // 시·도만 남는 "충남 간식박스" 같은 후보는 너무 넓어 엉뚱한 도시의 비슷한 가게를 잡는다 (기사님: 천안 쌍용동 → 아산 디저트박스)
+            if (pre.none { it !in PROVINCES } || rest.size < 2) continue
             out += (pre + rest.drop(1)).joinToString(" ")
             out += (pre + rest.last()).joinToString(" ")
         }

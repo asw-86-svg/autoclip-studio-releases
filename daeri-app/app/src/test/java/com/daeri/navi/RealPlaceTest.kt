@@ -127,4 +127,17 @@ class RealPlaceTest {
         println("TRUNC " + p)
         assertTrue("평택비전에듀포레푸르 → $p", p != null && "에듀포레" in p.label && Math.abs(p.lat - 37.0) < 0.06)
     }
+
+    /** "충남 천안 서북구 쌍용동 쌍용마을 편한커피 간식박스" (카카오에 없음) — 아산 '디저트박스'가 아니라 천안 쌍용동으로 대략 */
+    @Test fun cheonanSsangyongArea() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(36.7980, 127.1200, "", "")
+        val q = CallParser.candidates("충남 천안 서북구 쌍용동 쌍용마을 편한커피 간식박스")
+        assertTrue(q.none { it == "충남 간식박스" })
+        val p = Geo.resolve(app, q) ?: Geo.resolve(app, q, allowArea = true)
+        Geo.testNear = null
+        println("SSY " + p)
+        assertTrue("쌍용동 → $p", p != null && Math.abs(p.lat - 36.797) < 0.01 && Math.abs(p.lng - 127.125) < 0.015)
+    }
 }
