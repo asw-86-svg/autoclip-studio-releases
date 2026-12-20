@@ -238,7 +238,9 @@ object CallParser {
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()
             // 주소 앞에 적힌 출발 시각: I-Driver "SK)T)후불)탁)30일9시/…", 로지 "탁송)13시출)…", "1시30분/…"
             val when2 = timeNote(it.originRaw) ?: timeNote(it.destRaw)
-            val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: when2?.let { w -> "[예약] $w" })
+            // 카카오 예약콜: "날짜 / 예약 43분 후 / 12.20 (일) 20:00" → "[예약] 12/20(일) 20:00"
+            val kakaoResv = lines.firstNotNullOfOrNull { l -> KAKAO_RESV.find(l.trim())?.let { m -> "${m.groupValues[1].toInt()}/${m.groupValues[2].toInt()}(${m.groupValues[3]}) ${m.groupValues[4]}" } }
+            val extra = listOfNotNull(if (takMark) "[탁송]" else null, resv?.let { r -> "[예약] $r" } ?: kakaoResv?.let { k -> "[예약] $k" } ?: when2?.let { w -> "[예약] $w" })
             // 로지 "탁송)수원 탑동 858-3.>인천 송림동 297-29>" + '경유지가 있는 오더입니다' → '>' 뒤가 경유지
             // ('경유지' 안내가 없으면 "고색동326-5>수원도이치오토>" 처럼 같은 곳의 다른 이름이라 경유가 아님)
             // I-Driver 는 출발지 앞에 "경)" 표시 (탁) = 탁송 처럼)
@@ -332,6 +334,7 @@ object CallParser {
     private val GLUED_REGION = Regex("""([가-힣]{1,4}(?:시|군|구|읍|면))(?=[가-힣]{2,}(?:로|길)\s*\d)""")
 
     // ---------- 예약 콜: "11/30(월)18:00)메모/메모)주소" ----------
+    private val KAKAO_RESV = Regex("""^(\d{1,2})\.(\d{1,2})\s*\(([월화수목금토일])\)\s*(\d{1,2}:\d{2})$""")
     private val RESV = Regex("""^\s*(\d{1,2}/\d{1,2})\s*\(([월화수목금토일])\)\s*(\d{1,2}:\d{2})\s*\)""")
 
     /**

@@ -675,6 +675,10 @@ class CallReaderService : AccessibilityService() {
                 }
                 // 경유지가 있으면 둘째 줄에 크게 (로지는 출발지 칸에 '>'로 붙어 있어 보기 어려움)
                 if (call.via.isNotBlank()) lines += "경유 " + shortVia(call.via)
+                // 예약 콜: 출발 예정 시각 (기사님: 카카오 예약콜 — 지금 걸리는 시간만 보면 예약인지 모름)
+                CallParser.reservedAt(call.notes, call.capturedAt)?.takeIf { it > System.currentTimeMillis() }?.let { at ->
+                    lines += "🗓 예약 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA).format(java.util.Date(at))
+                }
                 // 2줄: 출발→도착 — 콜카드에 "약 18분 운행"이 있으면 그대로
                 var route: Route.Info? = null
                 // 예약 콜이면 예약 시각의 예상 교통으로

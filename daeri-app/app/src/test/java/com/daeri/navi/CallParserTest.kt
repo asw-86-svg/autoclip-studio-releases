@@ -647,6 +647,18 @@ class CallParserTest {
         assertEquals("평택시 지산동 1135", CallParser.candidates("(평택시)지산동(1135)").first())
     }
 
+    // 기사님(12/20): 카카오 예약콜 "날짜 / 예약 43분 후 / 12.20 (일) 20:00"
+    @Test fun kakaoReservation() {
+        val t = listOf("콜 대기", "콜 수요 지도", "리스트 설정", "콜 대기중", "날짜", "예약 43분 후", "12.20 (일) 20:00", "출발", "공도읍 주은풍림아파트 103동", "도착", "충북 진천군 광혜원면 인경원룸",
+            "약 40분 운행", "실제 \n 수익", "카드 | 확정 | 40,800", "추천가", "닫기", "예약 수락")
+        val c = CallParser.parse(t, "카카오T 대리", allowFreeText = false)!!
+        assertEquals("공도읍 주은풍림아파트 103동", c.originRaw)
+        assertTrue("[예약] 12/20(일) 20:00" in c.notes)
+        val now = java.util.Calendar.getInstance().apply { set(2026, 11, 20, 19, 17, 0) }.timeInMillis
+        val at = java.util.Calendar.getInstance().apply { timeInMillis = CallParser.reservedAt(c.notes, now)!! }
+        assertEquals(20, at.get(java.util.Calendar.DAY_OF_MONTH)); assertEquals(20, at.get(java.util.Calendar.HOUR_OF_DAY)); assertEquals(0, at.get(java.util.Calendar.MINUTE))
+    }
+
     /** 잘린 이름 다시 찾기 후보 / 검색어의 시·군 (휴대폰 기본 찾기가 다른 도시를 주면 버리는 데 씀) */
     @Test fun truncAndCity() {
         assertEquals(listOf("경기 평택 용이동 평택비전에듀포레푸", "경기 평택 용이동 평택비전에듀포레", "경기 평택 용이동 평택비전에듀포"),
