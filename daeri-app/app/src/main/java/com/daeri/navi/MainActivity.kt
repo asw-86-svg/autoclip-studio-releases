@@ -2135,9 +2135,18 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             }
         })
+        // 카카오·T맵(수수료 빠진 금액으로 들어오는 앱)이면 '수수료 0원 저장'은 필요 없다 (기사님 요청) → 버튼 숨김
+        val zeroBtn = button("수수료 0원 저장", innerBg) { save(true) }
+        fun updZero() { zeroBtn.visibility = if (program.text.toString().trim() in netApps) View.GONE else View.VISIBLE }
+        updZero()
+        program.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = updZero()
+        })
         footer.addView(row(listOf(
             button("저장", blue) { save(false) },
-            button("수수료 0원 저장", innerBg) { save(true) },
+            zeroBtn,
         ), weights = listOf(1.2f, 1f)))
     }
 

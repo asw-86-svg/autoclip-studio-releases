@@ -127,6 +127,8 @@ class ScreenshotTest {
 
     @Test fun editor() = shot("editor", "edit", 3900) { it.putExtra("trip", 1L) }
     @Test fun newEditor() = shot("editor_new", "edit", 3900)
+    /** 콜마너 일지는 '수수료 0원 저장' 버튼이 있음 (카카오·T맵은 없음) */
+    @Test fun editorCallmaner() = shot("editor_cm", "edit", 3900) { it.putExtra("trip", 5L) }
     @Test fun day() = shot("day", "day", 2600)
     /** 출근만 하고 콜 0개: 일고정비가 오늘 지출에 들어간다 */
     @Test fun homeNoTrip() {
