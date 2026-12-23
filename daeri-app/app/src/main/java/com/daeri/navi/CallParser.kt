@@ -637,6 +637,12 @@ object CallParser {
         return t.count { it in '가'..'힣' } >= 3 && t.length >= 4
     }
 
+    /** "★24시대리", "☆행복대리운전" 같은 배차 회사 표시 */
+    fun isCompanyTag(l: String): Boolean {
+        val t = l.trim()
+        return t.startsWith("★") || t.startsWith("☆") || Regex("""^[가-힣A-Za-z0-9]{1,8}대리(운전)?$""").matches(t)
+    }
+
     private fun parseOffer(lines: List<String>, source: String): CallInfo? {
         val accept = lines.indexOfLast { norm(it) == "수락" }
         if (accept < 0) return null
@@ -647,6 +653,8 @@ object CallParser {
         var i = end - 1
         while (i >= 0 && i >= end - 8) {
             val l = lines[i].trim()
+            // 콜마너 카드 아래 "★24시대리" 는 배차한 회사 이름 — 주소가 아님 (기사님: 도착지가 '24시대리'로 잡혀 위치가 속초)
+            if (isCompanyTag(l)) { i--; continue }
             if (addr.size < 2 && isAddrLike(l)) addr.add(0, l)
             else if (addr.size == 2 && fare.isEmpty() && FARE_K.matches(norm(l))) { fare = l; break }
             // 콜마너 팝업 "현금130" — K 없이 천 원 단위 (130 = 130,000원)
@@ -863,6 +871,8 @@ object CallParser {
             val rest = toks.drop(pre.size)
             // 시·도만 남는 "충남 간식박스" 같은 후보는 너무 넓어 엉뚱한 도시의 비슷한 가게를 잡는다 (기사님: 천안 쌍용동 → 아산 디저트박스)
             if (pre.none { it !in PROVINCES } || rest.size < 2) continue
+            // "세종시 금남면신촌리 명품한우타운 천사": 끝의 짧은 낱말은 대리 업체 이름(천사) — 빼고 가게 이름으로 먼저 (기사님: 천사는 업체 이름)
+            if (Regex("""^[가-힣]{2,3}$""").matches(rest.last()) && rest[rest.size - 2].length >= 3) out += (pre + rest.dropLast(1)).joinToString(" ")
             out += (pre + rest.drop(1)).joinToString(" ")
             out += (pre + rest.last()).joinToString(" ")
         }
@@ -893,6 +903,10 @@ object CallParser {
     private fun splitGlued(t: String): String {
         Regex("""^([가-힣]{1,4}[시군])([가-힣]{1,4}[구읍면])$""").find(t)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}" }
         Regex("""^([가-힣]{2})([가-힣]{1,2}[읍면])$""").find(t)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}" }
+        // "장군면봉안리토바우안심한우마을" → "장군면 봉안리 토바우안심한우마을" (면·읍 + 리 + 가게 이름이 붙어 있음)
+        Regex("""^([가-힣]{1,3}[읍면])([가-힣]{1,3}리)([가-힣A-Za-z0-9]{2,})?$""").find(t)?.let {
+            return listOf(it.groupValues[1], it.groupValues[2], it.groupValues[3]).filter { g -> g.isNotEmpty() }.joinToString(" ")
+        }
         Regex("""^([가-힣]{1,3}동)([가-힣A-Za-z][가-힣A-Za-z0-9]+)$""").find(t)?.let {
             if (!it.groupValues[1].endsWith("자동")) return "${it.groupValues[1]} ${it.groupValues[2]}"
         }

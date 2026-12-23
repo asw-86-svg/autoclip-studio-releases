@@ -696,6 +696,27 @@ class CallParserTest {
         assertTrue(!c.partner)
     }
 
+    // 기사님: 콜마너 카드 밑 "★24시대리"(배차 회사)가 도착지로 잡혀 출발·도착이 밀림 + 붙어 쓴 "장군면봉안리토바우안심한우마을"
+    @Test fun callmanerCompanyTagNotDest() {
+        val list = listOf("위치 : 나성동 세종조이타워(세종교회)  잔액 : 25,530원", "거리", "5km", "일반 설정", "거리", "요금", "시간", "출발지", "도착지",
+            "2.8", "후불25K", "장군면봉안리토바우안심한우마을", "25분", "(세종시)조치원남리/법인(주소확인필요)",
+            "3.4", "후불55K", "A●퀵보드x)세종금남.명품한우타운", "50분", "(아산시)아산배방.미소지움더플레이스1717오피스텔")
+        val card = listOf("2.8", "25분", "후불25K", "장군면봉안리토바우안심한우마을", "(세종시)조치원남리/법인(주소확인필요)", "★24시대리", "닫기", "수락", "예약콜")
+        for (t in listOf(list + card, card)) {
+            val c = CallParser.parse(t, "콜마너", allowFreeText = false)!!
+            assertTrue(c.originRaw, "장군면" in c.originRaw)
+            assertTrue(c.destRaw, "조치원" in c.destRaw)
+            assertEquals("장군면 봉안리 토바우안심한우마을", c.originQueries.first())
+            assertEquals(25000, CallParser.won(c.fare))
+        }
+        assertTrue(CallParser.candidates("장군면봉안리").contains("장군면 봉안리"))
+        // 카카오 제휴 출발지 끝에 붙은 업체 이름 '천사'를 뺀 후보가 '신촌리 천사'보다 먼저
+        CallParser.candidates("세종시 금남면신촌리 명품한우타운 천사").let { q ->
+            assertTrue(q.toString(), q.indexOf("세종시 금남면 신촌리 명품한우타운") in 0 until q.indexOf("세종시 금남면 신촌리 천사"))
+        }
+        assertTrue(CallParser.isCompanyTag("★24시대리") && CallParser.isCompanyTag("행복대리운전") && !CallParser.isCompanyTag("인계동 대리운전 사무실 앞"))
+    }
+
     // 기사님: 카카오 "카드 | 확정 | 36,800 (+2,000P)" 의 추가 포인트를 금액 밑에 작게
     @Test fun kakaoBonusPoint() {
         val c = CallParser.parse(listOf("출발", "서현동 LG에클라트2차 주차장", "도착", "경기 수원 장안구 이목동 수원장안힐스테이트아파트", "약 24분 운행",

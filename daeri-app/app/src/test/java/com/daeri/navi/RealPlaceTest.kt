@@ -140,4 +140,29 @@ class RealPlaceTest {
         println("SSY " + p)
         assertTrue("쌍용동 → $p", p != null && Math.abs(p.lat - 36.797) < 0.01 && Math.abs(p.lng - 127.125) < 0.015)
     }
+
+    /** 콜마너 "장군면봉안리토바우안심한우마을" (나성동 대기) — 세종 장군면 봉안리 */
+    @Test fun sejongJanggunGlued() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(36.4830, 127.2600, "", "")
+        val q = CallParser.candidates("장군면봉안리토바우안심한우마을")
+        val p = Geo.resolve(app, q) ?: Geo.resolve(app, q, allowArea = true)
+        val d = Geo.resolve(app, CallParser.candidates("(세종시)조치원남리/법인(주소확인필요)"), allowArea = true)
+        Geo.testNear = null
+        println("JG $q $p / $d")
+        assertTrue("장군면 → $p", p != null && Math.abs(p.lat - 36.50) < 0.06 && Math.abs(p.lng - 127.20) < 0.08)
+        assertTrue("조치원 → $d", d != null && Math.abs(d.lat - 36.60) < 0.05 && Math.abs(d.lng - 127.30) < 0.05)
+    }
+
+    /** 카카오 제휴 "세종시 금남면신촌리 명품한우타운 천사" — 끝의 '천사'는 대리 업체 이름 → 명품한우타운 */
+    @Test fun trailingCompanyName() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = Geo.Pt(36.4830, 127.2600, "", "")
+        val p = Geo.resolve(app, CallParser.candidates("세종시 금남면신촌리 명품한우타운 천사"))
+        Geo.testNear = null
+        println("CS $p")
+        assertTrue("명품한우타운 → $p", p != null && Math.abs(p.lat - 36.4731) < 0.003 && Math.abs(p.lng - 127.2906) < 0.003)
+    }
 }
