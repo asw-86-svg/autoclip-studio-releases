@@ -38,9 +38,9 @@ object Route {
     }
 
     /** 경유지 글자 "인천 송림동 297-29, 서정동" → 위치들 (못 찾은 곳은 빼고). 백그라운드에서 */
-    fun resolveVias(ctx: Context, via: String): List<Geo.Pt> =
+    fun resolveVias(ctx: Context, via: String, near: Geo.Pt? = null): List<Geo.Pt> =
         via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.length >= 2 }.take(3).mapNotNull { v ->
-            runCatching { Geo.resolve(ctx, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()
+            runCatching { Geo.resolve(ctx, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true, near = near) }.getOrNull()
         }
 
     /** 예약 시각이 앞으로 10분 넘게 남았는가 */

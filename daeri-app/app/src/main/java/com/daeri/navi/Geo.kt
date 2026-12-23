@@ -24,14 +24,18 @@ object Geo {
      * @param allowArea true 면 가게 이름을 못 찾을 때 동네(동·읍·면) 위치라도 돌려준다 — 시간 '대략' 계산용.
      *                  길안내에는 false (엉뚱한 동네 한가운데로 안내하지 않게)
      */
-    fun resolve(ctx: Context, queries: List<String>, allowArea: Boolean = false): Pt? {
+    /**
+     * near: 같은 이름 동네가 여러 곳일 때 기준 위치. 콜을 받았던 곳(대기위치)을 주면 그 근처로 —
+     * 없으면 지금 휴대폰 위치 (기사님: 대전 궁동에서 받은 '봉명동 판태네정육식당'을 홍성에서 열었더니 천안 봉명동)
+     */
+    fun resolve(ctx: Context, queries: List<String>, allowArea: Boolean = false, near: Pt? = null): Pt? {
         if (appCtx == null) appCtx = ctx.applicationContext
         // 전에 찾은 주소면 저장해 둔 위치를 바로 (인터넷 안 씀)
         // 시·군 없이 동 이름만 있는 주소("청계동 457")는 어느 도시인지가 내 위치에 따라 달라지므로 저장해 두지 않는다
         // (v2: 전에 다른 도시로 잘못 저장된 것도 안 쓰게 이름표를 바꿈)
         val pk = queries.take(3).joinToString("|").let { if (queries.any { q -> bareDong(q) } && it.isNotBlank()) "" else it }
         if (pk.isNotBlank()) saved(ctx, pk)?.let { return it }
-        val found = resolveNet(ctx, queries, allowArea)
+        val found = resolveNet(ctx, queries, allowArea, near)
         if (found != null && pk.isNotBlank() && !found.label.endsWith("(대략)")) save(ctx, pk, found)
         return found
     }
@@ -64,10 +68,10 @@ object Geo {
         e.apply()
     }
 
-    private fun resolveNet(ctx: Context, queries: List<String>, allowArea: Boolean): Pt? {
+    private fun resolveNet(ctx: Context, queries: List<String>, allowArea: Boolean, near0: Pt? = null): Pt? {
         val key = ctx.kakaoKey.trim()
         // "고덕동"처럼 여러 곳에 있는 이름은 지금 내 위치 근처(약 35km)부터 찾는다
-        val near = testNear ?: Loc.lastPt(ctx)
+        val near = testNear ?: near0 ?: Loc.lastPt(ctx)
         // 업체/건물 이름이 있는 콜이면 "화성시 만세구" 같은 동네 이름 후보로 대충 찍지 않는다
         val specific = queries.firstOrNull()?.let { !isAreaOnly(it) } == true
         // 0) "청계동 457" 처럼 시·군 없이 동 이름만 있는 주소: 같은 이름의 동이 여러 도시에 있다 (의왕 청계동 / 화성 청계동).

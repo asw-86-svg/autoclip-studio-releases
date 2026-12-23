@@ -165,4 +165,17 @@ class RealPlaceTest {
         println("CS $p")
         assertTrue("명품한우타운 → $p", p != null && Math.abs(p.lat - 36.4731) < 0.003 && Math.abs(p.lng - 127.2906) < 0.003)
     }
+
+    /** 대전 궁동에서 받은 "봉명동 판태네정육식당"(카카오에 없음)을 홍성에서 열어도 대전 유성구 봉명동 — 대기위치 기준 */
+    @Test fun nearCallPlaceNotPhone() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        Geo.testNear = null
+        val q = CallParser.candidates("봉명동 판태네정육식당")
+        val gung = Geo.resolve(app, q, allowArea = true, near = Geo.Pt(36.3600, 127.3450, "", ""))
+        val hong = Geo.resolve(app, q, allowArea = true, near = Geo.Pt(36.8100, 127.1000, "", ""))
+        println("BM $gung / $hong")
+        assertTrue("궁동 기준 → $gung", gung != null && "유성구" in gung.label)
+        assertTrue("천안 기준 → $hong", hong != null && "천안" in hong.label)
+    }
 }

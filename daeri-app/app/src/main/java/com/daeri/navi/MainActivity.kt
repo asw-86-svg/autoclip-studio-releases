@@ -788,10 +788,10 @@ class MainActivity : Activity() {
                         val cc = c
                         Thread {
                             val r = runCatching {
-                                val o = Geo.resolve(this@MainActivity, cc.originQueries, allowArea = true)
-                                val d = Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true)
+                                val o = Geo.resolve(this@MainActivity, cc.originQueries, allowArea = true, near = cc.atCall())
+                                val d = Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true, near = cc.atCall())
                                 if (o == null || d == null) null
-                                else Route.driveVia(this@MainActivity, o, Route.resolveVias(this@MainActivity, cc.via), d, CallParser.reservedAt(cc.notes, cc.capturedAt), cc.roundTrip)
+                                else Route.driveVia(this@MainActivity, o, Route.resolveVias(this@MainActivity, cc.via, cc.atCall()), d, CallParser.reservedAt(cc.notes, cc.capturedAt), cc.roundTrip)
                             }.getOrNull()
                             val min = knownMin ?: r?.let { (it.sec + 59) / 60 }
                             val toll = if (needToll && r != null && !r.estimated) r.toll else null
@@ -825,7 +825,7 @@ class MainActivity : Activity() {
                 val cc = c
                 Thread {
                     val home = Store.homePt(this@MainActivity)
-                    val d = home?.let { runCatching { Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true) }.getOrNull() }
+                    val d = home?.let { runCatching { Geo.resolve(this@MainActivity, cc.destQueries, allowArea = true, near = cc.atCall()) }.getOrNull() }
                     if (home != null && d != null) {
                         val near = Route.straightKm(d, home) <= Route.HOME_NEAR_KM
                         val s = "🏠 도착지 → 집: " + Route.homeLabel(d, home) + if (near) "  (집방향)" else ""
@@ -1102,8 +1102,8 @@ class MainActivity : Activity() {
             var dRes: Geo.Pt? = null
             val t0 = System.currentTimeMillis()
             // 가게를 못 찾으면 그 동네 위치(대략)라도 핀을 찍는다 (기사님: 수원평동 스마트진단 — 카카오 검색에 없어 도착 핀이 안 나옴)
-            val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries) ?: Geo.resolve(this, c.destQueries, allowArea = true) }.getOrNull() }.apply { start() }
-            val o = runCatching { Geo.resolve(this, c.originQueries) ?: Geo.resolve(this, c.originQueries, allowArea = true) }.getOrNull()
+            val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries, near = c.atCall()) ?: Geo.resolve(this, c.destQueries, allowArea = true, near = c.atCall()) }.getOrNull() }.apply { start() }
+            val o = runCatching { Geo.resolve(this, c.originQueries, near = c.atCall()) ?: Geo.resolve(this, c.originQueries, allowArea = true, near = c.atCall()) }.getOrNull()
             dThread.join()
             val d = dRes
             fun js(p: Geo.Pt?) = if (p == null) "null,null" else "${p.lat},${p.lng}"
@@ -1114,7 +1114,7 @@ class MainActivity : Activity() {
             val quick = pinInfoQuick(c)
             // 경유지: "서정동, 가수동" → 한 곳씩 찾아서 주황 핀 (동네 이름만 있으면 대략 위치)
             val vias = c.via.split(Regex("""\s*[,→>]\s*""")).map { it.trim() }.filter { it.length >= 2 }.take(3).mapNotNull { v ->
-                runCatching { Geo.resolve(this, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true) }.getOrNull()?.let { p -> "addVia(${p.lat},${p.lng},${q(v)});" }
+                runCatching { Geo.resolve(this, CallParser.candidates(v).ifEmpty { listOf(v) }, allowArea = true, near = c.atCall()) }.getOrNull()?.let { p -> "addVia(${p.lat},${p.lng},${q(v)});" }
             }
             fun approx(p: Geo.Pt?) = if (p?.label?.endsWith("(대략)") == true) " (대략)" else ""
             val call = "setPoints(${js(o)},${js(d)},'$why',${q(c.originDisplay.ifEmpty { c.originRaw } + approx(o))},${q(c.destDisplay.ifEmpty { c.destRaw } + approx(d))},${q(quick.first)},${q(quick.second)});" + vias.joinToString("")
@@ -2509,8 +2509,8 @@ class MainActivity : Activity() {
         big.setOnClickListener(again); small.setOnClickListener(again)
         Loc.current(this) { here ->
             Thread {
-                val o = Geo.resolve(this, c.originQueries)
-                val d = Geo.resolve(this, c.destQueries)
+                val o = Geo.resolve(this, c.originQueries, near = c.atCall())
+                val d = Geo.resolve(this, c.destQueries, near = c.atCall())
                 val walkKm = if (here != null && o != null) Route.straightKm(here, o) else null
                 val drive1 = if (here != null && o != null) Route.drive(this, here, o) else null
                 val leg2 = if (o != null && d != null) Route.drive(this, o, d) else null
@@ -2562,6 +2562,9 @@ class MainActivity : Activity() {
         sb.append(" · 눌러서 다시 계산")
         return big to sb.toString()
     }
+
+    /** 콜을 받았던 곳(대기위치). 같은 이름 동네가 여러 곳일 때 이 근처로 찾는다 */
+    private fun CallInfo.atCall(): Geo.Pt? = if (recvLat != 0.0) Geo.Pt(recvLat, recvLng, "", "") else null
 
     // =================== 지도 동작 ===================
     private fun resolveAsync(queries: List<String>, done: (Geo.Pt?) -> Unit) {
