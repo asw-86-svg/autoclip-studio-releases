@@ -869,4 +869,21 @@ class FlowTest {
         svc.handleScreen(CM, head + tail + "수원픽업요망")
         assertTrue(Store.current(ctx)?.originRaw.orEmpty().contains("용이동"))
     }
+
+    /** 카카오 '운행 상세 정보'에 '법인' → 같은 운행 기록에 법인 표시 (새 기록은 안 생김) */
+    @Test fun kakaoRideDetailMarksCorp() {
+        val K = "com.kakao.driver"
+        val now = System.currentTimeMillis()
+        Store.upsertTrip(ctx, Store.Trip(id = 77L, time = now - 3600_000L, origin = "인계동 행화촌", dest = "경기 화성 동탄구 능동 숲속마을동탄자연앤데시앙아파트",
+            program = "카카오대리", fare = 22400, callKey = "kc", pkg = K, confirmed = false))
+        Store.upsertTrip(ctx, Store.Trip(id = 78L, time = now - 7200_000L, origin = "인계동 행화촌", dest = "수원역", program = "카카오대리", fare = 18000, pkg = K))
+        val before = Store.trips(ctx).size
+        svc.handleScreen(K, listOf("운행 상세 정보", "대리", "법인", "운행번호", "SZGIVJH", "출발지", "행화촌", "도착지", "숲속마을동탄자연앤데시앙아파트",
+            "운행시간", "21:12 ~ 21:36", "운행수입", "자동결제 22,400원", "원천세", "-730원", "보험종류", "파트너사 대명서비스 보험", "보험사", "KB"))
+        val ts = Store.trips(ctx)
+        assertEquals(before, ts.size)
+        assertTrue(ts.first { it.id == 77L }.corp)
+        assertFalse(ts.first { it.id == 78L }.corp)
+        assertEquals(0, ts.first { it.id == 77L }.tax)   // 표시만 — 원천징수는 안 건드림
+    }
 }

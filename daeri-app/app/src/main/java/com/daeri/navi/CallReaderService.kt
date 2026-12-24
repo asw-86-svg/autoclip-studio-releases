@@ -439,6 +439,11 @@ class CallReaderService : AccessibilityService() {
                     status("🟠 경유지 자세히: $via")
                 }
             }
+            // 카카오 '운행 상세 정보'(끝난 운행): '법인'이면 그 운행 기록에 법인 표시. 새 콜이 아니므로 여기서 끝
+            CallParser.parseRideDetail(texts)?.let { d ->
+                if (Store.markCorp(this, d)) status("🏢 법인 콜 표시: ${d.origin} → ${d.dest}")
+                return false
+            }
             if (CANCEL_WORDS.any { it in n }) cancelCurrent(pkg)
             // 카카오 '운행 중' 화면 = 운행 시작, '운행 완료'·'결제 완료' 화면 = 운행 종료
             if (texts.any { CallParser.norm(it) == "운행중" } && ("운행종료" in n || "도착지" in n || "경유지" in n)) driveMark(pkg, true, "운행 중 화면")

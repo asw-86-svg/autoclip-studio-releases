@@ -36,7 +36,7 @@ class ScreenshotTest {
             pkg = "com.kakao.driver", rec = true, startAt = now + 5 * 60_000, endAt = now + 27 * 60_000,
         ))
         Store.upsertTrip(ctx, Store.Trip(id = 4L, time = now - 1_800_000L, origin = "구월동 인천문화예술회관 공영주차장", dest = "경기 오산시 갈곶동 힐스테이트오산더퍼스트아파트",
-            program = "카카오대리", fare = 47200, callKey = "k4", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "남동구 구월동"))
+            program = "카카오대리", fare = 47200, callKey = "k4", pkg = "com.kakao.driver", solo = "프로 단독배정", recvArea = "남동구 구월동", corp = true))
         Store.upsertTrip(ctx, Store.Trip(id = 5L, time = now - 2_400_000L, origin = "감이동 양꼬치훠궈", dest = "인천 부평구 십정동 동암교회",
             program = "콜마너", fare = 56000, commission = 11200, transport = 3800, callKey = "k5", pkg = "com.callmaner.driver", partner = true))
         val spm = org.robolectric.Shadows.shadowOf(ctx.packageManager)

@@ -757,6 +757,7 @@ class MainActivity : Activity() {
                     if (c.honey) addView(honeyBadge())
                     if (c.roundTrip) addView(roundBadge())
                     if (c.solo.isNotEmpty()) addView(soloBadge(c.solo, small = true))
+                    if (c.corp) addView(corpBadge())
                     if (c.homeCall) addView(homeBadge())
                     if (c.partner) addView(partnerBadge())
                     if (c.tcall) addView(tcallBadge())
@@ -1228,6 +1229,7 @@ class MainActivity : Activity() {
                             addView(kindBadge(h.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (h.honey) addView(honeyBadge())
                             if (h.solo.isNotEmpty()) addView(soloBadge(h.solo, small = true))
+                            if (h.corp) addView(corpBadge())
                             if (h.homeCall) addView(homeBadge())
                             if (h.partner) addView(partnerBadge())
                             if (h.tcall) addView(tcallBadge())
@@ -1285,7 +1287,7 @@ class MainActivity : Activity() {
         fun q(a: String) = if (a.isBlank()) emptyList() else CallParser.candidates(a).ifEmpty { listOf(a) }
         viewCall = Store.history(this).firstOrNull { t.callKey.isNotEmpty() && it.key == t.callKey }
             ?: CallInfo(t.program, t.origin, t.dest, q(t.origin), q(t.dest), if (t.fare > 0) won(t.fare) else "", accepted = true, capturedAt = t.time, pkg = t.pkg,
-                notes = if (t.isTakson) "[탁송]" else "", via = t.via, recvArea = t.recvArea, recvLat = t.recvLat, recvLng = t.recvLng)
+                notes = if (t.isTakson) "[탁송]" else "", via = t.via, recvArea = t.recvArea, recvLat = t.recvLat, recvLng = t.recvLng, corp = t.corp)
         go(Screen.CALL)
     }
 
@@ -1317,6 +1319,13 @@ class MainActivity : Activity() {
     private fun homeBadge() = TextView(this).apply {
         text = "귀가콜"; textSize = 11f; setTypeface(typeface, Typeface.BOLD); maxLines = 1
         setTextColor(white); setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF3A88A1.toInt(), 6)   // 카카오 '귀가지원 콜' 화면 윗줄 색 (기사님)
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
+    }
+
+    /** 카카오 '법인' 콜 표시 (회색 — 카카오 운행 상세 정보의 '법인' 칸처럼) */
+    private fun corpBadge(small: Boolean = true) = TextView(this).apply {
+        text = "법인"; textSize = if (small) 11f else 12f; setTextColor(0xFFD0D0D0.toInt()); setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(7), dp(2), dp(7), dp(2)); background = rounded(0xFF4A4A4F.toInt(), 6)
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(6) }
     }
 
@@ -1635,6 +1644,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                             addView(kindBadge(t.isTakson, small = true).apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = 0 })
                             if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                            if (t.corp) addView(corpBadge())
                             if (t.homeCall) addView(homeBadge())
                         })
                         addView(text(f.format(Date(t.time)), 13f, grey).apply { maxLines = 1; setPadding(0, dp(6), 0, 0) })
@@ -1745,6 +1755,7 @@ class MainActivity : Activity() {
                     addView(text(hm.format(Date(t.time)), 13f, grey))
                     addView(kindBadge(t.isTakson, small = true).apply { textSize = 10f })
                     if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true).apply { textSize = 10f })
+                    if (t.corp) addView(corpBadge().apply { textSize = 10f })
                     if (t.homeCall) addView(homeBadge().apply { textSize = 10f })
                     if (t.rec) addView(recBadge().apply { textSize = 10f; (layoutParams as LinearLayout.LayoutParams).apply { rightMargin = 0; leftMargin = dp(6) } })
                     if (t.partner) addView(TextView(this@MainActivity).apply {
@@ -1829,6 +1840,7 @@ class MainActivity : Activity() {
                         addView(text(f.format(Date(t.time)) + "  " + t.program, 13f, grey).apply { maxLines = 1 })
                         addView(kindBadge(t.isTakson, small = true))
                         if (t.solo.isNotEmpty()) addView(soloBadge(t.solo, small = true))
+                        if (t.corp) addView(corpBadge())
                         if (t.homeCall) addView(homeBadge())
                         addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
                         addView(text("${won(t.fare)}원", 16f, blue, bold = true))
@@ -2117,7 +2129,7 @@ class MainActivity : Activity() {
                 commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode, tax = v(tax),
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
-                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false, startAt = t?.startAt ?: 0L, endAt = t?.endAt ?: 0L,
+                recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false, startAt = t?.startAt ?: 0L, endAt = t?.endAt ?: 0L, corp = t?.corp ?: false,
             ))
             toast(if (t != null && !t.confirmed) "운행일지에 추가했어요" else "저장했어요")
             go(editBack)

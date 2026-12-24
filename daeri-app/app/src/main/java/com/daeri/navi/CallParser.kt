@@ -48,6 +48,8 @@ data class CallInfo(
     val pay: String = "",
     /** 카카오 추가 포인트 "(+2,000P)" → "+2,000P" (없으면 빈칸) */
     val bonus: String = "",
+    /** 카카오 '법인' 콜 (콜카드나 운행 상세 정보에 '법인' 표시) */
+    val corp: Boolean = false,
 ) {
     /**
      * 같은 콜인지 알아보는 글자. I-Driver 는 출발 칸에 "(1,478M)" 처럼 나와의 거리를 적는데,
@@ -86,7 +88,7 @@ data class CallInfo(
         recvArea = if (recvLat != 0.0) recvArea else o.recvArea,
         recvLat = if (recvLat != 0.0) recvLat else o.recvLat, recvLng = if (recvLat != 0.0) recvLng else o.recvLng,
         oInfoAtCall = oInfoAtCall.ifEmpty { o.oInfoAtCall }, dInfoAtCall = dInfoAtCall.ifEmpty { o.dInfoAtCall }, honey = honey || o.honey,
-        pay = pay.ifEmpty { o.pay }, bonus = bonus.ifEmpty { o.bonus },
+        pay = pay.ifEmpty { o.pay }, bonus = bonus.ifEmpty { o.bonus }, corp = corp || o.corp,
     )
 }
 
@@ -202,6 +204,8 @@ object CallParser {
         // 'T 전화' + '무료보험' 이 같이 있으면 제휴콜 (기사님 설명)
         // 카카오 "제휴 | 약 25분 운행" / "추천가 | 제휴 | 27분" 처럼 칸으로 적힌 것만 (콜마너 목록의 "(제휴)철쿡" 은 다른 콜 줄)
         val partner = lines.any { Regex("""(^|\|)제휴(\||$)""").containsMatchIn(norm(it)) } || (tcall && lines.any { "무료보험" in norm(it) })
+        // 카카오 '법인' 표시: "법인" 한 칸 또는 "법인 | 약 25분 운행" (콜마너 "/법인(주소확인필요)" 같은 주소 속 글자는 아님)
+        val corp = lines.any { Regex("""(^|\|)법인(\||$)""").containsMatchIn(norm(it)) }
         // 콜카드에 시간이 적혀 있으면 그대로 쓴다
         val walk = lines.firstNotNullOfOrNull { Regex("""도보\s*([\d.]+)\s*(km|m)\s*[/(]?\s*약?\s*(\d+)\s*분""", RegexOption.IGNORE_CASE).find(it) }
         var walkMin = walk?.groupValues?.get(3)?.toIntOrNull() ?: 0
@@ -267,7 +271,7 @@ object CallParser {
             val oq = it.originQueries.filterNot { q -> norm(q) in viaQs || (arrowVias + slashVias).any { v -> norm(v) in norm(q) } }.ifEmpty { it.originQueries }
             // 카카오: 결제 금액(현금|확정 65,000)과 수익(52,000)이 둘 다 보이면 요금 = 결제 금액, 수수료(입금액) = 차액 (기사님 요청)
             val split = kakaoFareSplit(lines)
-            it.copy(originQueries = oq, via = it.via.ifEmpty { (arrowVias + slashVias).joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall,
+            it.copy(originQueries = oq, via = it.via.ifEmpty { (arrowVias + slashVias).joinToString(", ") }, recommended = it.recommended || rec, partner = it.partner || partner, tcall = it.tcall || tcall, corp = it.corp || corp,
                 fare = split?.let { (t, _) -> "%,d".format(t) } ?: it.fare.ifEmpty { fareNear(lines) },
                 deposit = split?.let { (t, n) -> "%,d".format(t - n) } ?: it.deposit,
                 walkMin = walkMin, walkKm = walkKm, driveMin = driveMin, solo = solo, homeCall = homeCall,
@@ -635,6 +639,18 @@ object CallParser {
         val hasNumAddr = Regex("""[가-힣](동|리|가|로|길|읍|면)\s*\d""").containsMatchIn(t)
         if (("기사님" in t && !hasNumAddr) || Regex("""(니다|세요|해요|주요|바람)[.!~\s]*$""").containsMatchIn(t)) return false
         return t.count { it in '가'..'힣' } >= 3 && t.length >= 4
+    }
+
+    /** 카카오 '운행 상세 정보' 화면 (운행이 끝난 뒤 보는 화면): 출발지·도착지·운행수입·법인 여부 */
+    data class RideDetail(val origin: String, val dest: String, val fare: Int, val corp: Boolean)
+
+    fun parseRideDetail(texts: List<String>): RideDetail? {
+        val ls = texts.map { it.trim() }.filter { it.isNotEmpty() }
+        val n = ls.map(::norm)
+        if (n.none { it == "운행상세정보" } || n.none { it == "운행번호" }) return null
+        fun after(label: String) = n.indexOf(label).takeIf { it >= 0 }?.let { ls.getOrNull(it + 1) }.orEmpty()
+        val fare = after("운행수입").let { a -> MONEY.find(a)?.value?.let(::won) ?: 0 }
+        return RideDetail(after("출발지"), after("도착지"), fare, n.any { it == "법인" })
     }
 
     /** "★24시대리", "☆행복대리운전" 같은 배차 회사 표시 */

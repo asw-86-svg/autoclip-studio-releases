@@ -717,6 +717,19 @@ class CallParserTest {
         assertTrue(CallParser.isCompanyTag("★24시대리") && CallParser.isCompanyTag("행복대리운전") && !CallParser.isCompanyTag("인계동 대리운전 사무실 앞"))
     }
 
+    // 기사님: 카카오 법인콜 표시 — 운행 상세 정보 화면 / 콜카드의 '법인' 칸 (콜마너 주소 속 "/법인(주소확인필요)"은 아님)
+    @Test fun kakaoCorp() {
+        val d = CallParser.parseRideDetail(listOf("운행 상세 정보", "대리", "법인", "운행번호", "SZGIVJH", "출발지", "행화촌", "도착지", "숲속마을동탄자연앤데시앙아파트",
+            "운행시간", "21:12 ~ 21:36", "운행수입", "자동결제 22,400원", "원천세", "-730원", "보험종류", "파트너사 대명서비스 보험", "보험사", "KB", "카카오 T 대리 운영센터", "사고접수"))!!
+        assertEquals(CallParser.RideDetail("행화촌", "숲속마을동탄자연앤데시앙아파트", 22400, true), d)
+        assertEquals(null, CallParser.parseRideDetail(listOf("출발지", "행화촌", "도착지", "능동")))
+        val c = CallParser.parse(listOf("출발", "인계동 행화촌", "도착", "경기 화성 동탄구 능동 숲속마을동탄자연앤데시앙아파트", "법인 | 약 24분 운행",
+            "실제\n수익", "카드 | 확정 | 22,400", "넘기기", "단독배정 수락"), "카카오T 대리", allowFreeText = false)!!
+        assertTrue(c.corp)
+        val cm = CallParser.parse(listOf("2.8", "25분", "후불25K", "장군면봉안리토바우안심한우마을", "(세종시)조치원남리/법인(주소확인필요)", "닫기", "수락"), "콜마너", allowFreeText = false)!!
+        assertTrue(!cm.corp)
+    }
+
     // 기사님: 카카오 "카드 | 확정 | 36,800 (+2,000P)" 의 추가 포인트를 금액 밑에 작게
     @Test fun kakaoBonusPoint() {
         val c = CallParser.parse(listOf("출발", "서현동 LG에클라트2차 주차장", "도착", "경기 수원 장안구 이목동 수원장안힐스테이트아파트", "약 24분 운행",

@@ -121,6 +121,8 @@ object Store {
         val tax: Int = 0,
         /** 실제 운행 시작·종료 시각 (대리 앱의 운행 시작·종료 버튼/화면을 읽어 기록, 모르면 0) */
         val startAt: Long = 0L, val endAt: Long = 0L,
+        /** 카카오 법인 콜 (표시만) */
+        val corp: Boolean = false,
     ) {
         /** 실제 운행 시간(분). 시작·종료를 둘 다 알 때만, 아니면 0 */
         val driveMin get() = if (startAt > 0 && endAt > startAt) ((endAt - startAt + 30_000) / 60_000).toInt() else 0
@@ -153,7 +155,7 @@ object Store {
                     o.optBoolean("ok", true), o.optString("pkg"), o.optString("kind"),
                     o.optString("recvArea"), o.optDouble("recvLat", 0.0), o.optDouble("recvLng", 0.0),
                     o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"), o.optBoolean("home"), o.optBoolean("tcall"), o.optInt("tax"),
-                    o.optLong("startAt"), o.optLong("endAt"),
+                    o.optLong("startAt"), o.optLong("endAt"), o.optBoolean("corp"),
                 ) else {
                     // 예전 형식(수입/지출/제목)에서 옮기기
                     val title = o.optString("title")
@@ -175,6 +177,7 @@ object Store {
         if (t.rec) put("rec", true)
         if (t.partner) put("partner", true)
         if (t.tcall) put("tcall", true)
+        if (t.corp) put("corp", true)
         if (t.homeCall) put("home", true)
         if (t.tax > 0) put("tax", t.tax)
         if (t.startAt > 0) put("startAt", t.startAt)
@@ -411,6 +414,27 @@ object Store {
         n
     }
 
+    /**
+     * 카카오 '운행 상세 정보'에 '법인'이 있으면 같은 운행 기록(3일 안, 같은 요금, 출발지나 도착지 글자가 같음)에 법인 표시.
+     * 바꾼 기록이 있으면 true
+     */
+    fun markCorp(ctx: Context, d: CallParser.RideDetail, now: Long = System.currentTimeMillis()): Boolean = synchronized(tripLock) {
+        if (!d.corp || d.fare <= 0) return false
+        fun sq(s: String) = s.replace(Regex("""\s+"""), "")
+        val o = sq(d.origin); val de = sq(d.dest)
+        val hit = trips(ctx).filter { t ->
+            !t.corp && t.fare == d.fare && abs(now - t.time) < 3 * 24 * 3600_000L && t.program.startsWith("카카오") &&
+                ((o.length >= 2 && o in sq(t.origin)) || (de.length >= 2 && de in sq(t.dest)))
+        }.maxByOrNull { it.time } ?: return false
+        upsertTrip(ctx, hit.copy(corp = true))
+        val key = hit.callKey
+        if (key.isNotEmpty()) synchronized(histLock) {
+            val h = history(ctx)
+            if (h.any { it.key == key && !it.corp }) writeHistory(ctx, h.map { if (it.key == key) it.copy(corp = true) else it })
+        }
+        return true
+    }
+
     fun upsertTrip(ctx: Context, t: Trip) = synchronized(tripLock) { saveTrips(ctx, trips(ctx).filter { it.id != t.id } + t) }
     fun deleteTrip(ctx: Context, id: Long) = synchronized(tripLock) {
         val (gone, keep) = trips(ctx).partition { it.id == id }
@@ -472,7 +496,7 @@ object Store {
             // 입금액(로지)이 있으면 그게 수수료, 카카오·T맵은 이미 수수료 빠진 금액이라 0원, 나머지는 수수료율
             commission = if (deposit > 0) deposit else autoCommission(ctx, programName(c.source), fare),
             callKey = c.key, confirmed = ctx.autoToLog, pkg = c.pkg, kind = if (c.isTakson) "탁송" else "대리",
-            recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo, rec = c.recommended, partner = c.partner, homeCall = c.homeCall, tcall = c.tcall,
+            recvArea = c.recvArea, recvLat = c.recvLat, recvLng = c.recvLng, solo = c.solo, rec = c.recommended, partner = c.partner, homeCall = c.homeCall, tcall = c.tcall, corp = c.corp,
         ))
         // 탁송: 톨비 자동 (기사가 내는 돈). '톨별·톨비별도'면 고객이 내므로 0. 대리는 손님 차라 넣지 않음
         if (c.isTakson && !Route.tollSeparate(c.originRaw + c.destRaw + c.notes)) {
@@ -767,7 +791,7 @@ object Store {
         put("accepted", c.accepted); put("deposit", c.deposit); put("pkg", c.pkg); put("auto", c.autoDispatch); put("rec", c.recommended); put("partner", c.partner); put("tcall", c.tcall); put("via", c.via)
         put("walkMin", c.walkMin); put("walkKm", c.walkKm); put("driveMin", c.driveMin)
         put("recvArea", c.recvArea); put("recvLat", c.recvLat); put("recvLng", c.recvLng); put("solo", c.solo); put("home", c.homeCall)
-        put("oAt", c.oInfoAtCall); put("dAt", c.dInfoAtCall); put("honey", c.honey); put("pay", c.pay); put("bonus", c.bonus)
+        put("oAt", c.oInfoAtCall); put("dAt", c.dInfoAtCall); put("honey", c.honey); put("pay", c.pay); put("bonus", c.bonus); if (c.corp) put("corp", true)
         put("phones", JSONArray().apply { c.phones.forEach { put(JSONArray(listOf(it.first, it.second))) } })
     }
 
@@ -783,7 +807,7 @@ object Store {
         walkMin = o.optInt("walkMin"), walkKm = o.optDouble("walkKm", 0.0), driveMin = o.optInt("driveMin"),
         recvArea = o.optString("recvArea"), recvLat = o.optDouble("recvLat", 0.0), recvLng = o.optDouble("recvLng", 0.0),
         solo = o.optString("solo"), homeCall = o.optBoolean("home"),
-        oInfoAtCall = o.optString("oAt"), dInfoAtCall = o.optString("dAt"), honey = o.optBoolean("honey"), pay = o.optString("pay"), bonus = o.optString("bonus"),
+        oInfoAtCall = o.optString("oAt"), dInfoAtCall = o.optString("dAt"), honey = o.optBoolean("honey"), pay = o.optString("pay"), bonus = o.optString("bonus"), corp = o.optBoolean("corp"),
         phones = o.optJSONArray("phones")?.let { a ->
             (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
         }.orEmpty(),
