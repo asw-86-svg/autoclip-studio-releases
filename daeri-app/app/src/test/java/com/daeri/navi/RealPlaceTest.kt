@@ -135,9 +135,13 @@ class RealPlaceTest {
         Geo.testNear = Geo.Pt(36.7980, 127.1200, "", "")
         val q = CallParser.candidates("충남 천안 서북구 쌍용동 쌍용마을 편한커피 간식박스")
         assertTrue(q.none { it == "충남 간식박스" })
+        val t0 = System.currentTimeMillis()
         val p = Geo.resolve(app, q) ?: Geo.resolve(app, q, allowArea = true)
+        val ms = System.currentTimeMillis() - t0
         Geo.testNear = null
-        println("SSY " + p)
+        println("SSY " + p + " " + ms + "ms")
+        // 휴대폰 기본 찾기가 답이 없어도 오래 붙잡히지 않게 (전에는 60초씩 여섯 번 = 6분)
+        assertTrue("$ms ms", ms < 20_000)
         assertTrue("쌍용동 → $p", p != null && Math.abs(p.lat - 36.797) < 0.01 && Math.abs(p.lng - 127.125) < 0.015)
     }
 

@@ -18,6 +18,25 @@ object Geo {
     private val misses = ConcurrentHashMap.newKeySet<String>()
     /** 이번 찾기에서 인터넷·카카오 오류가 있었는지 (오류였으면 '없는 주소'로 기억하지 않고 다음에 다시 찾는다) */
     private val netErr = ThreadLocal<Boolean>()
+    /** 카카오가 정상으로 답했는데 없던 검색어 — 휴대폰 기본 찾기 차례에서 카카오에 똑같은 걸 또 묻지 않게 */
+    private val kakaoMisses = ConcurrentHashMap.newKeySet<String>()
+
+    // ---- 휴대폰 기본 위치 찾기: 안드로이드가 답이 없으면 한 번에 60초씩 기다린다 (후보마다 두 번씩 = 몇 분) → 4초만 기다린다 ----
+    private const val GEOCODER_WAIT_MS = 4_000L
+    private const val GEOCODER_REST_MS = 60_000L
+    private val geocoderPool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "geocoder").apply { isDaemon = true } }
+    /** 답이 없었으면 이때까지는 다시 묻지 않는다 */
+    @Volatile private var geocoderRestUntil = 0L
+
+    /** [ask] 를 4초까지만 기다린다. 답이 없으면 null + 인터넷 오류로 표시(나중에 다시 찾게)하고 1분 동안 쉰다 */
+    private fun <T> askGeocoder(ask: () -> T?): T? {
+        if (System.currentTimeMillis() < geocoderRestUntil) { netErr.set(true); return null }
+        val f = geocoderPool.submit(java.util.concurrent.Callable { ask() })
+        return try { f.get(GEOCODER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        catch (e: java.util.concurrent.TimeoutException) {
+            f.cancel(true); geocoderRestUntil = System.currentTimeMillis() + GEOCODER_REST_MS; netErr.set(true); null
+        } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+    }
 
     /** 후보들을 순서대로 시도해서 처음 찾은 좌표를 돌려준다. 네트워크를 쓰므로 백그라운드에서 호출. */
     /**
@@ -99,6 +118,7 @@ object Geo {
                 // 콜카드에서 이름 끝이 잘려 온 것 ("평택비전에듀포레푸르" ← …푸르지오): 끝 글자를 조금씩 빼고 다시 (동네가 맞는 결과만)
                 ?: truncVariants(q).firstNotNullOfOrNull { v -> kakao(key, "keyword", v, near) ?: kakao(key, "keyword", v) }?.copy(query = q)
             if (pt != null) { cache[ck] = pt; return pt }
+            if (netErr.get() != true) kakaoMisses += ck
         }
         for (q in queries.take(5)) {
             if (specific && isAreaOnly(q)) continue
@@ -107,7 +127,7 @@ object Geo {
             if (ck in misses) continue
             // 카카오 키가 있으면 카카오 먼저, 그래도 못 찾거나 키 오류면 휴대폰 기본 위치 찾기로
             netErr.set(false)
-            fun tryKakao() = if (key.isNotEmpty()) (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
+            fun tryKakao() = if (key.isNotEmpty() && ck !in kakaoMisses) (if (hasAddrNumber(q)) kakao(key, "address", q) else null) ?: kakao(key, "keyword", q, near) ?: kakao(key, "keyword", q) else null
             // 인터넷이 잠깐 끊겼으면 한 번 더
             val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
                 // "중동 미향포차" 처럼 동 이름 + 카카오에 없는 가게: 같은 이름 동 중 내 위치에서 가장 가까운 곳 (대략)
@@ -249,7 +269,7 @@ object Geo {
             if (d != null) return listOf("region_2depth_name", "region_3depth_name").map { d.optString(it) }.filter { it.isNotBlank() }.joinToString(" ")
         }
         return runCatching {
-            val a = Geocoder(ctx, Locale.KOREA).getFromLocation(lat, lng, 1)?.firstOrNull() ?: return ""
+            val a = askGeocoder { Geocoder(ctx, Locale.KOREA).getFromLocation(lat, lng, 1) }?.firstOrNull() ?: return ""
             listOfNotNull(a.locality ?: a.subAdminArea, a.subLocality, a.thoroughfare).distinct().joinToString(" ")
         }.getOrDefault("")
     }
@@ -285,8 +305,10 @@ object Geo {
     private fun geocoder(ctx: Context, q: String, near: Pt? = null): Pt? = runCatching {
         if (!Geocoder.isPresent()) { lastError = "휴대폰 기본 위치 찾기 없음"; return null }
         val g = Geocoder(ctx, Locale.KOREA)
-        val a = (if (near != null) g.getFromLocationName(q, 1, near.lat - 0.32, near.lng - 0.4, near.lat + 0.32, near.lng + 0.4)
-                 else g.getFromLocationName(q, 1))?.firstOrNull() ?: return null
+        val a = askGeocoder {
+            if (near != null) g.getFromLocationName(q, 1, near.lat - 0.32, near.lng - 0.4, near.lat + 0.32, near.lng + 0.4)
+            else g.getFromLocationName(q, 1)
+        }?.firstOrNull() ?: return null
         // 한국 범위를 벗어난 엉뚱한 결과는 버림
         if (a.latitude !in 33.0..39.0 || a.longitude !in 124.0..132.0) return null
         val line = a.getAddressLine(0) ?: q
