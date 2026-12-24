@@ -759,4 +759,13 @@ class CallParserTest {
         assertTrue(m, m.startsWith("[메모] 고객 010-1234-5678") && "[적요] [테스트탁송" in m && "고객과의 거리" in m)
         assertEquals("", CallParser.memoText("[탁송]\n[예약] 30일 9시"))
     }
+
+    // 기사님: 운행일지에 "다음 콜까지 1시간 24분"
+    @Test fun nextCallGap() {
+        val m = 60_000L
+        assertEquals("다음 콜까지 1시간 24분", gapText(0, 84 * m))
+        assertEquals("다음 콜까지 2시간", gapText(0, 120 * m))
+        assertEquals("다음 콜까지 7분", gapText(59_000, 7 * m + 1000))
+        assertEquals(null, gapText(0, 30_000))
+    }
 }

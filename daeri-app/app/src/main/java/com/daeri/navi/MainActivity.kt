@@ -1725,7 +1725,11 @@ class MainActivity : Activity() {
             val range = if (dayStartHour == 0) "00:00 ~ 24:00"
                 else if (first) "%02d:00 ~ 24:00".format(dayStartHour) else "00:00 ~ %02d:59".format(dayStartHour - 1)
             root.addView(text("$date   $range", 13f, grey).apply { setPadding(dp(6), dp(4), 0, dp(6)) })
-            items.forEach { t -> root.addView(dayCard(t, hm)) }
+            items.forEach { t ->
+                root.addView(dayCard(t, hm))
+                // 다음 콜까지 걸린 시간 (이 콜 받은 시각 → 다음 콜 받은 시각, 자정을 넘겨도 같은 영업일이면 이어서)
+                list.getOrNull(list.indexOf(t) + 1)?.let { nx -> gapText(t.time, nx.time) }?.let { root.addView(gapPill(it)) }
+            }
         }
         // 이 날 교통비 (넣기·지우기)
         root.addView(button("🚌 이 날 교통비  ${won(Store.transitSum(this, key))}원  (넣기·고치기)", innerBg) { askTransit(key) })
@@ -1735,6 +1739,16 @@ class MainActivity : Activity() {
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(10), dp(16), dp(12))
         footer.addView(summaryBlock("일일 합계", list, fixed = dayFix(list, key), fixedLabel = dayFixLabel(list, key)))
+    }
+
+    /** 카드와 카드 사이에 걸치는 "다음 콜까지 1시간 24분" (카드 간격은 그대로) */
+    private fun gapPill(t: String) = text(t, 11f, 0xFFB8BCC4.toInt()).apply {
+        maxLines = 1; gravity = Gravity.CENTER; includeFontPadding = false
+        setPadding(dp(10), 0, dp(10), 0)
+        background = rounded(0xFF101114.toInt(), 10)
+        // 다음 카드보다 위에 그려지게 (그림자는 없이)
+        outlineProvider = null; elevation = dp(8).toFloat()
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = -dp(14); bottomMargin = -dp(6) }
     }
 
     /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액, 아래 출발·도착 상자. 누르면 수정 */
@@ -3275,4 +3289,11 @@ class FitRow(ctx: android.content.Context) : LinearLayout(ctx) {
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+}
+
+/** 콜 받은 시각 사이 간격 글자. 1분도 안 되면 null */
+internal fun gapText(from: Long, to: Long): String? {
+    val m = to / 60_000 - from / 60_000   // 화면에 보이는 시:분끼리 뺀 값과 같게
+    if (m < 1) return null
+    return "다음 콜까지 " + listOf(if (m >= 60) "${m / 60}시간" else "", if (m % 60 > 0) "${m % 60}분" else "").filter { it.isNotEmpty() }.joinToString(" ")
 }
