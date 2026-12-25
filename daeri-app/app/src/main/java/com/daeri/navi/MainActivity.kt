@@ -57,7 +57,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH, MEMO }
+    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH, MEMO, DEMAND }
 
     // ---------- 색 ----------
     private val black = 0xFF000000.toInt()
@@ -260,6 +260,7 @@ class MainActivity : Activity() {
             "settings" -> { screen = Screen.SETTINGS; hourOpen = i.getBooleanExtra("hourOpen", false) }
             "trash" -> screen = Screen.TRASH
             "memo" -> screen = Screen.MEMO
+            "demand" -> screen = Screen.DEMAND
             "day" -> { day = bizToday(); dayBack = Screen.HOME; screen = Screen.DAY }
             "edit" -> {
                 val id = i.getLongExtra("trip", -1L)
@@ -289,7 +290,7 @@ class MainActivity : Activity() {
         // 콜 상세는 지도를 크게 — 아래 여백 줄임
         root.setPadding(dp(12), dp(12), dp(12), if (screen == Screen.CALL) dp(6) else dp(24))
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
-        stopWatch?.invoke(); stopWatch = null; callWeb = null; foldEnd = null; liveHere = null; memoWeb = null
+        stopWatch?.invoke(); stopWatch = null; callWeb = null; foldEnd = null; liveHere = null; memoWeb = null; demandWeb = null
         if (screen != Screen.CALL) viewCall = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
@@ -309,6 +310,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS -> renderSettings()
             Screen.SEARCH -> renderSearch()
             Screen.MEMO -> renderMemo()
+            Screen.DEMAND -> renderDemand()
         }
         if (lastScreen != screen) { val y = restoreScroll ?: 0; restoreScroll = null; scroll.post { scroll.scrollTo(0, y) } }
         lastScreen = screen
@@ -468,6 +470,8 @@ class MainActivity : Activity() {
             addView(menuItem("🚗", "자동운행기록", if (pending > 0) "$pending" else null) { go(Screen.AUTO) })
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
+            addView(divider())
+            addView(menuItem("🗺", "콜 수요지도", null) { go(Screen.DEMAND) })
             addView(divider())
             addView(menuItem("📌", "내 지도 메모 (화장실·쪽문)", null) { go(Screen.MEMO) })
             addView(divider())
@@ -1751,8 +1755,8 @@ class MainActivity : Activity() {
             root.addView(text("$date   $range", 13f, grey).apply { setPadding(dp(6), dp(4), 0, dp(6)) })
             items.forEach { t ->
                 root.addView(dayCard(t, hm))
-                // 다음 콜까지 걸린 시간 (이 콜 받은 시각 → 다음 콜 받은 시각, 자정을 넘겨도 같은 영업일이면 이어서)
-                list.getOrNull(list.indexOf(t) + 1)?.let { nx -> gapText(t.time, nx.time) }?.let { root.addView(gapPill(it)) }
+                // 다음 콜까지 기다린 시간 (이 콜 운행이 끝난 시각 → 다음 콜 잡은 시각, 자정을 넘겨도 같은 영업일이면 이어서)
+                list.getOrNull(list.indexOf(t) + 1)?.let { nx -> nextGap(t, nx) }?.let { root.addView(gapPill(it, beforeDate = t === items.last())) }
             }
         }
         // 이 날 교통비 (넣기·지우기)
@@ -1766,13 +1770,13 @@ class MainActivity : Activity() {
     }
 
     /** 카드와 카드 사이에 걸치는 "다음 콜까지 1시간 24분" (카드 간격은 그대로) */
-    private fun gapPill(t: String) = text(t, 11f, 0xFFB8BCC4.toInt()).apply {
+    private fun gapPill(t: String, beforeDate: Boolean = false) = text(t, 11f, 0xFFB8BCC4.toInt()).apply {
         maxLines = 1; gravity = Gravity.CENTER; includeFontPadding = false
         setPadding(dp(10), 0, dp(10), 0)
         background = rounded(0xFF101114.toInt(), 10)
         // 다음 카드보다 위에 그려지게 (그림자는 없이)
         outlineProvider = null; elevation = dp(8).toFloat()
-        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = -dp(14); bottomMargin = -dp(6) }
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = -dp(14); bottomMargin = if (beforeDate) dp(2) else -dp(6) }   // 다음이 날짜 줄이면 붙지 않게
     }
 
     /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액, 아래 출발·도착 상자. 누르면 수정 */
@@ -2889,6 +2893,161 @@ class MainActivity : Activity() {
         )))
     }
 
+    // ---------------- 콜 수요지도 (쌓인 콜로 동네 등급) ----------------
+    private var demandWeb: android.webkit.WebView? = null
+    private var demandTakson = false
+    private var demandWait = false
+    private var demandSlot = Demand.Slot.ALL
+    private var demandWeek = Demand.Week.ALL
+    private var demandShown = 10
+    private val gradeColors = mapOf('S' to red, 'A' to 0xFFF08C00.toInt(), 'B' to 0xFF2F80ED.toInt(), 'C' to 0xFF6B7785.toInt())
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun renderDemand() {
+        setTop("콜 수요지도", true)
+        root.setPadding(dp(12), dp(4), dp(12), dp(24))
+        // 폰에 있는 콜은 모두: 받은 콜 목록에만 남아 있는 콜도 넣고 센다
+        runCatching { CallPoints.importCalls(this, Store.history(this)) }
+        var pts = CallPoints.all(this)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val state = text("", 13f, 0xFFF5A623.toInt()).apply { visibility = View.GONE; setPadding(dp(4), dp(6), dp(4), 0) }
+
+        val web = android.webkit.WebView(this)
+        demandWeb = web
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.setBackgroundColor(0xFF1E1E21.toInt())
+        web.setOnTouchListener { v, e ->
+            if (e.action == android.view.MotionEvent.ACTION_DOWN) v.parent.requestDisallowInterceptTouchEvent(true)
+            if (e.action == android.view.MotionEvent.ACTION_UP || e.action == android.view.MotionEvent.ACTION_CANCEL) v.parent.requestDisallowInterceptTouchEvent(false)
+            false
+        }
+        var loaded = false
+        var pending = ""
+        fun js(code: String) { if (loaded) web.evaluateJavascript(code, null) else pending += code }
+        val host = "appassets.androidplatform.net"
+        web.settings.userAgentString = web.settings.userAgentString + " DaeriNavi/" + versionName()
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun shouldInterceptRequest(view: android.webkit.WebView, req: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                if (req.url.host != host) return null
+                val path = req.url.path.orEmpty().removePrefix("/assets/")
+                val mime = when {
+                    path.endsWith(".html") -> "text/html"
+                    path.endsWith(".js") -> "application/javascript"
+                    path.endsWith(".css") -> "text/css"
+                    path.endsWith(".png") -> "image/png"
+                    else -> "application/octet-stream"
+                }
+                return runCatching { android.webkit.WebResourceResponse(mime, "utf-8", assets.open(path)) }.getOrNull()
+            }
+            override fun onPageFinished(view: android.webkit.WebView, url: String) { loaded = true; if (pending.isNotEmpty()) { view.evaluateJavascript(pending, null); pending = "" } }
+        }
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun noLoc() { runOnUiThread { toast("내 위치를 아직 몰라요 (위치 권한·GPS 확인)") } }
+        }, "App")
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        web.loadUrl("https://$host/assets/demand.html?dark=" + (if (dark) "1" else "0") + kakaoJsKey.takeIf { it.isNotBlank() }?.let { "&kakao=" + Uri.encode(it) }.orEmpty())
+
+        // 고르는 줄만 다시 그리고 지도는 그대로 둔다 (누를 때마다 지도를 새로 열면 느림)
+        fun draw(fit: Boolean) {
+            head.removeAllViews(); body.removeAllViews()
+            fun seg(label: String, on: Boolean, color: Int, pick: () -> Unit) = smallButton(label, if (on) color else innerBg, if (on) white else grey) { if (!on) { pick(); demandShown = 10; draw(true) } }
+                .apply { minHeight = dp(46); minimumHeight = dp(46); setPadding(0, 0, 0, 0) }
+            // 대리와 탁송은 요금이 달라서 절대 섞지 않는다 (기사님 요청)
+            head.addView(row(listOf(
+                seg("대리 ${pts.count { !it.takson }}콜", !demandTakson, blue) { demandTakson = false }.apply { textSize = 17f },
+                seg("탁송 ${pts.count { it.takson }}콜", demandTakson, 0xFFE07B00.toInt()) { demandTakson = true }.apply { textSize = 17f },
+            )))
+            head.addView(row(listOf(
+                seg("손님 부르는 동네", !demandWait, 0xFF4A4A52.toInt()) { demandWait = false }.apply { textSize = 14f },
+                seg("기다리기 좋은 자리", demandWait, 0xFF4A4A52.toInt()) { demandWait = true }.apply { textSize = 14f },
+            )))
+            fun <T> drop(label: String, all: Boolean, items: List<T>, name: (T) -> String, now: T, set: (T) -> Unit) = smallButton("$label  ▾", innerBg, if (all) grey else 0xFF7FB2FF.toInt()) {
+                android.app.AlertDialog.Builder(this).setSingleChoiceItems(items.map(name).toTypedArray(), items.indexOf(now)) { d, i -> d.dismiss(); set(items[i]); demandShown = 10; draw(true) }.show()
+            }.apply { textSize = 14f; minHeight = dp(42); minimumHeight = dp(42); background = rounded(innerBg, 12, line); setPadding(0, 0, 0, 0) }
+            head.addView(row(listOf(
+                drop(demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label }, demandSlot) { demandSlot = it },
+                drop(demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label }, demandWeek) { demandWeek = it },
+            )))
+
+            val r = Demand.of(pts, demandTakson, demandWait, demandSlot, demandWeek, dayStartHour)
+            js(Demand.js(r, demandWait, fit))
+
+            if (r.total == 0) {
+                body.addView(card().apply {
+                    addView(text(if (pts.none { it.takson == demandTakson }) "아직 쌓인 ${if (demandTakson) "탁송" else "대리"} 콜이 없어요." else "고른 시간·요일에는 콜이 없어요.", 15f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12)) })
+                })
+                return
+            }
+            val df = SimpleDateFormat("M.d", Locale.KOREA)
+            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${r.total}콜 · 동네 ${r.graded.size + r.few.size}곳", 13f, grey).apply { setPadding(dp(4), dp(8), dp(4), dp(6)) })
+            if (r.graded.isNotEmpty()) body.addView(card(pad = 0).apply {
+                r.graded.take(demandShown).forEachIndexed { i, a ->
+                    if (i > 0) addView(divider())
+                    addView(demandRow(a, (if (demandWait) "${a.n}콜 · " else "") + a.sub) { js("showArea(${Demand.quote(a.name)});"); scroll.smoothScrollTo(0, 0) })
+                }
+                if (r.graded.size > demandShown) {
+                    addView(divider())
+                    addView(text("더 보기 (${r.graded.size - demandShown}곳)", 15f, 0xFF7FB2FF.toInt(), bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); setOnClickListener { demandShown += 20; draw(false) } })
+                }
+            })
+            val notes = ArrayList<String>()
+            if (r.graded.size in 1 until Demand.MIN_AREAS) notes += "견줄 동네가 ${Demand.MIN_AREAS}곳은 있어야 등급이 나와요."
+            if (r.few.isNotEmpty()) notes += "콜이 적어 등급을 안 매긴 곳 ${r.few.size}곳은 지도에 작은 점으로 보여요."
+            if (r.noPlace > 0) notes += "위치를 모르는 콜 ${r.noPlace}개는 뺐어요."
+            notes += if (demandWait) "등급 = 1시간에 뜬 콜 수 × 평균 요금. 콜이 하나도 안 뜬 시간은 기록에 없어서 셈에 안 들어가요."
+                else "등급 = 콜 수 × 평균 요금. 위에서 10%는 S, 30%까지 A, 60%까지 B, 나머지는 C예요."
+            body.addView(text(notes.joinToString("\n"), 12f, grey).apply { setPadding(dp(4), 0, dp(4), 0); setLineSpacing(dp(3).toFloat(), 1f) })
+        }
+
+        root.addView(head)
+        // 지도: 화면의 절반쯤 — 아래로 등급 목록이 두세 줄은 보이게
+        val h = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(dp(260))
+        root.addView(android.widget.FrameLayout(this).apply {
+            tag = "demandMap"
+            background = rounded(innerBg, 16); clipToOutline = true
+            addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, h).apply { topMargin = dp(8) })
+        root.addView(state)
+        root.addView(body)
+        draw(true)
+        (memoHere ?: Loc.lastPt(this))?.let { js("setMe(${it.lat},${it.lng},false);") }
+        Loc.current(this) { here -> if (here != null && demandWeb === web) { memoHere = here; js("setMe(${here.lat},${here.lng},false);") } }
+        // 전에 다른 도시로 잘못 저장된 출발지를 새 규칙으로 다시 찾는다 (한 번만, 화면을 보는 동안 뒤에서)
+        Demand.fixPlaces(this, { n, all ->
+            runOnUiThread { if (demandWeb === web) { state.visibility = View.VISIBLE; state.text = "전에 저장된 위치 다시 확인하는 중… $n / $all" } }
+        }) { changed ->
+            runOnUiThread {
+                if (demandWeb !== web || isFinishing) return@runOnUiThread
+                pts = CallPoints.all(this)
+                state.text = "틀리게 저장됐던 위치 ${changed}개를 바로잡았어요"
+                state.visibility = if (changed > 0) View.VISIBLE else View.GONE
+                draw(true)
+            }
+        }
+    }
+
+    /** 등급 목록 한 줄: [S] 영통동 (수원시 영통구)  23콜 / 평균 요금 · 많이 나오는 시간 */
+    private fun demandRow(a: Demand.Area, sub: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(9), dp(16), dp(9))
+        setOnClickListener { onClick() }
+        addView(text(a.grade?.toString() ?: "–", 19f, white, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, 0, 0, 0); background = rounded(gradeColors[a.grade] ?: 0xFF4A4A52.toInt(), 10)
+        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+            addView(text(android.text.SpannableString("${a.short}  ${a.city}").apply {
+                setSpan(android.text.style.RelativeSizeSpan(0.72f), a.short.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.ForegroundColorSpan(grey), a.short.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, a.short.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }, 18f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, 0, 0, 0) })
+            if (sub.isNotEmpty()) addView(text(sub, 13f, grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, 0) })
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(text(if (demandWait) "%.1f콜/시간".format(a.perHour) else "${a.n}콜", if (demandWait) 15f else 18f, white, bold = true).apply { maxLines = 1 })
+    }
+
     /** 글쓰기 / 고치기 창: 종류(화장실·쪽문·기타) + 글. 고칠 때는 [삭제]도 */
     private fun askMemo(lat: Double, lng: Double, old: Store.Memo?) {
         var kind = old?.kind ?: memoFilter ?: Store.MEMO_KINDS[0]
@@ -3386,7 +3545,13 @@ class FitRow(ctx: android.content.Context) : LinearLayout(ctx) {
     }
 }
 
-/** 콜 받은 시각 사이 간격 글자. 1분도 안 되면 null */
+/**
+ * 앞 콜 운행이 끝난 뒤 다음 콜을 잡을 때까지 (기사님: "전 콜 끝나고 다음콜 잡을때까지 시간을 알려줘야지" — 전에는 받은 시각끼리 빼서 운행 시간까지 들어갔음).
+ * 끝난 시각을 모르거나, 운행 중에 다음 콜을 잡았으면 null (안 보임)
+ */
+internal fun nextGap(prev: Store.Trip, next: Store.Trip): String? = if (prev.endAt > 0) gapText(prev.endAt, next.time) else null
+
+/** 두 시각 사이 간격 글자. 1분도 안 되면 null */
 internal fun gapText(from: Long, to: Long): String? {
     val m = to / 60_000 - from / 60_000   // 화면에 보이는 시:분끼리 뺀 값과 같게
     if (m < 1) return null

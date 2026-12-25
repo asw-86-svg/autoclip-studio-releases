@@ -18,6 +18,8 @@ object CallPoints {
         val oLat: Double = 0.0, val oLng: Double = 0.0, val oArea: String = "",
         val fare: Int = 0, val program: String = "", val takson: Boolean = false, val accepted: Boolean = false,
         val solo: String = "", val homeCall: Boolean = false,
+        /** 출발지 위치를 새 규칙으로 다시 확인했는지 (Demand.fixPlaces) */
+        val checked: Boolean = false,
     )
 
     private const val FILE = "callpoints.json"
@@ -63,6 +65,34 @@ object CallPoints {
         save(ctx, list)
     }
 
+    private fun fromCall(c: CallInfo) = Point(c.key, c.capturedAt, c.recvLat, c.recvLng, c.recvArea, fare = CallParser.won(c.fare), program = Store.programName(c.source),
+        takson = c.isTakson, accepted = c.accepted, solo = c.solo, homeCall = c.homeCall)
+
+    /**
+     * 받은 콜 목록에는 있는데 여기 없는 콜(이 기록을 만들기 전에 받은 것)도 넣는다. 같은 콜은 한 번만. 넣은 개수
+     * (기사님: "내 전화기에 저장되어 있는 건?" — 폰에 있는 콜은 모두 수요지도에 센다)
+     */
+    fun importCalls(ctx: Context, calls: List<CallInfo>): Int = synchronized(lock) {
+        val list = all(ctx).toMutableList()
+        val byKey = HashMap<String, MutableList<Long>>()
+        list.forEach { byKey.getOrPut(it.key) { ArrayList() } += it.at }
+        var n = 0
+        for (c in calls.sortedBy { it.capturedAt }) {
+            val ats = byKey.getOrPut(c.key) { ArrayList() }
+            if (ats.any { kotlin.math.abs(it - c.capturedAt) < 12 * 3600_000L }) continue
+            list += fromCall(c); ats += c.capturedAt; n++
+        }
+        if (n > 0) save(ctx, list)
+        n
+    }
+
+    /** 몇 건만 바꾼다 (같은 콜 = 같은 key 와 시각). 그 사이 새로 들어온 콜은 그대로 */
+    fun replace(ctx: Context, fixed: Map<Pair<String, Long>, Point>) = synchronized(lock) {
+        if (fixed.isNotEmpty()) save(ctx, all(ctx).map { p ->
+            fixed[p.key to p.at]?.let { f -> p.copy(oLat = f.oLat, oLng = f.oLng, oArea = f.oArea, checked = f.checked) } ?: p
+        })
+    }
+
     /** 잘못 잡힌 콜(메뉴·안내 글자) 지우기 */
     fun removeIf(ctx: Context, bad: (Point) -> Boolean) = synchronized(lock) {
         val list = all(ctx)
@@ -74,14 +104,14 @@ object CallPoints {
         put("key", p.key); put("at", p.at)
         put("rLat", p.recvLat); put("rLng", p.recvLng); put("rArea", p.recvArea)
         put("oLat", p.oLat); put("oLng", p.oLng); put("oArea", p.oArea)
-        put("fare", p.fare); put("prog", p.program); put("tak", p.takson); put("ok", p.accepted); put("solo", p.solo); put("home", p.homeCall)
+        put("fare", p.fare); put("prog", p.program); put("tak", p.takson); put("ok", p.accepted); put("solo", p.solo); put("home", p.homeCall); if (p.checked) put("chk", true)
     }
 
     private fun from(o: JSONObject) = Point(
         o.getString("key"), o.getLong("at"),
         o.optDouble("rLat", 0.0), o.optDouble("rLng", 0.0), o.optString("rArea"),
         o.optDouble("oLat", 0.0), o.optDouble("oLng", 0.0), o.optString("oArea"),
-        o.optInt("fare"), o.optString("prog"), o.optBoolean("tak"), o.optBoolean("ok"), o.optString("solo"), o.optBoolean("home"),
+        o.optInt("fare"), o.optString("prog"), o.optBoolean("tak"), o.optBoolean("ok"), o.optString("solo"), o.optBoolean("home"), o.optBoolean("chk"),
     )
 
     /** 나중에 엑셀 등으로 보려고: CSV 글자 */

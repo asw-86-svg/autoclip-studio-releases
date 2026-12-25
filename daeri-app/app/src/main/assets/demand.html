@@ -1,0 +1,157 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  html,body,#map{margin:0;height:100%;background:#1E1E21}
+  .dark #map img, .dark .leaflet-tile{filter:invert(.92) hue-rotate(180deg) saturate(.55) brightness(.92) contrast(.95)}
+  .leaflet-touch .leaflet-bar a{width:48px;height:48px;line-height:46px;font-size:28px;background:#2A2A2E;color:#fff;border-bottom-color:#444}
+  .leaflet-touch .leaflet-bar{border:1px solid #555;border-radius:10px;overflow:hidden}
+  .leaflet-control-attribution{font-size:9px;background:rgba(0,0,0,.4)!important;color:#aaa}
+  .zoom{position:absolute;right:10px;top:10px;z-index:1000;display:none;flex-direction:column;border:1px solid #555;border-radius:10px;overflow:hidden}
+  .zoom a{width:48px;height:48px;line-height:46px;text-align:center;font-size:28px;background:#2A2A2E;color:#fff;border-bottom:1px solid #444;user-select:none}
+  .here{position:absolute;right:10px;bottom:28px;z-index:1000;width:48px;height:48px;border-radius:10px;border:1px solid #555;
+        background:#2A2A2E;color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center}
+  /* 동네 동그라미: 색과 글자 = 등급, 크기 = 콜 수 */
+  .ar{position:relative;display:flex;flex-direction:column;align-items:center}
+  .dot{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);color:#fff;font:800 15px sans-serif;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+  .few .dot{border:1.5px solid #fff;background:#7A7A82!important;opacity:.8}
+  .nm{position:absolute;top:100%;margin-top:2px;background:rgba(17,17,17,.82);color:#fff;font:700 12px sans-serif;border-radius:6px;padding:2px 6px;white-space:nowrap;display:none}
+  .gS .nm,.gA .nm,.near .nm{display:block}
+  .few .nm{display:none}
+  .callout{background:#fff;color:#222;font:700 15px/1.4 sans-serif;padding:8px 12px;border-radius:12px;position:absolute;bottom:100%;margin-bottom:9px;
+           box-shadow:0 2px 8px rgba(0,0,0,.4);width:max-content;max-width:min(230px,64vw);word-break:keep-all;text-align:left}
+  .callout small{display:block;color:#555;font:13px/1.4 sans-serif}
+  .callout:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
+  .me{width:16px;height:16px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 8px rgba(47,128,237,.25),0 1px 4px rgba(0,0,0,.5)}
+</style>
+<script src="leaflet/leaflet.js"></script>
+</head><body>
+<div id="map"></div>
+<div class="zoom" id="zoom"><a id="zin">+</a><a id="zout">−</a></div>
+<div class="here" id="here" title="내 위치로">◎</div>
+<script>
+  // 콜 수요지도: 동네마다 동그라미 (색·글자 = 등급, 크기 = 콜 수). 누르면 콜 수·평균 요금
+  var COLOR = {S: '#E5484D', A: '#F08C00', B: '#2F80ED', C: '#6B7785'};
+  if (/[?&]dark=1/.test(location.search)) document.documentElement.className = 'dark';
+  var KEY = (location.search.match(/[?&]kakao=([^&]+)/) || [])[1] || '';
+  var impl = null, areas = [], openId = null, meLL = null, queue = [], maxN = 1;
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  // a = [이름, 위도, 경도, 등급(없으면 ''), 콜 수, 첫 줄, 둘째 줄, 처음 화면에 넣을지]
+  function size(a) { return a[3] ? Math.round(24 + 22 * Math.sqrt(a[4] / maxN)) : 10; }
+  function html(a) {
+    var d = size(a), i = areas.indexOf(a);
+    var call = a[0] == openId ? '<div class="callout">' + esc(a[5]) + '<small>' + esc(a[6]) + '</small></div>' : '';
+    return '<div class="ar ' + (a[3] ? 'g' + a[3] : 'few') + '" onclick="event.stopPropagation();tap(' + i + ')">' + call +
+      '<div class="dot" style="width:' + d + 'px;height:' + d + 'px;background:' + (COLOR[a[3]] || '#fff') + 'E6">' + a[3] + '</div><div class="nm" data-z="' + (z(a) * 1000 + a[4]) + '">' + esc(a[0].split(' ').pop()) + '</div></div>';
+  }
+  function z(a) { return a[0] == openId ? 1000 : ({S: 40, A: 30, B: 20, C: 10}[a[3]] || 1); }
+  function near(on) { document.body.className = on ? 'near' : ''; tidy(); }
+  // 동네 이름끼리 겹치면 등급이 높은 것만 보인다 (확대하면 다시 나옴)
+  var tidyT = null;
+  function tidy() {
+    clearTimeout(tidyT);
+    tidyT = setTimeout(function () {
+      var used = [], els = [].slice.call(document.querySelectorAll('.nm'));
+      els.forEach(function (e) { e.style.visibility = ''; });
+      els.sort(function (a, b) { return b.dataset.z - a.dataset.z; }).forEach(function (e) {
+        var q = e.getBoundingClientRect(); if (!q.width) return;
+        var hit = used.some(function (u) { return q.left < u.right && q.right > u.left && q.top < u.bottom && q.bottom > u.top; });
+        if (hit) e.style.visibility = 'hidden'; else used.push(q);
+      });
+    }, 250);
+  }
+  function tap(i) { var n = areas[i] && areas[i][0]; openId = openId == n ? null : n; if (impl) { impl.set(); tidy(); } }
+  function fitList() { var f = areas.filter(function (a) { return a[7]; }); return f.length ? f : areas; }
+  document.getElementById('here').onclick = function () { if (meLL && impl) impl.go(meLL[0], meLL[1], true); else if (window.App) App.noLoc(); };
+
+  function useLeaflet(note) {
+    if (impl) return;
+    var map = L.map('map', {zoomControl: false}).setView([36.5, 127.8], 7);
+    L.control.zoom({position: 'topright'}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' + (note ? ' · ' + note : '')}).addTo(map);
+    var layer = L.layerGroup().addTo(map), meOv = null;
+    map.on('click', function () { if (openId != null) { openId = null; impl.set(); } });
+    map.on('zoomend', function () { near(map.getZoom() >= 13); });
+    impl = {
+      set: function () {
+        layer.clearLayers();
+        areas.forEach(function (a) {
+          var icon = L.divIcon({className: '', html: '<div style="transform:translate(-50%,-50%);position:absolute">' + html(a) + '</div>', iconSize: [0, 0]});
+          L.marker([a[1], a[2]], {icon: icon, zIndexOffset: z(a) * 100}).addTo(layer);
+        });
+      },
+      go: function (lat, lng, close) { map.setView([lat, lng], close ? 13 : map.getZoom()); },
+      fit: function () {
+        var f = fitList();
+        if (f.length == 1) map.setView([f[0][1], f[0][2]], 13);
+        else if (f.length > 1) map.fitBounds(f.map(function (a) { return [a[1], a[2]]; }), {padding: [45, 45], maxZoom: 14});
+      },
+      me: function (lat, lng) {
+        if (meOv) meOv.setLatLng([lat, lng]);
+        else meOv = L.marker([lat, lng], {icon: L.divIcon({className: '', html: '<div class="me" style="transform:translate(-50%,-50%)"></div>', iconSize: [0, 0]}), zIndexOffset: -100}).addTo(map);
+      },
+      center: function () { var c = map.getCenter(); return [c.lat, c.lng]; }
+    };
+    ready();
+  }
+
+  function useKakao() {
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; useLeaflet('카카오 지도 실패(키·도메인 확인)'); } }, 6000);
+    var sc = document.createElement('script');
+    sc.src = 'https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=' + encodeURIComponent(KEY);
+    sc.onerror = function () { if (!done) { done = true; clearTimeout(timer); useLeaflet('카카오 지도 실패(인터넷·키 확인)'); } };
+    sc.onload = function () {
+      if (!window.kakao || !kakao.maps) { sc.onerror(); return; }
+      kakao.maps.load(function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        var km = kakao.maps;
+        var map = new km.Map(document.getElementById('map'), {center: new km.LatLng(36.5, 127.8), level: 13});
+        document.getElementById('zoom').style.display = 'flex';
+        document.getElementById('zin').onclick = function () { map.setLevel(map.getLevel() - 1, {animate: true}); };
+        document.getElementById('zout').onclick = function () { map.setLevel(map.getLevel() + 1, {animate: true}); };
+        km.event.addListener(map, 'zoom_changed', function () { near(map.getLevel() <= 6); });
+        km.event.addListener(map, 'click', function () { if (openId != null) { openId = null; impl.set(); } });
+        var objs = [], meOv = null;
+        impl = {
+          set: function () {
+            objs.forEach(function (o) { o.setMap(null); }); objs = [];
+            areas.forEach(function (a) {
+              var ov = new km.CustomOverlay({position: new km.LatLng(a[1], a[2]), content: html(a), yAnchor: 0.5, zIndex: z(a), clickable: true});
+              ov.setMap(map); objs.push(ov);
+            });
+          },
+          go: function (lat, lng, close) { if (close) map.setLevel(6); map.setCenter(new km.LatLng(lat, lng)); },
+          fit: function () {
+            var f = fitList();
+            if (f.length == 1) { map.setLevel(6); map.setCenter(new km.LatLng(f[0][1], f[0][2])); }
+            else if (f.length > 1) { var b = new km.LatLngBounds(); f.forEach(function (a) { b.extend(new km.LatLng(a[1], a[2])); }); map.setBounds(b, 40, 60, 45, 40); }
+          },
+          me: function (lat, lng) {
+            var pos = new km.LatLng(lat, lng);
+            if (meOv) meOv.setPosition(pos);
+            else { meOv = new km.CustomOverlay({position: pos, content: '<div class="me"></div>', yAnchor: 0.5, zIndex: 0}); meOv.setMap(map); }
+          },
+          center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; }
+        };
+        ready();
+      });
+    };
+    document.head.appendChild(sc);
+  }
+  function ready() { var q = queue; queue = []; q.forEach(function (f) { f(); }); }
+  function run(f) { if (impl) f(); else queue.push(f); }
+
+  // ---- 안드로이드에서 호출 ----
+  // setAreas([[이름, 위도, 경도, 등급, 콜 수, 첫 줄, 둘째 줄, 처음 화면에 넣을지], …], 한눈에맞춤)
+  function setAreas(list, fit) { run(function () { areas = list; maxN = Math.max.apply(null, [1].concat(list.map(function (a) { return a[4]; }))); openId = null; impl.set(); if (fit) impl.fit(); tidy(); }); }
+  // 내 위치 (파란 점). move=true 면 그 자리로 지도 이동
+  function setMe(lat, lng, move) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (move) impl.go(lat, lng, true); }); }
+  // 목록에서 누른 동네를 지도에서 보기
+  function showArea(name) { run(function () { var a = areas.filter(function (x) { return x[0] == name; })[0]; if (!a) return; openId = name; impl.set(); impl.go(a[1], a[2], true); tidy(); }); }
+
+  if (KEY) useKakao(); else useLeaflet();
+</script>
+</body></html>

@@ -768,6 +768,12 @@ class CallParserTest {
         assertEquals("다음 콜까지 2시간", gapText(0, 120 * m))
         assertEquals("다음 콜까지 7분", gapText(59_000, 7 * m + 1000))
         assertEquals(null, gapText(0, 30_000))
+        // 받은 시각이 아니라 '앞 콜 운행 끝 → 다음 콜 잡은 시각' (기사님 화면: 01:05 받아 02:09 끝, 02:18 다음 콜 = 9분)
+        fun t(h: Int, mi: Int, end: Int = 0) = Store.Trip(id = 1, time = (h * 60 + mi) * m, endAt = end * m)
+        assertEquals("다음 콜까지 9분", nextGap(t(25, 5, 26 * 60 + 9), t(26, 18)))
+        assertEquals("다음 콜까지 1시간 27분", nextGap(t(22, 31, 23 * 60 + 38), t(25, 5)))
+        assertEquals(null, nextGap(t(22, 31), t(25, 5)))                    // 끝난 시각을 모름
+        assertEquals(null, nextGap(t(22, 31, 23 * 60 + 38), t(23, 30)))     // 운행 중에 다음 콜을 잡음
     }
 
     /** 가게 이름 뒤 숫자는 번지가 아니다 ("영통동 호텔발리 2" → '호텔발리' 리 2번지로 읽어 양주로 갔음). 진짜 번지는 그대로 */

@@ -188,4 +188,18 @@ class HomePreviewTest {
         val c = Canvas(bmp); c.drawColor(0xFF111111.toInt()); v.draw(c)
         File(out, "memo_dialog.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** 기사님 화면(12월 25일 밤)과 같은 기록: 다음 콜까지 1시간 27분 / 9분 */
+    @Test fun gapPreview() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        ctx.dayStartHour = 9
+        val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.HOUR_OF_DAY, -9); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+        fun at(h: Int, m: Int) = c + (h * 60 + m) * 60_000L
+        fun trip(id: Long, t: Long, s: Long, e: Long, o: String, d: String, fare: Int, area: String) =
+            Store.upsertTrip(ctx, Store.Trip(id = id, time = t, origin = o, dest = d, program = "카카오대리", kind = "대리", fare = fare, pkg = "com.kakao.driver", startAt = s, endAt = e, recvArea = area, solo = "프로 단독배정"))
+        trip(1, at(22, 31), at(22, 35), at(23, 38), "여울동 동탄사랑의언약교회", "경기 양주시 고읍동 산내들마을한양수자인", 60000, "화성시 동탄구 여울동")
+        trip(2, at(25, 5), at(25, 9), at(26, 9), "옥정동 혜자족발보쌈 본점", "서울 동작구 사당동 라온하우스", 51200, "양주시 옥정동")
+        trip(3, at(26, 18), at(26, 24), at(27, 10), "남현동 남현소공원 공영주차장", "경기 수원 영통구 영통동 신나무실5단지", 34400, "동작구 사당동")
+        render("gap_day", "day", 2600)
+    }
 }

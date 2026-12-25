@@ -43,12 +43,13 @@ a=[int(x) for x in re.search(r'val js: String get\(\) = d\(intArrayOf\(([^)]*)\)
 print(''.join(chr(v^M[i%len(M)]) for i,v in enumerate(a)))
 PY
 )
-# 서로 상관없는 지도 점검 5가지는 한꺼번에 (각각 10초쯤 기다리는 일이라 차례로 하면 1분)
+# 서로 상관없는 지도 점검 6가지는 한꺼번에 (각각 10초쯤 기다리는 일이라 차례로 하면 1분)
 node tools/map_check.js "" "$OUT/map_osm.png" > "$OUT/m_osm.log" 2>&1 &
 node tools/map_check.js "BADKEY" "$OUT/map_bad.png" > "$OUT/m_bad.log" 2>&1 &
 node tools/map_check.js "$JS" "$OUT/map_kakao.png" > "$OUT/m_kakao.log" 2>&1 &
 VIA=1 node tools/map_check.js "$JS" "$OUT/map_via.png" > "$OUT/m_via.log" 2>&1 &
 node tools/memo_check.js "$JS" "$OUT/memo_kakao.png" > "$OUT/m_memo.log" 2>&1 &
+node tools/demand_check.js "$JS" "$OUT/demand_kakao.png" app/build/demand/demand_daeri.json > "$OUT/m_dem.log" 2>&1 &
 wait
 all=$(cat "$OUT/m_osm.log"); r=$(echo "$all" | grep '^{' | head -1); echo "$r" | grep -q '"pins":2' && ok "기본 지도 핀 2개" || bad "기본 지도: $r"
 echo "$all" | grep -q 'me-dot: 1' && ok "내 위치 점" || bad "내 위치 점 안 보임"
@@ -57,6 +58,8 @@ r=$(cat "$OUT/m_bad.log" | grep '^{' | head -1); echo "$r" | grep -q '"leaflet":
 r=$(cat "$OUT/m_kakao.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"pins":2' && ok "카카오 지도 + 핀 2개" || bad "카카오 지도: $r (인터넷 막힘이면 휴대폰에서 확인)"
 r=$(cat "$OUT/m_via.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"pins":3' && ok "카카오 지도 + 경유 핀 (3개)" || bad "경유 핀: $r"
 r=$(cat "$OUT/m_memo.log" | grep '^{' | head -1); echo "$r" | grep -q '"pins":3' && echo "$r" | grep -q '"callout":1' && echo "$r" | grep -q '"picked":true' && ok "지도 메모: 핀 3개 + 글 말풍선 + 가운데 위치" || bad "지도 메모: $r"
+
+r=$(cat "$OUT/m_dem.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"inView":true' && echo "$r" | grep -q '"callout":"인계동 46콜' && echo "$r" | grep -q '"show":"영통동 38콜' && ok "콜 수요지도: 등급 동그라미 + 누르면 말풍선 + 목록에서 고른 동네" || bad "콜 수요지도: $r"
 
 echo "4) 카카오 주소 찾기 (내장 REST 키)"
 REST=$(python3 - <<'PY'
