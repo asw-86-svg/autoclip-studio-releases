@@ -105,8 +105,8 @@ class SummaryTest {
         seedMonth()
         val tv = open("log", name, w, h)
         val act = last!!
-        // 일고정비는 일을 하든 안 하든 날마다: 콜이 있는 1~24일 + 25일부터는 오늘까지
-        val n = maxOf(24, Calendar.getInstance().get(Calendar.DAY_OF_MONTH))
+        // 일고정비는 일을 하든 안 하든 말일까지 (기사님: "말일까지 했으면 좋겠는데")
+        val n = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
         val fix = 306_855 + 76_800 + 6_000 * n
         // 화면 아래: 수입·지출·순익만 (자잘한 글은 하나도 없음)
         val foot = tv.dropWhile { !it.text.endsWith("월 합계") }
@@ -290,7 +290,7 @@ class SummaryTest {
         assertEquals(days - 3, texts(a).count { it.text.toString() == "0콜" })
     }
 
-    /** 처음 기록하기 전 날·달, 아직 안 온 날은 안 뺀다 */
+    /** 처음 기록하기 전 날·달, 아직 안 온 날(달력 칸)·달은 안 뺀다. 이번 달 합계의 일고정비는 말일까지 */
     @Test fun notBeforeFirstRecordNorFuture() {
         with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 76_800; ctx.dayFixed = 6_000 }
         val now = Calendar.getInstance(); val today = now.get(Calendar.DAY_OF_MONTH)
@@ -302,9 +302,30 @@ class SummaryTest {
             val want = if (d < first || d > today) "" else w((if (d == first) 30_000 else 0) - 6_000 - dayShare(76_800, d, days))
             assertEquals("${d}일", want, c[d])
         }
-        click(a, "‹")
+        assertEquals("이번 달은 처음 기록한 날부터 말일까지", 30_000 - 76_800 - 6_000 * (days - first + 1), monthNet(a))
+        click(a, "›")
+        assertTrue(cells(a).values.all { it.isEmpty() })
+        assertEquals("아직 안 온 달", 0, monthNet(a))
+        click(a, "‹"); click(a, "‹")
         assertTrue(cells(a).values.all { it.isEmpty() })
         assertEquals("기록을 시작하기 전 달", 0, monthNet(a))
+    }
+
+    /** 기사님: "30일까지 있으면 30일치 되어 있는거 맞아?" → 그 달 날수만큼 (2월은 28일, 윤년은 29일) */
+    @Test fun daysOfEachMonth() {
+        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 0; ctx.dayFixed = 6_000 }
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = Calendar.getInstance().apply { set(2023, 11, 5, 12, 0, 0) }.timeInMillis, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 30_000))
+        val a = openLog()
+        val month = a.javaClass.getDeclaredField("logMonth").apply { isAccessible = true }
+        val render = a.javaClass.getDeclaredMethod("render").apply { isAccessible = true }
+        val days = mapOf(1 to 31, 2 to 28, 3 to 31, 4 to 30, 5 to 31, 6 to 30, 7 to 31, 8 to 31, 9 to 30, 10 to 31, 11 to 30, 12 to 31).map { Triple(2025, it.key, it.value) } + Triple(2024, 2, 29) + Triple(2023, 12, 27)   // 마지막은 처음 기록한 달 (5일~31일)
+        for ((y, m, n) in days) {
+            month.set(a, Calendar.getInstance().apply { set(y, m - 1, 1, 12, 0, 0) }); render.invoke(a)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val d = detail(a)
+            assertTrue("$y-$m: ${rows(d)}", ("일고정비 6,000×${n}일" to w(-6_000 * n)) in rows(d))
+            d.dismiss()
+        }
     }
 
     /** 홈: 출근 전(콜 0개)에도 오늘 고정비가 빠져 있다 */

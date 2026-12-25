@@ -1495,9 +1495,10 @@ class MainActivity : Activity() {
         // 월 합계 (아래 고정)
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(6), dp(16), dp(6))
-        // 월고정비 전부 + 일고정비 × 지나간 날 수 (일을 하든 안 하든 날마다 — 기사님 요청)
-        val fixDays = monthKeys().count { feeDay(byDay[it].orEmpty(), it) }
-        val started = ym >= feeStart().take(7)   // 기록을 시작하기 전 달은 월고정비도 안 뺌
+        // 월고정비·구독료 한 달 치 + 일고정비 말일까지 (일을 하든 안 하든 — 기사님: "말일까지 했으면 좋겠는데").
+        // 기록을 시작하기 전 날·달과 아직 안 온 달은 안 뺀다
+        val started = ym >= feeStart().take(7) && (ym <= dayKey(System.currentTimeMillis()).take(7) || monthTrips.isNotEmpty())
+        val fixDays = if (started) monthKeys().count { it >= feeStart() } else 0
         val fixed = listOf("일고정비 ${won(dayFixed)}×${fixDays}일" to dayFixed * fixDays, "월고정비" to if (started) monthFixed else 0) +
             BikeApps.all.map { "${it.name} 구독료" to if (started) Store.bikeFee(this, it.name) else 0 } +
             listOf("교통비" to Store.transitMonthSum(this, ym), "식비" to Store.foodMonthSum(this, ym))
@@ -2357,7 +2358,7 @@ class MainActivity : Activity() {
 
         root.addView(card().apply {
             addView(text("고정비", 16f, white, bold = true))
-            addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 월 합계에서 전부, 하루 합계에서 하루 몫만큼 빼요\n일고정비: 프로그램 일비처럼 날마다 나가는 돈 → 하루 합계에서 빼요\n둘 다 일을 하든 안 하든 날마다 빼요", 12f, grey))
+            addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 월 합계에서 전부, 하루 합계에서 하루 몫만큼 빼요\n일고정비: 프로그램 일비처럼 날마다 나가는 돈 → 월 합계에서 말일까지 전부, 하루 합계에서 하루치를 빼요\n둘 다 일을 하든 안 하든 빼요", 12f, grey))
             fun money(v: Int) = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; if (v > 0) setText(v.toString()) }
             val mf = money(monthFixed); val df = money(dayFixed)
             val bfs = BikeApps.all.map { it to money(Store.bikeFee(this@MainActivity, it.name)) }
