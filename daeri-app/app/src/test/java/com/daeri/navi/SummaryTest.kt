@@ -21,7 +21,8 @@ import java.util.Calendar
 
 /**
  * 기사님: "탁송 순익이랑 대리 순익 합하면 430얼마인데 순익 385만은 어떻게 계산되는거니?" (12월 화면 숫자 그대로)
- * → 탁송·대리 줄은 '콜 순익', 맨 아래에 "콜 순익 4,384,964 − 고정비 527,655 = 순익 3,857,309"
+ * 기사님: "이 밑에 있는 상세는 상세보기로 해서 넣어주면 어때? 지금은 너무 조잡해"
+ * → 화면 아래에는 수입·지출·순익만, [상세보기]를 누르면 수입에서 순익까지 영수증처럼 한 줄씩
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,11 +44,14 @@ class SummaryTest {
         for (k in 0 until 21) Store.upsertTrip(ctx, Store.Trip(id = 1000L + k, time = at(k), origin = "출발 $k", dest = "도착 $k", program = "로지", kind = "탁송",
             fare = if (k == 0) 155_000 else 60_000, commission = if (k == 0) 27_610 else 12_000, transport = if (k == 0) 10_000 else 5_000, tax = if (k == 0) 12_736 else 0))
         for (k in 0 until 114) Store.upsertTrip(ctx, Store.Trip(id = 5000L + k, time = at(21 + k), origin = "출발 $k", dest = "도착 $k", program = "카카오대리", kind = "대리",
-            fare = if (k == 0) 62_300 else 30_000, commission = if (k == 0) 31_990 else 0))
+            fare = when (k) { 0 -> 62_300; 1 -> 27_900; 100 -> 32_100; else -> 30_000 }, commission = if (k == 0) 31_990 else 0,
+            startAt = if (k in 1..92) at(21 + k) else 0, endAt = if (k in 1..92) at(21 + k) + (if (k <= 81) 32 else 31) * 60_000L else 0))
     }
 
+    private var last: MainActivity? = null
     private fun open(screen: String, name: String, w: Int, h: Int): List<TextView> {
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", screen)).setup().get()
+        last = act
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val v = act.window.decorView
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -59,22 +63,72 @@ class SummaryTest {
         return all(v).filterIsInstance<TextView>()
     }
 
-    private fun checkMonth(name: String, w: Int, h: Int) {
+    /** [상세보기]를 눌러 창을 띄우고, 휴대폰에서 보이는 모습(어두워진 화면 위 가운데)으로 그림도 남긴다 */
+    private fun detail(act: MainActivity, name: String? = null, w: Int = 968, h: Int = 2155): android.app.Dialog {
+        val more = all(act.window.decorView).filterIsInstance<TextView>().last { it.text.toString() == "상세보기 ›" }
+        var v: View = more
+        while (!v.hasOnClickListeners()) v = v.parent as View
+        v.performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertTrue(dlg.isShowing)
+        val dv = dlg.window!!.decorView
+        val dw = if (act.resources.configuration.screenWidthDp > 600) (540 * act.resources.displayMetrics.density).toInt() else w
+        val room = h - (72 * act.resources.displayMetrics.density).toInt()   // 위 상태 표시줄·아래 버튼 자리를 뺀 높이
+        dv.measure(View.MeasureSpec.makeMeasureSpec(dw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST))
+        dv.layout(0, 0, dw, dv.measuredHeight)
+        if (name != null && System.getenv("SCREENSHOTS") == "1") {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
+            act.window.decorView.draw(c); c.drawColor(0x99000000.toInt())
+            c.translate((w - dw) / 2f, (h - dv.measuredHeight) / 2f); dv.draw(c)
+            File("build/screens").apply { mkdirs() }.let { File(it, "$name.png") }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        return dlg
+    }
+    private fun dtexts(d: android.app.Dialog) = all(d.window!!.decorView).filterIsInstance<TextView>()
+    /** 상세보기의 한 줄: 이름 → 금액 */
+    private fun rows(d: android.app.Dialog): List<Pair<String, String>> = all(d.window!!.decorView).filterIsInstance<ViewGroup>()
+        .filter { it.childCount == 2 && it.getChildAt(0) is TextView && it.getChildAt(1) is TextView && it.getChildAt(1).background == null }
+        .map { (it.getChildAt(0) as TextView).text.toString() to (it.getChildAt(1) as TextView).text.toString() }
+    /** 글자가 잘리거나 두 줄로 넘치거나 화면 밖으로 나가지 않았는지 */
+    private fun fits(name: String, tv: List<TextView>, w: Int) = tv.filter { it.text.isNotBlank() }.forEach { t ->
+        val x = IntArray(2).also { t.getLocationInWindow(it) }[0]
+        assertEquals("$name 두 줄로 넘침: ${t.text}", 1, t.layout.lineCount)
+        assertEquals("$name 말줄임: ${t.text}", 0, t.layout.getEllipsisCount(0))
+        assertTrue("$name 칸 밖: ${t.text}", t.layout.getLineWidth(0) <= t.width - t.paddingLeft - t.paddingRight + 1)
+        assertTrue("$name 화면 밖: ${t.text}", x >= 0 && x + t.width <= w)
+        assertTrue("$name 글씨가 너무 작음: ${t.text}", t.textSize / ctx.resources.displayMetrics.density >= 9f)
+    }
+
+    /** [oneView] = 상세보기가 스크롤 없이 한눈에 다 보여야 하는 화면 (폴드 겉·안쪽) */
+    private fun checkMonth(name: String, w: Int, h: Int, oneView: Boolean = false) {
         seedMonth()
         val tv = open("log", name, w, h)
-        val txt = tv.map { it.text.toString() }
+        val act = last!!
         // 일고정비는 일을 하든 안 하든 날마다: 콜이 있는 1~24일 + 25일부터는 오늘까지
         val n = maxOf(24, Calendar.getInstance().get(Calendar.DAY_OF_MONTH))
         val fix = 306_855 + 76_800 + 6_000 * n
-        for (s in listOf("135콜", "4,807,300", w(422_336 + fix), w(4_384_964 - fix), "지출에 고정비(교통비 306,855 + 월 60,000 + 카카오T 8,900 + 일레클 7,900 + 일 6,000×${n}일) ${w(fix)}원 포함")) assertTrue("$s 없음: " + txt.takeLast(15), s in txt)
-        for (s in listOf("🚚 탁송 21콜 · 매출 1,355,000 · 콜 순익 964,654", "🚗 대리 114콜 · 매출 3,452,300 · 콜 순익 3,420,310", "콜 순익 4,384,964 − 고정비 ${w(fix)} = 순익 ${w(4_384_964 - fix)}", "🛣 톨비 110,000 · 수수료 299,600 · 원천징수 12,736")) {
-            val t = tv.firstOrNull { it.text.toString() == s } ?: throw AssertionError("$s 없음: " + txt.filter { "순익" in it })
-            // 숫자가 잘리지 않고 한 줄에 다 보이고, 화면 밖으로도 안 나감
-            assertEquals("$name 두 줄로 넘침: $s", 1, t.layout.lineCount)
-            val x = IntArray(2).also { t.getLocationInWindow(it) }[0]
-            assertTrue("$name 화면 밖: $s", x + t.paddingLeft + t.layout.getLineWidth(0) <= w)
-            assertTrue("$name 글씨가 너무 작음: $s", t.textSize / ctx.resources.displayMetrics.density >= 10f)
-        }
+        // 화면 아래: 수입·지출·순익만 (자잘한 글은 하나도 없음)
+        val foot = tv.dropWhile { !it.text.endsWith("월 합계") }
+        assertEquals(listOf("135콜", "상세보기 ›", "수입", "4,807,300", "지출", w(422_336 + fix), "순익", w(4_384_964 - fix)), foot.drop(1).map { it.text.toString() })
+        fits(name, foot, w)
+        // 상세보기
+        val d = detail(act, "${name}_detail", w, h); val dt = dtexts(d); val t = dt.map { it.text.toString() }
+        for (s in listOf("135콜", "매출", "콜 순익", "🚚 탁송 21콜", "1,355,000", "964,654", "🚗 대리 114콜", "3,452,300", "3,420,310")) assertTrue("$s 없음: $t", s in t)
+        assertEquals(listOf("수입" to "4,807,300", "톨비" to "-110,000", "수수료" to "-299,600", "원천징수" to "-12,736", "콜 순익" to "4,384,964",
+            "일고정비 6,000×${n}일" to w(-6_000 * n), "월고정비" to "-60,000", "카카오T 구독료" to "-8,900", "일레클 구독료" to "-7,900", "교통비" to "-306,855", "순익" to w(4_384_964 - fix),
+            "⏱ 실제 운행 (92콜)" to "48시간 53분", "⏱ 시간당" to "56,418원"), rows(d))
+        fits("$name 상세", dt, w)
+        val dv = d.window!!.decorView
+        all(dv).filterIsInstance<android.widget.ScrollView>().single().let { if (oneView) assertTrue("$name 상세가 한눈에 안 들어옴: ${it.getChildAt(0).height} > ${it.height}", it.getChildAt(0).height <= it.height) }
+        val x = IntArray(2)
+        // 표의 숫자끼리 붙지 않게, 스크롤 막대가 숫자를 가리지 않게
+        fun left(s: String) = dt.first { it.text.toString() == s }.let { it.getLocationInWindow(x); x[0] }
+        assertTrue("$name 표 숫자가 붙음", left("3,420,310") - (left("3,452,300") + dt.first { it.text.toString() == "3,452,300" }.width) >= 6 * act.resources.displayMetrics.density)
+        all(dv).filterIsInstance<android.widget.ScrollView>().single().let { assertTrue(it.paddingRight >= it.verticalScrollbarWidth) }
+        dt.last { it.text.toString() == "닫기" }.let { b -> b.getLocationInWindow(x); assertTrue("$name [닫기]가 화면 밖: ${x[1] + b.height} > ${dv.height}", b.height > 0 && x[1] + b.height <= dv.height) }
+        dt.last { it.text.toString() == "닫기" }.performClick()
+        org.junit.Assert.assertFalse("닫기", d.isShowing)
     }
 
     /** 휴대폰 글씨를 크게(1.3배) 써도 숫자가 안 잘린다 — 기사님 폰은 굵은 글꼴이라 기본보다 넓게 나온다 */
@@ -86,9 +140,9 @@ class SummaryTest {
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun sixRowsSmallBigFont() { bigFont(); checkSixRows("sum_six_320_big", 640, 1280) }
 
     /** 폴드 겉화면 (968px, 기사님 화면) */
-    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun monthCover() = checkMonth("sum_cover", 968, 2155)
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun monthCover() = checkMonth("sum_cover", 968, 2155, oneView = true)
     /** 폴드 안쪽 화면 (탁송·대리 한 줄에 나란히) */
-    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun monthInner() = checkMonth("sum_inner", 1856, 1940)
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun monthInner() = checkMonth("sum_inner", 1856, 1940, oneView = true)
     /** 나란히 놓기엔 조금 좁은 화면, 아주 작은 폰 */
     @Config(qualifiers = "w560dp-h800dp-xhdpi") @Test fun monthNarrowTablet() = checkMonth("sum_560", 1120, 1600)
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun monthSmall() = checkMonth("sum_320", 640, 1280)
@@ -140,19 +194,43 @@ class SummaryTest {
     @Config(qualifiers = "w360dp-h700dp-xxhdpi") @Test fun sixRowsA() = checkSixRows("sum_six_a", 1080, 2100)
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun sixRowsSmall() = checkSixRows("sum_six_320", 640, 1280)
 
-    /** 하루 화면도 같은 방식 / 고정비가 없으면 계산 줄도 없음 */
+    /** 하루 화면도 같은 방식 / 고정비가 없으면 '콜 순익' 중간 줄도 없음 / 기록도 고정비도 없으면 상세보기도 없음 */
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun dayAndNoFixed() {
-        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 0; ctx.dayFixed = 6_000 }
-        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = System.currentTimeMillis(), origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 30_000, commission = 1_000))
-        open("day", "sum_day", 968, 2155).map { it.text.toString() }.let { t ->
-            assertTrue(t.filter { "순익" in it }.toString(), "콜 순익 29,000 − 고정비 6,000 = 순익 23,000" in t)
-            assertTrue("23,000" in t)
+        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 0; ctx.dayFixed = 0 }
+        assertTrue(open("day", "sum_day_empty", 968, 2155).none { it.text.toString() == "상세보기 ›" })
+        with(Store) { ctx.dayFixed = 6_000 }
+        val now = System.currentTimeMillis()
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = now, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 30_000, commission = 1_000, startAt = now - 2_400_000L, endAt = now))
+        val day = open("day", "sum_day", 968, 2155)
+        assertTrue("23,000" in day.map { it.text.toString() })
+        detail(last!!, "sum_day_detail").let { d ->
+            assertEquals(listOf("수입" to "30,000", "수수료" to "-1,000", "콜 순익" to "29,000", "일고정비" to "-6,000", "순익" to "23,000", "⏱ 실제 운행 (1콜)" to "40분", "⏱ 시간당" to "43,500원"), rows(d))
+            fits("하루 상세", dtexts(d), 968)
+            assertTrue("탁송이 없으면 탁송 줄도 없음", dtexts(d).none { "탁송" in it.text })
         }
         with(Store) { ctx.dayFixed = 0 }
-        open("day", "sum_day_nofix", 968, 2155).map { it.text.toString() }.let { t ->
-            assertTrue(t.none { it.startsWith("콜 순익") })
-            assertTrue("🚗 대리 1콜 · 매출 30,000 · 콜 순익 29,000" in t)
+        open("day", "sum_day_nofix", 968, 2155)
+        assertEquals(listOf("수입" to "30,000", "수수료" to "-1,000", "순익" to "29,000"), rows(detail(last!!)).take(3))
+    }
+
+    /** 퇴근 리포트도 같은 창을 쓴다: [계속 운행]은 닫기만, [퇴근]을 눌러야 콜 읽기가 꺼진다 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun clockOutReport() {
+        with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000; ctx.detectPaused = false }
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = System.currentTimeMillis(), origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 30_000))
+        open("home", "sum_clockout_home", 968, 2155)
+        val act = last!!; val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date())
+        fun report() = act.javaClass.getDeclaredMethod("showReport", String::class.java).apply { isAccessible = true }.invoke(act, today)
+            .let { shadowOf(android.os.Looper.getMainLooper()).idle(); org.robolectric.shadows.ShadowDialog.getLatestDialog() }
+        fun press(d: android.app.Dialog, s: String) { dtexts(d).last { it.text.toString() == s }.performClick(); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        report().let { d ->
+            assertTrue(d.isShowing)
+            assertTrue("좁은 화면에서도 끝까지 보이게 스크롤", all(d.window!!.decorView).any { it is android.widget.ScrollView })
+            assertTrue(dtexts(d).toString(), dtexts(d).any { "30,000" in it.text })
+            press(d, "계속 운행"); org.junit.Assert.assertFalse(d.isShowing)
         }
+        with(Store) { org.junit.Assert.assertFalse("계속 운행인데 꺼짐", ctx.detectPaused) }
+        report().let { d -> press(d, "퇴근"); org.junit.Assert.assertFalse(d.isShowing) }
+        with(Store) { assertTrue("퇴근인데 안 꺼짐", ctx.detectPaused) }
     }
 
     // ---- 기사님: "고정비는 일을 하든 안하든 빼야되" ----
@@ -173,7 +251,7 @@ class SummaryTest {
     private fun cells(a: MainActivity): Map<Int, String> = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount == 3 && it.getChildAt(2) is FitRow }
         .associate { (it.getChildAt(0) as TextView).text.toString().toInt() to ((it.getChildAt(2) as ViewGroup).getChildAt(0) as TextView).text.toString().trim() }
     /** 합계 칸의 큰 글씨 순익 */
-    private fun monthNet(a: MainActivity): Int = texts(a).last { it.text.toString() == "순익" }.let { num(((it.parent as ViewGroup).getChildAt(1) as TextView).text.toString()) }
+    private fun monthNet(a: MainActivity): Int = texts(a).last { it.text.toString() == "순익" }.let { num(all((it.parent as ViewGroup).getChildAt(1)).filterIsInstance<TextView>().single().text.toString()) }
 
     @Test fun restDaysPayFixedCost() {
         val prev = seedRest(); val days = prev.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -193,12 +271,13 @@ class SummaryTest {
         // 칸을 다 더하면 월 순익과 1원도 안 틀린다
         assertEquals(200_000 - 76_800 - 6_000 * days - 3_000, monthNet(a))
         assertEquals(monthNet(a), c.values.sumOf { num(it) })
-        assertTrue(texts(a).any { it.text.toString() == "콜 순익 200,000 − 고정비 ${w(76_800 + 6_000 * days + 3_000)} = 순익 ${w(monthNet(a))}" })
+        assertEquals(listOf("수입" to "200,000", "콜 순익" to "200,000", "일고정비 6,000×${days}일" to w(-6_000 * days), "월고정비" to "-60,000",
+            "카카오T 구독료" to "-8,900", "일레클 구독료" to "-7,900", "교통비" to "-3,000", "순익" to w(monthNet(a))), detail(a).let { d -> rows(d).also { d.dismiss() } })
         // 쉰 날을 눌러 들어가도 같은 금액
         all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount == 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text == "3" }.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(-6_000 - one, monthNet(a))
-        texts(a).map { it.text.toString() }.let { t -> assertTrue(t.toString(), "지출에 일고정비·월고정비·자전거 하루몫 ${w(6_000 + one)}원 포함" in t) }
+        assertEquals(listOf("수입" to "0", "일고정비" to "-6,000", "월고정비·자전거 하루몫" to w(-one), "순익" to w(-6_000 - one)), rows(detail(a)))
     }
 
     /** 목록 보기도 쉰 날까지 나오고, 다 더하면 월 순익 */
@@ -247,14 +326,5 @@ class SummaryTest {
         }
         assertEquals(2_477, dayShare(76_800, 1, 31)); assertEquals(2_490, dayShare(76_800, 31, 31)); assertEquals(2_560, dayShare(76_800, 30, 30))
         assertEquals(0, dayShare(0, 3, 30))
-    }
-
-    @Test fun calcWords() {
-        fun j(t: Triple<String, String, String>) = t.first + t.second + t.third
-        assertEquals("콜 순익 4,384,964 − 고정비 527,655 = 순익 3,857,309", j(netCalc(4_384_964, 527_655, "고정비(교통비 306,855 + 월 60,000 + 일 6,000×24일)")))
-        assertEquals("콜 순익 105,000 − 고정비 19,677 = 순익 85,323", j(netCalc(105_000, 19_677, "일고정비·월고정비 하루몫·교통비")))
-        assertEquals("콜 순익 50,000 − 고정비 542 = 순익 49,458", j(netCalc(50_000, 542, "자전거 하루몫")))
-        assertEquals("콜 순익 50,000 − 교통비·식비 12,000 = 순익 38,000", j(netCalc(50_000, 12_000, "교통비·식비")))
-        assertEquals("콜 순익 5,000 − 고정비 6,000 = 순익 -1,000", j(netCalc(5_000, 6_000, "일고정비")))
     }
 }
