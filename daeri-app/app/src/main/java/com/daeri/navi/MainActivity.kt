@@ -293,6 +293,7 @@ class MainActivity : Activity() {
         if (screen != Screen.CALL) viewCall = null
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
+        feeStartCache = null
         // 미리보기(화면 확인용): 퇴근 리포트만 그린다
         if (reportPreview) { root.addView(dailyReport(dayKey(System.currentTimeMillis()), {}, {})); return }
         when (screen) {
@@ -1489,19 +1490,26 @@ class MainActivity : Activity() {
         // 월 합계 (아래 고정)
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(6), dp(16), dp(6))
-        // 월고정비 + 일고정비 × (운행한 날 + 출근만 한 날)
+        // 월고정비 전부 + 일고정비 × 지나간 날 수 (일을 하든 안 하든 날마다 — 기사님 요청)
         val transitM = Store.transitMonthSum(this, ym)
-        val fixDays = (byDay.keys + Store.workDays(this).filter { it.startsWith(ym) }).size
+        val fixDays = monthKeys().count { feeDay(byDay[it].orEmpty(), it) }
         val foodM = Store.foodMonthSum(this, ym)
-        val fixed = monthFixed + bikeMonthly + dayFixed * fixDays + transitM + foodM
+        val started = ym >= feeStart().take(7)   // 기록을 시작하기 전 달은 월고정비도 안 뺌
+        val monthFee = if (started) monthFixed + bikeMonthly else 0
+        val fixed = monthFee + dayFixed * fixDays + transitM + foodM
         val note = listOfNotNull(
             transitM.takeIf { it > 0 }?.let { "교통비 ${won(it)}" },
             foodM.takeIf { it > 0 }?.let { "식비 ${won(it)}" },
-            monthFixed.takeIf { it > 0 }?.let { "월 ${won(it)}" },
-            *BikeApps.all.mapNotNull { b -> Store.bikeFee(this, b.name).takeIf { it > 0 }?.let { "${b.name} ${won(it)}" } }.toTypedArray(),
+            monthFixed.takeIf { it > 0 && started }?.let { "월 ${won(it)}" },
+            *BikeApps.all.mapNotNull { b -> Store.bikeFee(this, b.name).takeIf { it > 0 && started }?.let { "${b.name} ${won(it)}" } }.toTypedArray(),
             dayFixed.takeIf { it > 0 && fixDays > 0 }?.let { "일 ${won(it)}×${fixDays}일" },
         ).joinToString(" + ")
-        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFixed + bikeMonthly + dayFixed * fixDays > 0) "고정비($note)" else note.replace(Regex(""" [\d,]+"""), "").replace(" + ", "·")))
+        footer.addView(summaryBlock("${logMonth.get(Calendar.MONTH) + 1}월 합계", monthTrips, fixed = fixed, fixedLabel = if (monthFee + dayFixed * fixDays > 0) "고정비($note)" else note.replace(Regex(""" [\d,]+"""), "").replace(" + ", "·")))
+    }
+
+    /** 보고 있는 달의 날짜들 "yyyy-MM-01" ~ 말일 */
+    private fun monthKeys(): List<String> = ymFmt.format(logMonth.time).let { ym ->
+        (1..java.time.YearMonth.parse(ym).lengthOfMonth()).map { "%s-%02d".format(ym, it) }
     }
 
     private fun renderCalendar(byDay: Map<String, List<Store.Trip>>) {
@@ -1525,7 +1533,8 @@ class MainActivity : Activity() {
         val allCells = ArrayList<View>()
         for (i in 0 until cells) {
             if (i % 7 == 0) {
-                rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                // 기준선 맞춤을 끄지 않으면 칸 너비가 정해지기 전에 한 번 더 재면서 금액 글씨(FitRow)가 괜히 작아진다
+                rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
                 grid.addView(rowView)
             }
             val d = i - firstDow + 1
@@ -1545,8 +1554,16 @@ class MainActivity : Activity() {
                     if (key == todayKey) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
                 }, LinearLayout.LayoutParams(dp(30), dp(30)))
                 val list = byDay[key].orEmpty()
-                cell.addView(text(if (list.isNotEmpty()) "${list.size}콜" else " ", 11f, white).apply { gravity = Gravity.CENTER; includeFontPadding = false })
-                cell.addView(text(if (list.isNotEmpty()) won(list.sumOf { it.net } - dayFix(list)) else " ", 11f, blue).apply { gravity = Gravity.CENTER; includeFontPadding = false })
+                // 콜 없는 날은 자리만 (숨김) — 금액 줄 높이가 옆 칸과 같게
+                cell.addView(text("${list.size}콜", 11f, white).apply { gravity = Gravity.CENTER; includeFontPadding = false; if (list.isEmpty()) visibility = View.INVISIBLE })
+                // 콜이 없어도 나간 돈(고정비·교통비·식비)이 있으면 마이너스로 (빨강)
+                val fix = dayFix(list, key)
+                val net = list.sumOf { it.net } - fix
+                // 금액이 칸보다 넓으면(큰 글씨·마이너스) 글씨를 줄여 끝자리가 안 잘리게
+                cell.addView(FitRow(this).apply {
+                    gravity = Gravity.CENTER
+                    addView(text(if (list.isNotEmpty() || fix > 0) won(net) else " ", 11f, if (net < 0) red else blue).apply { maxLines = 1; includeFontPadding = false })
+                })
                 cell.setOnClickListener { day = c2; go(Screen.DAY) }
             }
             rowView.addView(cell, LinearLayout.LayoutParams(0, dp(84), 1f))
@@ -1557,10 +1574,21 @@ class MainActivity : Activity() {
         grid.post {
             val extra = scroll.height - root.height
             val rows = cells / 7
-            // 반대로 합계 칸이 커서 달력이 넘치면 칸을 줄여 스크롤 없이 한 화면에 (최소 60)
+            // 반대로 합계 칸이 커서 달력이 넘치면 칸을 줄여 스크롤 없이 한 화면에 (최소 56, 글자가 크면 글자가 다 보일 만큼)
             if (scroll.height > 0 && (extra > dp(4) || extra < 0) && rows > 0) {
-                val h = (dp(84) + Math.floorDiv(extra, rows)).coerceIn(dp(60), dp(150))
+                val dayCells = allCells.mapNotNull { c -> (c as? LinearLayout)?.takeIf { it.childCount == 3 } }
+                // 칸이 낮아지면(6줄인 달·작은 화면) 날짜 동그라미를 줄여서 "N콜"과 금액이 잘리지 않게
+                val texts = dayCells.firstOrNull()?.let { it.paddingTop + it.paddingBottom + it.getChildAt(1).height + it.getChildAt(2).height } ?: 0
+                val h = (dp(84) + Math.floorDiv(extra, rows)).coerceAtLeast(maxOf(dp(56), texts + dp(20))).coerceAtMost(dp(150))
+                val circle = (h - texts).coerceIn(dp(20), dp(30))
                 allCells.forEach { c -> c.layoutParams = (c.layoutParams as LinearLayout.LayoutParams).apply { height = h } }
+                if (circle < dp(30)) dayCells.forEach { c ->
+                    (c.getChildAt(0) as TextView).apply {
+                        includeFontPadding = false
+                        if (circle < dp(24)) textSize = 13f
+                        layoutParams = LinearLayout.LayoutParams(circle, circle)
+                    }
+                }
                 grid.requestLayout()
             }
         }
@@ -1579,12 +1607,12 @@ class MainActivity : Activity() {
             background = rounded(cardBg, 14)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         }
-        val rows = byDay.toSortedMap().values.toList()
-        rows.forEachIndexed { idx, list ->
-            val t0 = list.first().time
-            val biz = Date(t0 - dayStartHour * 3600_000L)
+        // 콜이 없던 날도 고정비가 나갔으면 같이 보여줌 (줄을 다 더하면 달력·월 합계와 맞게)
+        val rows = monthKeys().map { it to byDay[it].orEmpty() }.filter { (k, l) -> l.isNotEmpty() || dayFix(l, k) > 0 }
+        rows.forEachIndexed { idx, (key, list) ->
+            val biz = dayKeyFmt.parse(key)!!
             val dow = Calendar.getInstance().apply { time = biz }.get(Calendar.DAY_OF_WEEK)
-            val inc = list.sumOf { it.income }; val exp = list.sumOf { it.expense } + dayFix(list)
+            val inc = list.sumOf { it.income }; val exp = list.sumOf { it.expense } + dayFix(list, key)
             fun cell(t: String, size: Float, color: Int, bold: Boolean = false, end: Boolean = false, w: Float) =
                 text(t, size, color, bold = bold).apply { maxLines = 1; if (end) gravity = Gravity.END } to LinearLayout.LayoutParams(0, WRAP_CONTENT, w)
             fun line(vararg cells: Pair<TextView, LinearLayout.LayoutParams>) = LinearLayout(this@MainActivity).apply {
@@ -1693,7 +1721,7 @@ class MainActivity : Activity() {
         val done = Store.trips(this).filter { it.confirmed && dayKey(it.time) == today }
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(16), dp(12), dp(16), dp(14))
-        footer.addView(summaryBlock("오늘 운행일지 합계", done, fixed = dayFix(done), fixedLabel = dayFixLabel(done)))
+        footer.addView(summaryBlock("오늘 운행일지 합계", done, fixed = dayFix(done, today), fixedLabel = dayFixLabel(done, today)))
     }
 
     // ---------------- 하루 기록 ----------------
@@ -2332,7 +2360,7 @@ class MainActivity : Activity() {
 
         root.addView(card().apply {
             addView(text("고정비", 16f, white, bold = true))
-            addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 운행일지 월 합계 지출에 들어가요\n일고정비: 프로그램 일비처럼 운행한 날마다 나가는 돈 → 그날 합계 지출에 들어가요", 12f, grey))
+            addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 월 합계에서 전부, 하루 합계에서 하루 몫만큼 빼요\n일고정비: 프로그램 일비처럼 날마다 나가는 돈 → 하루 합계에서 빼요\n둘 다 일을 하든 안 하든 날마다 빼요", 12f, grey))
             fun money(v: Int) = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; if (v > 0) setText(v.toString()) }
             val mf = money(monthFixed); val df = money(dayFixed)
             val bfs = BikeApps.all.map { it to money(Store.bikeFee(this@MainActivity, it.name)) }
@@ -2962,29 +2990,37 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 운행했거나 출근한 날 */
-    private fun workedDay(list: List<Store.Trip>, key: String?) = list.isNotEmpty() || (key != null && key in Store.workDays(this))
+    /** 처음 기록한 날(운행 또는 출근). 앱을 쓰기 전 날까지 고정비를 빼지 않게. 기록이 없으면 오늘 (render 할 때마다 새로 찾음) */
+    private var feeStartCache: String? = null
+    private fun feeStart(): String = feeStartCache ?: listOfNotNull(
+        Store.trips(this).filter { it.confirmed && it.time > 0 }.minOfOrNull { it.time }?.let { dayKey(it) },
+        Store.workDays(this).minOrNull(),
+        dayKey(System.currentTimeMillis()),
+    ).min().also { feeStartCache = it }
 
-    /** 월고정비의 하루 몫 = 월고정비 ÷ 그 달 날짜 수 (30일 달이면 ÷30) */
-    private fun monthShare(key: String?): Int {
-        val mf = monthFixed + bikeMonthly
-        if (mf <= 0 || key == null) return 0
-        val days = runCatching {
-            Calendar.getInstance().apply { time = dayKeyFmt.parse(key)!! }.getActualMaximum(Calendar.DAY_OF_MONTH)
-        }.getOrDefault(30)
-        return (mf + days / 2) / days
-    }
+    /**
+     * 고정비(일고정비 + 월고정비 하루 몫)를 빼는 날 = 처음 기록한 날부터 오늘까지 날마다.
+     * 기사님: "고정비는 일을 하든 안하든 빼야되" (12/10 "일 안해도 고정비는 계속 내는거야").
+     * 아직 안 온 날은 안 뺀다 (그날 콜을 미리 적어 둔 날은 뺀다)
+     */
+    private fun feeDay(list: List<Store.Trip>, key: String) =
+        list.isNotEmpty() || (key >= feeStart() && key <= dayKey(System.currentTimeMillis()))
 
-    /** 그날 운행과 따로 나가는 돈: 일고정비 + 월고정비 하루 몫(운행·출근한 날) + 교통비(버스·택시 등) */
-    private fun dayFix(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) =
-        (if (workedDay(list, key)) dayFixed + monthShare(key) else 0) + (key?.let { Store.transitSum(this, it) + Store.foodSum(this, it) } ?: 0)
+    /** 월고정비·자전거 구독료의 그날 몫 */
+    private fun monthShare(key: String): Int = runCatching {
+        dayShare(monthFixed + bikeMonthly, key.substring(8).toInt(), java.time.YearMonth.parse(key.take(7)).lengthOfMonth())
+    }.getOrDefault(0)
+
+    /** 그날 운행과 따로 나가는 돈: 일고정비 + 월고정비 하루 몫 + 교통비(버스·택시 등) + 식비 */
+    private fun dayFix(list: List<Store.Trip>, key: String) =
+        (if (feeDay(list, key)) dayFixed + monthShare(key) else 0) + Store.transitSum(this, key) + Store.foodSum(this, key)
 
     /** "지출에 ○○ N원 포함" 의 ○○ */
-    private fun dayFixLabel(list: List<Store.Trip>, key: String? = list.firstOrNull()?.let { dayKey(it.time) }) = listOfNotNull(
-        "일고정비".takeIf { workedDay(list, key) && dayFixed > 0 },
-        (if (bikeMonthly > 0 && monthFixed > 0) "월고정비·자전거 하루몫" else if (bikeMonthly > 0) "자전거 하루몫" else "월고정비 하루몫").takeIf { workedDay(list, key) && monthShare(key) > 0 },
-        "교통비".takeIf { key != null && Store.transitSum(this, key) > 0 },
-        "식비".takeIf { key != null && Store.foodSum(this, key) > 0 },
+    private fun dayFixLabel(list: List<Store.Trip>, key: String) = listOfNotNull(
+        "일고정비".takeIf { dayFixed > 0 && feeDay(list, key) },
+        (if (bikeMonthly > 0 && monthFixed > 0) "월고정비·자전거 하루몫" else if (bikeMonthly > 0) "자전거 하루몫" else "월고정비 하루몫").takeIf { monthShare(key) > 0 && feeDay(list, key) },
+        "교통비".takeIf { Store.transitSum(this, key) > 0 },
+        "식비".takeIf { Store.foodSum(this, key) > 0 },
     ).joinToString("·").ifEmpty { "일고정비" }
 
     private val transitModes = listOf("버스", "지하철", "시외버스", "기차", "택시", "킥보드", "기타")
@@ -3114,34 +3150,40 @@ class MainActivity : Activity() {
             })
         })
         addView(totalsRow(list.sumOf { it.income }, list.sumOf { it.expense } + fixed))
-        // 대리 / 탁송 따로: 몇 콜 · 매출 · 순익(콜별 수수료·보험료·톨비·원천징수만 뺀 금액 — 고정비·교통비는 나눌 수 없어 안 뺌)
+        // 한 줄 글자: 금액이 길거나 폰 글씨가 커서 넘치면 글씨를 조금 줄여 숫자가 안 잘리게
+        fun fit(vararg v: View) = FitRow(this@MainActivity).apply { v.forEach { addView(it) } }
+        // 대리 / 탁송 따로: 몇 콜 · 매출 · 콜 순익(콜별 수수료·보험료·톨비·원천징수만 뺀 금액 — 고정비·교통비는 나눌 수 없어 안 뺌)
+        // 위의 '순익'(고정비까지 뺀 금액)과 다른 금액이라 이름도 다르게 (기사님: 탁송 순익 + 대리 순익이 왜 위 순익과 달라?)
         if (list.isNotEmpty()) {
             val (tak, dae) = list.partition { it.isTakson }
             fun line(icon: String, name: String, l: List<Store.Trip>, color: Int) =
-                text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }
+                text("$icon $name ${l.size}콜 · 매출 ${won(l.sumOf { it.income })} · 콜 순익 ${won(l.sumOf { it.net })}", 13f, color, bold = true).apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }
+            val tl = line("🚚", "탁송", tak, 0xFFF5A623.toInt()); val dl = line("🚗", "대리", dae, white)
             // 넓은 화면(폴드 펼침)은 한 줄에 나란히, 좁은 화면은 두 줄
-            if (resources.configuration.screenWidthDp >= 560) addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
-                addView(line("🚗", "대리", dae, white).apply { setPadding(dp(24), dp(2), 0, 0) })
-            }) else {
-                addView(line("🚚", "탁송", tak, 0xFFF5A623.toInt()))
-                addView(line("🚗", "대리", dae, white))
-            }
+            if (resources.configuration.screenWidthDp >= 560) addView(fit(tl, dl.apply { setPadding(dp(24), dp(2), 0, 0) }))
+            else { addView(fit(tl)); addView(fit(dl)) }
         }
         // 지출 내역: 톨비·수수료·보험료·원천징수 합계 (0원인 건 빼고)
         if (list.isNotEmpty()) {
             // 실제 운행 시간 합계 (시작·종료를 둘 다 읽은 기록만)
             val dm = list.sumOf { it.driveMin }
-            if (dm > 0) addView(text("⏱ 실제 운행 ${dm / 60}시간 ${dm % 60}분 (${list.count { it.driveMin > 0 }}콜)" +
+            if (dm > 0) addView(fit(text("⏱ 실제 운행 ${dm / 60}시간 ${dm % 60}분 (${list.count { it.driveMin > 0 }}콜)" +
                 list.filter { it.driveMin > 0 }.let { l -> " · 시간당 ${won((l.sumOf { it.net } * 60L / l.sumOf { it.driveMin }).toInt())}원" }, 12f, 0xFF7FD4A0.toInt())
-                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) })
+                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }))
             val parts = listOf("🛣 톨비" to list.sumOf { it.transport }, "수수료" to list.sumOf { it.commission },
                 "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax }).filter { it.second > 0 }
-            if (parts.isNotEmpty()) addView(text(parts.joinToString(" · ") { "${it.first} ${won(it.second)}" }, 12f, 0xFFE8A0A0.toInt())
-                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) })
+            if (parts.isNotEmpty()) addView(fit(text(parts.joinToString(" · ") { "${it.first} ${won(it.second)}" }, 12f, 0xFFE8A0A0.toInt())
+                .apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }))
         }
         fixedNote(fixed, fixedLabel)?.let { addView(it) }
+        // 콜 순익 − 고정비 = 위의 순익. 계산을 그대로 보여준다
+        if (fixed > 0 && list.isNotEmpty()) {
+            val (head, minus, tail) = netCalc(list.sumOf { it.net }, fixed, fixedLabel)
+            val s = android.text.SpannableString(head + minus + tail).apply {
+                setSpan(android.text.style.ForegroundColorSpan(0xFFE8A0A0.toInt()), head.length, head.length + minus.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            addView(fit(text(s, 13f, white, bold = true).apply { maxLines = 1; includeFontPadding = false; setPadding(0, dp(3), 0, 0) }))
+        }
     }
 
     /** "⏱ 운행 20:50 ~ 21:25 (35분)" — 대리 앱에서 읽은 실제 운행 시각. 모르면 null */
@@ -3272,19 +3314,26 @@ class FitRow(ctx: android.content.Context) : LinearLayout(ctx) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         if (w > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-            var need = 0
             val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            for (k in 0 until childCount) getChildAt(k).let { v ->
-                v.measure(free, free)
-                need += v.measuredWidth + ((v.layoutParams as? LayoutParams)?.let { it.leftMargin + it.rightMargin } ?: 0)
+            fun need(): Int {
+                var n = 0
+                for (k in 0 until childCount) getChildAt(k).let { v ->
+                    v.measure(free, free)
+                    n += v.measuredWidth + ((v.layoutParams as? LayoutParams)?.let { it.leftMargin + it.rightMargin } ?: 0)
+                }
+                return n
             }
-            if (need > w) {
-                val f = (w.toFloat() / need * 0.98f).coerceAtLeast(0.55f)
+            // 글자 폭은 픽셀로 반올림돼서 비율만큼 딱 줄지 않을 때가 있다 → 다 들어갈 때까지 되풀이 (원래의 55%까지만)
+            var n = need(); var total = 1f
+            while (n > w && total > 0.56f) {
+                val f = (w.toFloat() / n * 0.98f).coerceAtLeast(0.55f / total)
+                total *= f
                 for (k in 0 until childCount) (getChildAt(k) as? android.widget.TextView)?.let { t ->
                     t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.textSize * f)
                     t.setPadding((t.paddingLeft * f).toInt(), t.paddingTop, (t.paddingRight * f).toInt(), t.paddingBottom)
                     (t.layoutParams as? LayoutParams)?.let { lp -> lp.leftMargin = (lp.leftMargin * f).toInt() }
                 }
+                n = need()
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -3296,4 +3345,21 @@ internal fun gapText(from: Long, to: Long): String? {
     val m = to / 60_000 - from / 60_000   // 화면에 보이는 시:분끼리 뺀 값과 같게
     if (m < 1) return null
     return "다음 콜까지 " + listOf(if (m >= 60) "${m / 60}시간" else "", if (m % 60 > 0) "${m % 60}분" else "").filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+/**
+ * 합계 맨 아래 계산 줄을 세 토막으로: "콜 순익 4,384,964 " + "− 고정비 527,655" + " = 순익 3,857,309".
+ * [label] 에 고정비가 들어 있으면 "고정비", 교통비·식비뿐이면 그 이름 그대로 적는다
+ */
+internal fun netCalc(callNet: Int, fixed: Int, label: String): Triple<String, String, String> {
+    fun w(n: Int) = String.format(Locale.KOREA, "%,d", n)
+    val name = if ("고정비" in label || "하루몫" in label) "고정비" else label
+    return Triple("콜 순익 ${w(callNet)} ", "− $name ${w(fixed)}", " = 순익 ${w(callNet - fixed)}")
+}
+
+/** 월고정비 [monthly]원 가운데 [day]일에 뺄 몫 ([days]일인 달). 한 달 치를 다 더하면 [monthly]와 1원도 안 틀리게 반올림 차이는 말일에 더한다 */
+internal fun dayShare(monthly: Int, day: Int, days: Int): Int {
+    if (monthly <= 0) return 0
+    val one = (monthly + days / 2) / days
+    return if (day < days) one else (monthly - one * (days - 1)).coerceAtLeast(0)
 }
