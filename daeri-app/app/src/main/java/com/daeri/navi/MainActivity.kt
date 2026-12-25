@@ -964,7 +964,8 @@ class MainActivity : Activity() {
     private fun originAtCall(c: CallInfo, o: Geo.Pt): String = when {
         c.walkMin in 1..Route.WALK_LIMIT_MIN -> originInfo(c, o, null)
         // (예전 버전이 '🚗 차'로 저장해 둔 것은 쓰지 않고 대기위치로 다시 계산)
-        c.oInfoAtCall.isNotEmpty() && !c.oInfoAtCall.startsWith("🚗") -> c.oInfoAtCall
+        // (핀이 틀렸을 때 저장된 "약 235분 · 73.1km"가 핀을 바로잡은 뒤에도 남지 않게, 거리가 많이 다르면 다시 계산)
+        c.oInfoAtCall.isNotEmpty() && !c.oInfoAtCall.startsWith("🚗") && Route.sameDistance(c.oInfoAtCall, if (c.recvLat != 0.0) Route.straightKm(Geo.Pt(c.recvLat, c.recvLng, "", ""), o) else null) -> c.oInfoAtCall
         c.recvLat != 0.0 -> originInfo(c, o, Geo.Pt(c.recvLat, c.recvLng, "", ""))
         else -> originInfo(c, o, null)
     }
@@ -1106,13 +1107,10 @@ class MainActivity : Activity() {
         web.loadUrl("https://$host/assets/map.html?dark=" + (if (dark) "1" else "0") + kakaoJsKey.takeIf { it.isNotBlank() }?.let { "&kakao=" + Uri.encode(it) }.orEmpty())
         Thread {
             // 출발·도착을 동시에 찾는다 (전에 찾은 주소는 저장된 위치로 바로)
-            var dRes: Geo.Pt? = null
+            // (콜카드의 "약 6분 운행"과 핀 거리가 안 맞으면 틀린 쪽을 다시 찾는다)
             val t0 = System.currentTimeMillis()
             // 가게를 못 찾으면 그 동네 위치(대략)라도 핀을 찍는다 (기사님: 수원평동 스마트진단 — 카카오 검색에 없어 도착 핀이 안 나옴)
-            val dThread = Thread { dRes = runCatching { Geo.resolve(this, c.destQueries, near = c.atCall()) ?: Geo.resolve(this, c.destQueries, allowArea = true, near = c.atCall()) }.getOrNull() }.apply { start() }
-            val o = runCatching { Geo.resolve(this, c.originQueries, near = c.atCall()) ?: Geo.resolve(this, c.originQueries, allowArea = true, near = c.atCall()) }.getOrNull()
-            dThread.join()
-            val d = dRes
+            val (o, d) = Geo.resolvePair(this, c.originQueries, c.destQueries, c.atCall(), c.directMin)
             fun js(p: Geo.Pt?) = if (p == null) "null,null" else "${p.lat},${p.lng}"
             // 못 찾았으면 이유(카카오 키 오류 등)를 지도에 글자로
             val why = if (o == null || d == null) Geo.errorSince(t0).replace("\\", "").replace("'", "") else ""
@@ -2561,8 +2559,7 @@ class MainActivity : Activity() {
         big.setOnClickListener(again); small.setOnClickListener(again)
         Loc.current(this) { here ->
             Thread {
-                val o = Geo.resolve(this, c.originQueries, near = c.atCall())
-                val d = Geo.resolve(this, c.destQueries, near = c.atCall())
+                val (o, d) = Geo.resolvePair(this, c.originQueries, c.destQueries, c.atCall(), c.directMin, allowArea = false)
                 val walkKm = if (here != null && o != null) Route.straightKm(here, o) else null
                 val drive1 = if (here != null && o != null) Route.drive(this, here, o) else null
                 val leg2 = if (o != null && d != null) Route.drive(this, o, d) else null

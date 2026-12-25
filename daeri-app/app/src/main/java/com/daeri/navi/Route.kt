@@ -127,6 +127,14 @@ object Route {
     fun atCallMin(label: String?): Int =
         label?.let { Regex("""약\s?(\d+)분""").find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
 
+    /** 콜 받을 때 저장해 둔 "🚌 약 235분 · 73.1km" 의 거리가 지금 핀까지의 직선거리 [straightKm]와 맞는지 (3km 넘게, 그리고 두 배 넘게 차이 나면 틀린 핀으로 계산한 것) */
+    fun sameDistance(label: String, straightKm: Double?): Boolean {
+        val km = Regex("""([\d.]+)\s*km""").find(label)?.groupValues?.get(1)?.toDoubleOrNull() ?: Regex("""(\d+)\s*m(?![a-z])""").find(label)?.groupValues?.get(1)?.toDoubleOrNull()?.div(1000)
+        if (km == null || straightKm == null) return true
+        val a = km / 1.3
+        return kotlin.math.abs(a - straightKm) <= 3.0 || maxOf(a, straightKm) <= 2 * minOf(a, straightKm)
+    }
+
     /** 걸어가기 먼 출발지: 대중교통 어림 시간 "🚌 약 N분 · 3.0km" (실제 시간표 아님) */
     fun transitLabel(straightKm: Double): String =
         "🚌 약 ${(transitSec(straightKm) + 59) / 60}분 · ${distText((straightKm * 1300).toInt())}"

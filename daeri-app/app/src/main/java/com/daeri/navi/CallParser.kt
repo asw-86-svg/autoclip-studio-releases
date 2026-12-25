@@ -71,6 +71,8 @@ data class CallInfo(
         // 콜마너는 '탁' 표시가 그림이라 글자로 안 읽힌다 → 주소에 톨비 안내(톨포·톨별·톨비)가 있으면 탁송
         // (대리는 손님 차라 톨비 얘기가 없음)
         listOf(originRaw, destRaw).any { a -> a.replace(" ", "").let { n -> "톨포" in n || "톨별" in n || "톨비" in n } }
+    /** 핀 두 개를 맞춰 볼 운행 시간(분). 경유·왕복 콜은 곧장 가는 시간이 아니라서 0 */
+    val directMin: Int get() = if (roundTrip || via.isNotBlank()) 0 else driveMin
     val originDisplay: String get() = originQueries.firstOrNull() ?: originRaw
     val destDisplay: String get() = destQueries.firstOrNull() ?: destRaw
 
@@ -123,6 +125,20 @@ object CallParser {
     // "한강로2가", "을지로3가", "종로5가" 는 도로명 주소가 아니라 동 이름 → 숫자 뒤에 '가'가 바로 붙으면 도로 번호로 보지 않는다
     private val ROAD = Regex("""((?<![0-9])[0-9]{0,2}[가-힣][가-힣A-Za-z0-9]*(?:로|길))\s?(\d+(?:-\d+)?)(?![0-9가])""")
     private val JIBUN = Regex("""([가-힣][가-힣0-9]*(?:동|리|가))\s?(\d+(?:-\d+)?)""")
+    /**
+     * 진짜 '동·리·가 + 번지'인지. "영통동 호텔발리 2"의 '호텔발리 2'는 번지가 아니라 가게 이름이다:
+     * 동 다음에는 리가 오지 않고, '…가'는 숫자가 있어야(종로6가) 동네, 숫자 뒤에 호점·층이 붙으면 번지가 아니다
+     */
+    internal fun jibun(s: String): MatchResult? = JIBUN.findAll(s).firstOrNull { m ->
+        val dong = m.groupValues[1]
+        val prev = s.substring(0, m.range.first).trim().split(" ").lastOrNull().orEmpty()
+        when {
+            Regex("""^\s*(호점|층|번\s*출구|관(?![가-힣])|단지|차(?![가-힣]))""").containsMatchIn(s.substring(m.range.last + 1)) -> false
+            dong.endsWith("리") && prev != "안동" && Regex("""[가-힣]\d?동$""").containsMatchIn(prev) -> false
+            dong.endsWith("가") && !Regex("""\d가$""").containsMatchIn(dong) -> false
+            else -> true
+        }
+    }
     private val PRICE = Regex("""^\d{1,3}(,\d{3})+\s*원?$""")
 
     internal fun norm(s: String) = s.replace(Regex("""\s+"""), "")
@@ -845,12 +861,12 @@ object CallParser {
                         out += "${regionTokens.joinToString(" ")} ${m.groupValues[1]} ${trimZero(m.groupValues[2])}".trim()
                     }
                 }
-                JIBUN.find(clean)?.let { m ->
+                jibun(clean)?.let { m ->
                     val pre = regionBefore(clean, m.range.first)
                     val dong = m.groupValues[1]; val num = trimZero(m.groupValues[2])
                     // "부천 삼정동 366-1" 처럼 동 이름 앞에 '시'를 뺀 도시 이름이 있으면 그걸 붙여서 먼저 (삼정동은 여러 도시에 있음)
                     val shortCity = clean.substring(0, m.range.first).trim().split(" ").lastOrNull()
-                        ?.takeIf { pre.isEmpty() && it.length in 2..3 && it.all { ch -> ch in '가'..'힣' } && !isRegionToken(it) }
+                        ?.takeIf { pre.isEmpty() && it.length in 2..3 && it.all { ch -> ch in '가'..'힣' } && !isRegionToken(it) && (it == "안동" || !it.endsWith("동")) }
                     // 없으면 앞 칸 "경기 부천시 삼정동)" 의 시·군·구
                     val cityTok = regionTokens.filter { t -> Regex("""(시|군|구)$""").containsMatchIn(t) }.joinToString(" ")
                     when {
@@ -867,7 +883,7 @@ object CallParser {
                         else -> clean
                     }
                     // "인천 영종구 중산동)영종도하늘도시KCC": 건물 이름은 동 이름까지 붙이면 카카오가 못 찾는 일이 있다 → 동을 뺀 "인천 영종구 영종도하늘도시KCC" 도
-                    if (region.isNotEmpty() && clean.split(" ").none(::isRegionToken) && ROAD.find(clean) == null && JIBUN.find(clean) == null) {
+                    if (region.isNotEmpty() && clean.split(" ").none(::isRegionToken) && ROAD.find(clean) == null && jibun(clean) == null) {
                         val noDong = region.split(" ").filterNot { Regex("""[가-힣0-9](동|읍|면|리|가)$""").containsMatchIn(it) }.joinToString(" ")
                         if (noDong.isNotEmpty() && noDong != region) loose += "$noDong $clean"
                     }
@@ -875,12 +891,17 @@ object CallParser {
                 if (region.isNotEmpty()) loose += region
             }
         }
-        out += loose
+        for (l in loose) {
+            out += l
+            // "영통동 호텔발리 2", "…호텔발리 2층", "권선동 투다리 3호점 2": 이름 뒤 숫자가 붙으면 카카오가 못 찾는다 → 숫자를 뺀 이름도 바로 다음 후보로
+            if (ROAD.find(l) == null && jibun(l) == null) generateSequence(l) { NAME_NUM.replace(it, "").takeIf { x -> x != it && x.contains(' ') } }.drop(1).take(2).forEach { out += it }
+        }
         // "인계동 무더위쉼터 NH농협은행문화로지점": 카카오가 붙인 안내(무더위쉼터 등) 때문에 통째로는 못 찾는다
         // → 동네 이름 + 앞 낱말을 뺀 이름, 동네 이름 + 마지막 이름도 후보로 (뒤쪽에, 앞 후보를 못 찾았을 때만 쓰임)
         for (l in loose.toList()) {
-            if (ROAD.find(l) != null || JIBUN.find(l) != null) continue
-            val toks = l.split(" ").filter { it.isNotBlank() }
+            if (ROAD.find(l) != null || jibun(l) != null) continue
+            // 끝 낱말이 숫자뿐이면("2", "2층", "1번출구") 그것만으로는 장소가 아니다 ("망포동 2"가 되면 동네 한가운데로 찍힘) → 빼고 앞 이름으로
+            val toks = l.split(" ").filter { it.isNotBlank() }.let { t -> t.dropLastWhile { NUM_TAIL.matches(it) }.also { x -> if (x.size < t.size && x.size >= 2 && !isDongName(x.last()) && !isRegionToken(x.last())) out += x.joinToString(" ") } }
             // "충남 천안 서북구 쌍용동 …": 시·도 바로 뒤 '천안'(시를 뺀 도시 이름)도 동네 이름으로 본다
             val pre = toks.withIndex().takeWhile { (i, t) -> isRegionToken(t) || t in PROVINCES || isDongName(t) ||
                 (i > 0 && toks[i - 1] in PROVINCES && Regex("""^[가-힣]{2,3}$""").matches(t)) }.map { it.value }
@@ -894,6 +915,10 @@ object CallParser {
         }
         return out.map { it.replace(Regex("""\s+"""), " ").trim() }.filter { it.length >= 2 }.distinct()
     }
+
+    private val NUM_TAIL = Regex("""^\d{1,4}(?:-\d+)?(?:층|호|호실|호점|관|번|동|차|번?출구|번?게이트|주차장)?$""")
+    /** 가게 이름 끝에 붙은 숫자: " 2", " 2층", " 3호점", "발리2" ("GS25"처럼 영문 뒤 숫자는 이름) */
+    private val NAME_NUM = Regex("""(?:\s+|(?<=[가-힣]))\d{1,4}\s*(?:층|호|호실|호점|관|번)?$""")
 
     private fun preclean(raw: String): String {
         // 카카오 "…오목천동 주소확인필요 제휴 | 약 24분 운행" → "주소확인필요" 앞까지만 주소로

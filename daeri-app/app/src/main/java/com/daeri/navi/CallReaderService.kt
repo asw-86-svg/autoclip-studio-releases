@@ -544,8 +544,7 @@ class CallReaderService : AccessibilityService() {
     private fun saveRecvLoc(call: CallInfo) {
         // 콜 상세를 열면 바로 핀이 찍히도록 출발·도착 위치를 미리 찾아 둔다 (찾은 위치는 저장됨)
         bg.post {
-            val o0 = runCatching { Geo.resolve(this, call.originQueries) }.getOrNull()
-            runCatching { Geo.resolve(this, call.destQueries) }
+            val o0 = runCatching { Geo.resolvePair(this, call.originQueries, call.destQueries, Loc.lastPt(this), call.directMin, allowArea = false).first }.getOrNull()
             // 로지 "탑동434-1/톨포>도이치오토월드>" 처럼 안내 글 없이 '>' 로만 붙은 곳: 출발지에서 500m 넘게 떨어져 있으면 경유지
             if (call.via.isEmpty() && o0 != null) runCatching {
                 val vias = CallParser.arrowSegments(call.originRaw).filter { seg ->
@@ -566,7 +565,7 @@ class CallReaderService : AccessibilityService() {
                 val area = runCatching { Geo.areaName(this, here.lat, here.lng) }.getOrDefault("")
                 Store.setRecvLoc(this, call.key, area, here.lat, here.lng)
                 // 콜 포인트: 받은 곳 + 출발지(손님 위치) 동네
-                val o = runCatching { Geo.resolve(this, call.originQueries, allowArea = true) }.getOrNull()
+                val o = runCatching { Geo.resolvePair(this, call.originQueries, call.destQueries, Geo.Pt(here.lat, here.lng, "", ""), call.directMin).first }.getOrNull()
                 // 콜 받을 때 시간: 대기위치 → 출발지 (콜카드에 도보 시간이 있으면 그걸 씀), 출발지 → 도착지 (콜카드에 운행 시간이 있으면 그걸 씀)
                 runCatching {
                     val d = runCatching { Geo.resolve(this, call.destQueries) }.getOrNull()
@@ -663,7 +662,7 @@ class CallReaderService : AccessibilityService() {
                 val from = if (saved != null && saved.recvLat != 0.0) Geo.Pt(saved.recvLat, saved.recvLng, "", "") else here
                 val savedDriveSec = Route.atCallMin(saved?.dInfoAtCall) * 60
                 // 1줄: 출발지까지 — 콜카드에 "도보 1.0km / 약 16분"이 있으면 그대로
-                val o = if (call.walkMin > 0) null else Geo.resolve(this, call.originQueries, allowArea = true)
+                val o = if (call.walkMin > 0) null else if (call.directMin > 0) Geo.resolvePair(this, call.originQueries, call.destQueries, from, call.directMin).first else Geo.resolve(this, call.originQueries, allowArea = true)
                 when {
                     call.walkMin in 1..Route.WALK_LIMIT_MIN -> lines += "출 - 🚶${call.walkMin}분"
                     call.walkMin > Route.WALK_LIMIT_MIN -> lines += "출 - 🚌약${(Route.transitSec(call.walkKm / 1.25) + 59) / 60}분"

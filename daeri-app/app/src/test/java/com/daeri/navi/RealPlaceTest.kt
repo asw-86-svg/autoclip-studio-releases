@@ -182,4 +182,52 @@ class RealPlaceTest {
         assertTrue("궁동 기준 → $gung", gung != null && "유성구" in gung.label)
         assertTrue("천안 기준 → $hong", hong != null && "천안" in hong.label)
     }
+
+    /** T맵대리 "영통동 호텔발리 2" (수원 영통에서 받음, 6분 운행) — 양주 장흥숲길이 아니라 영통동 발리호텔 */
+    @Test fun hotelBaliTrailingNumber() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        val near = Geo.Pt(37.2516, 127.0730, "", "")
+        for (raw in listOf("영통동 호텔발리 2", "영통동 호텔발리 2층", "영통동 호텔발리")) {
+            val p = Geo.resolve(app, CallParser.candidates(raw), near = near)
+            println("BALI $raw → $p")
+            assertTrue("$raw → $p", p != null && Geo.kmBetween(p, Geo.Pt(37.25155, 127.07649, "", "")) < 0.2)
+        }
+    }
+
+    /** 콜에 동네가 적혀 있으면 다른 도시의 같은 이름은 절대 쓰지 않는다 */
+    @Test fun neverOtherTown() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        val near = Geo.Pt(37.2516, 127.0730, "", "")
+        val bad = ArrayList<String>()
+        for ((raw, want) in listOf("권선동 투다리 3호점 2" to "권선동", "인계동 명가 2" to "인계동", "망포동 스타벅스 2" to "망포동", "영통동 별빛나라호프 2" to "영통동",
+            "영통동 중앙로 12" to "영통동", "권선동 가구거리 3" to "권선동", "오산 원동 롯데마트 1" to "오산", "봉담읍 상리 45" to "상리", "중동 스타벅스 2" to "수원")) {
+            val q = CallParser.candidates(raw)
+            val p = Geo.resolve(app, q, near = near) ?: Geo.resolve(app, q, allowArea = true, near = near)
+            val r = p?.let { region(it.lat, it.lng) } ?: "못 찾음"
+            println("TOWN $raw → $r [${p?.label}]")
+            if (want !in r) bad += "$raw → $r [${p?.label}]"
+        }
+        assertTrue("다른 동네:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    /** "약 6분 운행"인데 출발지 핀이 55km 떨어진 곳이면 도착지 근처에서 다시 찾는다 */
+    @Test fun driveMinutesCheck() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        val near = Geo.Pt(37.2516, 127.0730, "", "")
+        val oq = CallParser.candidates("영통동 호텔발리 2"); val dq = CallParser.candidates("수원시 영통구 매탄동 GS25매탄공단점")
+        val d = Geo.resolve(app, dq, near = near)!!
+        val wrong = Geo.Pt(37.7486, 126.9583, "장흥숲길 2코스", "호텔발리 2")
+        val (o2, d2) = Geo.checkPair(app, oq, dq, wrong, d, near, 6)
+        println("PAIR $o2 / $d2")
+        assertTrue("출발 → $o2", o2 != null && Geo.kmBetween(o2, Geo.Pt(37.25155, 127.07649, "", "")) < 0.2)
+        assertTrue("도착은 그대로", d2 == d)
+        // 거리가 맞으면 건드리지 않는다
+        assertTrue(Geo.checkPair(app, oq, dq, o2, d, near, 6) == (o2 to d))
+        // 동네 이름도 없이 찾은 핀이 말이 안 되게 멀고 다시 찾아도 없으면 찍지 않는다
+        val (o3, _) = Geo.checkPair(app, listOf("없는가게이름ㅋㅋ"), dq, wrong, d, near, 6)
+        assertTrue("$o3", o3 == null)
+    }
 }

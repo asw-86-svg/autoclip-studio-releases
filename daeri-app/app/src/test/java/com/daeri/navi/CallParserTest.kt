@@ -1,6 +1,7 @@
 package com.daeri.navi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -767,5 +768,26 @@ class CallParserTest {
         assertEquals("다음 콜까지 2시간", gapText(0, 120 * m))
         assertEquals("다음 콜까지 7분", gapText(59_000, 7 * m + 1000))
         assertEquals(null, gapText(0, 30_000))
+    }
+
+    /** 가게 이름 뒤 숫자는 번지가 아니다 ("영통동 호텔발리 2" → '호텔발리' 리 2번지로 읽어 양주로 갔음). 진짜 번지는 그대로 */
+    @Test fun trailingNumberIsNotLot() {
+        val q = CallParser.candidates("영통동 호텔발리 2")
+        assertEquals(listOf("영통동 호텔발리 2", "영통동 호텔발리"), q)
+        assertTrue(CallParser.candidates("망포동 스타벅스 2").toString(), CallParser.candidates("망포동 스타벅스 2").none { it == "망포동 2" })
+        assertTrue("권선동 투다리" in CallParser.candidates("권선동 투다리 3호점 2"))
+        assertEquals("수원시 영통구 망포동 382-3", CallParser.candidates("수원시 영통구 망포동 382-3").first())
+        assertEquals("금남면 신촌리 123", CallParser.candidates("금남면 신촌리 123").first())
+        assertTrue(CallParser.candidates("안동 옥동 123").toString(), "안동 옥동 123" in CallParser.candidates("안동 옥동 123"))
+        assertNull(CallParser.jibun("영통동 호텔발리 2")); assertNull(CallParser.jibun("인계동 명가 2"))
+        assertNotNull(CallParser.jibun("종로6가 12")); assertNotNull(CallParser.jibun("고색동1191"))
+    }
+
+    /** 틀린 핀으로 저장된 "🚌 약 235분 · 73.1km"는 핀을 바로잡으면 다시 계산 */
+    @Test fun staleOriginInfo() {
+        assertFalse(Route.sameDistance("🚌 약 235분 · 73.1km", 0.4))
+        assertTrue(Route.sameDistance("🚌 약 25분 · 5.2km", 4.0))
+        assertTrue(Route.sameDistance("도보 400m(약6분)", 0.3))
+        assertTrue(Route.sameDistance("🚌 약 235분 · 73.1km", null))
     }
 }
