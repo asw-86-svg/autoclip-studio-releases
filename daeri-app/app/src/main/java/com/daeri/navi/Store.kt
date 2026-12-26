@@ -577,6 +577,11 @@ object Store {
         get() = p(this).getFloat("reachKm", 0.7f).toString().toDouble()
         set(v) = p(this).edit().putFloat("reachKm", v.coerceAtLeast(0.0).toFloat()).apply()
 
+    /** 콜 수요지도: 내 위치에서 반경 몇 km 만 볼지. 0 = 전체. 기본 3km (기사님: "너무 넓게 표시됨 반경 3km로 해줘") */
+    var Context.demandKm: Double
+        get() = p(this).getFloat("demandKm", 3f).toDouble()
+        set(v) = p(this).edit().putFloat("demandKm", v.coerceAtLeast(0.0).toFloat()).apply()
+
     /** 수수료율(%) — 입금액이 없는 콜의 수수료 자동 계산에 사용. 기본 20% */
     var Context.commissionRate: Int
         get() = p(this).getInt("commissionRate", 20)

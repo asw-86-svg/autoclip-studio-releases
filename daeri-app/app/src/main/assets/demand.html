@@ -66,16 +66,19 @@
   // 고른 동네를 앱에 알린다 → 지도 아래에 길찾기 버튼 (고른 게 없으면 '')
   function tell() { if (window.App && App.picked) App.picked(openId || ''); }
   function fitList() { var f = areas.filter(function (a) { return a[7]; }); return f.length ? f : areas; }
-  document.getElementById('here').onclick = function () { if (meLL && impl) impl.go(meLL[0], meLL[1], true); else if (window.App) App.noLoc(); };
+  // 내 위치 둘레 반경 (파란 테두리)
+  var ring = null;
+  function ringPx() { var e = document.getElementById('map'); return Math.min(e.clientWidth || 350, e.clientHeight || 350); }
+  document.getElementById('here').onclick = function () { if (meLL && impl) { if (ring) { ring[0] = meLL[0]; ring[1] = meLL[1]; impl.ring(true); } else impl.go(meLL[0], meLL[1], true); } else if (window.App) App.noLoc(); };
 
   function useLeaflet(note) {
     if (impl) return;
     var map = L.map('map', {zoomControl: false}).setView([36.5, 127.8], 7);
     L.control.zoom({position: 'topright'}).addTo(map);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' + (note ? ' · ' + note : '')}).addTo(map);
-    var layer = L.layerGroup().addTo(map), meOv = null;
+    var layer = L.layerGroup().addTo(map), meOv = null, ringOv = null;
     map.on('click', untap);
-    map.on('zoomend', function () { near(map.getZoom() >= 13); });
+    map.on('zoomend', function () { near(map.getZoom() >= 12); });
     impl = {
       set: function () {
         layer.clearLayers();
@@ -84,7 +87,14 @@
           L.marker([a[1], a[2]], {icon: icon, zIndexOffset: z(a) * 100}).addTo(layer);
         });
       },
-      go: function (lat, lng, close) { map.setView([lat, lng], close ? 13 : map.getZoom()); },
+      go: function (lat, lng, close) { map.setView([lat, lng], close ? Math.max(12, map.getZoom()) : map.getZoom()); },
+      ring: function (move) {
+        if (ringOv) { ringOv.remove(); ringOv = null; }
+        if (!ring) return;
+        ringOv = L.circle([ring[0], ring[1]], {radius: ring[2] * 1000, color: '#2F80ED', weight: 2, fillOpacity: .05, interactive: false}).addTo(map);
+        // 반경이 칸에 거의 꽉 차게 (배율이 두 배씩이라 끝이 조금 잘리는 것은 둔다)
+        if (move) map.setView([ring[0], ring[1]], Math.floor(Math.log2(156543 * Math.cos(ring[0] * Math.PI / 180) * ringPx() / (ring[2] * 2000)) + 0.15), {animate: false});
+      },
       fit: function () {
         var f = fitList();
         if (f.length == 1) map.setView([f[0][1], f[0][2]], 13);
@@ -115,9 +125,9 @@
         document.getElementById('zoom').style.display = 'flex';
         document.getElementById('zin').onclick = function () { map.setLevel(map.getLevel() - 1, {animate: true}); };
         document.getElementById('zout').onclick = function () { map.setLevel(map.getLevel() + 1, {animate: true}); };
-        km.event.addListener(map, 'zoom_changed', function () { near(map.getLevel() <= 6); });
+        km.event.addListener(map, 'zoom_changed', function () { near(map.getLevel() <= 7); });
         km.event.addListener(map, 'click', untap);
-        var objs = [], meOv = null;
+        var objs = [], meOv = null, ringOv = null;
         impl = {
           set: function () {
             objs.forEach(function (o) { o.setMap(null); }); objs = [];
@@ -126,7 +136,16 @@
               ov.setMap(map); objs.push(ov);
             });
           },
-          go: function (lat, lng, close) { if (close) map.setLevel(6); map.setCenter(new km.LatLng(lat, lng)); },
+          go: function (lat, lng, close) { if (close && map.getLevel() > 7) map.setLevel(7); map.setCenter(new km.LatLng(lat, lng)); },
+          ring: function (move) {
+            if (ringOv) { ringOv.setMap(null); ringOv = null; }
+            if (!ring) return;
+            var c = new km.LatLng(ring[0], ring[1]);
+            ringOv = new km.Circle({center: c, radius: ring[2] * 1000, strokeWeight: 2, strokeColor: '#2F80ED', strokeOpacity: .9, fillColor: '#2F80ED', fillOpacity: .05});
+            ringOv.setMap(map);
+            // 반경이 칸에 거의 꽉 차게: 카카오 배율은 1단계 = 1칸 0.25m, 한 단계마다 두 배 (끝이 조금 잘리는 것은 둔다)
+            if (move) { map.setLevel(Math.max(1, Math.min(14, Math.ceil(Math.log2(ring[2] * 2000 / ringPx() / 0.25) + 0.85)))); map.setCenter(c); }
+          },
           fit: function () {
             var f = fitList();
             if (f.length == 1) { map.setLevel(6); map.setCenter(new km.LatLng(f[0][1], f[0][2])); }
@@ -137,7 +156,9 @@
             if (meOv) meOv.setPosition(pos);
             else { meOv = new km.CustomOverlay({position: pos, content: '<div class="me"></div>', yAnchor: 0.5, zIndex: 500}); meOv.setMap(map); }
           },
-          center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; }
+          center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; },
+          // 화면에 보이는 범위 [남, 서, 북, 동] (확인용)
+          view: function () { var b = map.getBounds(), s = b.getSouthWest(), n = b.getNorthEast(); return [s.getLat(), s.getLng(), n.getLat(), n.getLng()]; }
         };
         ready();
       });
@@ -154,6 +175,8 @@
   function setMe(lat, lng, move) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (move) impl.go(lat, lng, true); }); }
   // 화면을 다시 그린 뒤에도 고른 동네의 말풍선을 그대로 (지도는 안 움직임)
   function keepArea(name) { run(function () { openId = name; impl.set(); tidy(); }); }
+  // 내 위치에서 반경 km 만 보기 (0 = 전체). move=true 면 지도도 그만큼으로
+  function around(lat, lng, km, move) { run(function () { ring = km > 0 ? [lat, lng, km] : null; impl.ring(move); tidy(); }); }
   // 목록에서 누른 동네를 지도에서 보기
   function showArea(name) { run(function () { var a = areas.filter(function (x) { return x[0] == name; })[0]; if (!a) return; openId = name; impl.set(); impl.go(a[1], a[2], true); tidy(); }); }
 

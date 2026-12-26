@@ -21,7 +21,10 @@ const JS = J ? J.js : "setAreas([['수원시 팔달구 인계동',37.265,127.032
   await p.waitForTimeout(3500);
   await p.screenshot({ path: OUT });
   const r = await p.evaluate(() => ({ kakao: !!(window.kakao && kakao.maps && kakao.maps.Map), areas: document.querySelectorAll('.ar').length, graded: document.querySelectorAll('.gS .dot').length }));
-  const box = await p.evaluate(() => { const d = document.querySelector('.gS .dot').getBoundingClientRect(); return [d.x + d.width / 2, d.y + d.height / 2]; });
+  // 반경 보기: 화면에 보이는 짧은 쪽 절반이 몇 km 인지 (반경 3km 면 3km 언저리여야 한다)
+  r.radius = await p.evaluate(() => { if (!ring || !impl.view) return 0; const v = impl.view();
+    return +(Math.min((v[2] - v[0]) * 111, (v[3] - v[1]) * 111 * Math.cos(v[0] * Math.PI / 180)) / 2).toFixed(2); });
+  const box = await p.evaluate(() => { const d = (document.querySelector('.gS .dot') || document.querySelector('.gA .dot') || document.querySelector('.ar .dot')).getBoundingClientRect(); return [d.x + d.width / 2, d.y + d.height / 2]; });
   r.inView = box[0] > 0 && box[1] > 0 && box[0] < p.viewportSize().width && box[1] < p.viewportSize().height;
   await p.evaluate(() => { window.App = { picked: n => { window._p = n; }, noLoc() {} }; });
   await p.mouse.click(box[0], box[1]);

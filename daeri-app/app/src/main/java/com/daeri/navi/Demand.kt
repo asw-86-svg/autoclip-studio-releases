@@ -28,6 +28,21 @@ object Demand {
         FRI("금요일", setOf(Calendar.FRIDAY)), SAT("토요일", setOf(Calendar.SATURDAY)), SUN("일요일", setOf(Calendar.SUNDAY));
     }
 
+    /** 지금 시각 (시험에서 바꿔 끼움) */
+    internal var clock: () -> Long = { System.currentTimeMillis() }
+    /** 지금 시간대 / 지금 요일 (새벽은 전날로) */
+    fun nowSlot(): Slot { val h = Calendar.getInstance().apply { timeInMillis = clock() }.get(Calendar.HOUR_OF_DAY); return Slot.values().first { it != Slot.ALL && it.has(h) } }
+    fun nowWeek(dayStart: Int): Week { val d = Calendar.getInstance().apply { timeInMillis = clock() - dayStart * 3600_000L }.get(Calendar.DAY_OF_WEEK); return Week.values().first { d in it.days } }
+
+    /**
+     * 지금 요일·시간에 맞춘 결과 (기사님: "현재 요일 시간 맞춰서"). 쌓인 콜이 적어 등급이 안 나오면 모든 요일 → 하루 전체로 넓힌다
+     * @param inside 보려는 범위(반경) 안의 동네인지
+     */
+    fun auto(all: List<CallPoints.Point>, takson: Boolean, dayStart: Int, reach: Double, inside: (Area) -> Boolean): Triple<Slot, Week, Result> {
+        val l = listOf(nowSlot() to nowWeek(dayStart), nowSlot() to Week.ALL, Slot.ALL to Week.ALL).asSequence().map { (s, w) -> Triple(s, w, of(all, takson, s, w, dayStart, reach)) }.toList()
+        return l.firstOrNull { it.third.graded.size >= MIN_AREAS && it.third.graded.any(inside) } ?: l.firstOrNull { it.third.graded.size >= MIN_AREAS } ?: l.last()
+    }
+
     /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0) */
     data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0) {
         /** "수원시 영통구 영통동" → "영통동" */
@@ -38,7 +53,8 @@ object Demand {
         val sub: String get() = listOfNotNull(fareText, peakText).joinToString(" · ")
         /** 지도 말풍선: 손님까지 거리도 */
         val more: String get() = listOfNotNull(fareText, if (km > 0) "손님까지 %.1fkm".format(km.coerceAtLeast(0.1)) else null, peakText).joinToString(" · ")
-        val city: String get() = name.trim().split(" ").dropLast(1).joinToString(" ")
+        /** "수원시 영통구". 세종은 구·군이 없어 동 이름만 저장되므로 자리로 알아본다 */
+        val city: String get() = name.trim().split(" ").dropLast(1).joinToString(" ").ifEmpty { if (lat in 36.40..36.75 && lng in 127.12..127.42) "세종시" else "" }
     }
     /** @param graded 등급 순서대로  @param few 콜이 모자라 등급을 안 매긴 동네  @param noPlace 동네를 몰라 뺀 콜 수  @param far 대리: 손님이 멀어서 뺀 콜 수 */
     data class Result(val graded: List<Area>, val few: List<Area>, val total: Int, val noPlace: Int, val from: Long, val to: Long, val far: Int = 0)

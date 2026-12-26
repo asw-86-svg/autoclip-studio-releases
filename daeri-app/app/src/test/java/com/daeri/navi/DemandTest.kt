@@ -30,7 +30,7 @@ class DemandTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private fun at(day: Int, h: Int, m: Int = 0) = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, day, h, m, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
     private var seq = 0
-    @org.junit.After fun hideShare() { Share.ready = false }
+    @org.junit.After fun hideShare() { Share.ready = false; Demand.clock = { System.currentTimeMillis() } }
     private fun pt(area: String, t: Long, fare: Int = 20000, takson: Boolean = false, wait: String = "수원시 영통구 영통동", lat: Double = 37.25, lng: Double = 127.07) =
         CallPoints.Point("$area 어딘가 ${seq++}|도착", t, 37.2516, 127.0730, wait, lat, lng, area, fare, "카카오대리", takson)
 
@@ -159,10 +159,10 @@ class DemandTest {
     )
     private fun waitFor(d: Dong, r: Random): Dong = if (r.nextInt(10) == 0) dongs[r.nextInt(9)] else
         dongs.sortedBy { Geo.kmBetween(Geo.Pt(it.lat, it.lng, "", ""), Geo.Pt(d.lat, d.lng, "", "")) }.let { it[if (r.nextInt(4) == 0) 1 else 0] }
-    private fun sample(): List<CallPoints.Point> {
+    private fun sample(times: Int = 1): List<CallPoints.Point> {
         val r = Random(7); val out = ArrayList<CallPoints.Point>()
-        for (d in dongs) for (k in 0 until d.daeri + d.takson) {
-            val tak = k >= d.daeri
+        for (d in dongs) for (k in 0 until (d.daeri + d.takson) * times) {
+            val tak = k >= d.daeri * times
             val h = if (tak) 8 + r.nextInt(10) else listOf(19, 20, 21, 21, 22, 22, 22, 23, 23, 23, 0, 0, 1, 2)[r.nextInt(14)]
             val w = waitFor(d, r)
             out += CallPoints.Point("${d.name} 어딘가 ${out.size}|도착", at(1 + r.nextInt(24), h, r.nextInt(60)), w.lat + r.nextGaussian() * 0.003, w.lng + r.nextGaussian() * 0.003, w.name,
@@ -229,15 +229,74 @@ class DemandTest {
         return (v as? ViewGroup)?.let { g -> (0 until g.childCount).any { tapOn(g.getChildAt(it), t) } } ?: false
     }
 
-    /** 동네를 누르면 길찾기 칸이 나오고, 지도앱을 누르면 지금 위치 → 콜이 가장 몰린 자리로 열린다. 가까우면 도보, 멀면 대중교통 */
-    @Test fun tapAreaOpensRoute() {
-        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample())
+    private fun demandScreen(here: Geo.Pt?, auto: Boolean = false, times: Int = 1): Pair<MainActivity, View> {
+        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample(times))
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
-        fun set(f: String, v: Any) = MainActivity::class.java.getDeclaredField(f).apply { isAccessible = true }.set(act, v)
-        set("memoHere", Geo.Pt(37.2655, 127.0325, "현재 위치", ""))   // 인계동
+        MainActivity::class.java.getDeclaredField("memoHere").apply { isAccessible = true }.set(act, here)
+        MainActivity::class.java.getDeclaredField("demandAuto").apply { isAccessible = true }.set(act, auto)
         MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
         MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
-        val root = act.window.decorView
+        return act to act.window.decorView
+    }
+    private fun rows(root: View) = texts(root).filter { Regex("""^[가-힣]+[동읍면]  """).containsMatchIn(it) }
+    private fun kms(root: View) = rows(root).map { r -> Regex("""  ([\d.]+)(km|m)( ·|$)""").find(r)!!.let { it.groupValues[1].toDouble() * if (it.groupValues[2] == "m") 0.001 else 1.0 } }
+
+    /** 처음에는 내 위치에서 반경 3km 안의 동네만 (기사님: "너무 넓게 표시됨 반경 3km로 해줘") */
+    @Test fun onlyWithin3km() {
+        val (_, root) = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""))
+        val near = rows(root); assertTrue("$near", near.any { it.startsWith("인계동") } && near.none { it.startsWith("반송동") })
+        assertTrue("${kms(root)}", kms(root).all { it <= 3.0 })
+        assertTrue(texts(root).any { it.startsWith("반경 3km") })
+        // 전체 보기로 바꾸면 먼 동네도
+        with(Store) { ctx.demandKm = 0.0 }
+        assertTrue(rows(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", "")).second).any { it.startsWith("반송동") })
+    }
+    /** 들어가면 지금 요일·시간이 골라져 있다 (기사님: "현재 요일 시간 맞춰서"). 새벽은 전날 요일로 */
+    @Test fun slotAndWeekFollowNow() {
+        fun now(d: Int, h: Int) { Demand.clock = { at(d, h, 30) } }
+        now(26, 17); assertEquals(Demand.Slot.DAY to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
+        now(26, 18); assertEquals(Demand.Slot.EVE, Demand.nowSlot())
+        now(27, 1); assertEquals(Demand.Slot.NIGHT to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))   // 토요일 밤 1시 반
+        now(27, 3); assertEquals(Demand.Slot.DAWN to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
+        now(27, 7); assertEquals(Demand.Slot.DAY to Demand.Week.SUN, Demand.nowSlot() to Demand.nowWeek(6))
+        now(23, 22); assertEquals(Demand.Slot.NIGHT to Demand.Week.MON_THU, Demand.nowSlot() to Demand.nowWeek(6))
+        // 화면: 고른 칸에 그대로 나온다
+        val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second)
+        assertTrue("$t", t.any { it.startsWith("밤 22~02시") } && t.any { it.startsWith("월~목") } && t.none { "쌓인 콜이 적어서" in it })
+    }
+    /** 지금 요일·시간에 콜이 모자라면 모든 요일 → 하루 전체로 넓히고 그렇다고 알려준다 */
+    @Test fun autoWidensWhenFewCalls() {
+        val dongs = listOf("가나동", "다라동", "마바동", "사아동", "자차동")
+        fun calls(days: List<Int>, h: Int) = dongs.flatMap { d -> days.flatMap { day -> List(2) { pt("수원시 x동", at(day, h, it * 20), wait = "수원시 $d") } } }
+        fun auto(l: List<CallPoints.Point>) = Demand.auto(l, false, 6, 0.0) { true }.let { it.first to it.second }
+        Demand.clock = { at(26, 19) }   // 토요일 저녁
+        assertEquals(Demand.Slot.EVE to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 19)))
+        assertEquals(Demand.Slot.EVE to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 19)))
+        assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 23)))
+        assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(emptyList()))
+        // 화면에도 한 줄로
+        Demand.clock = { at(26, 10) }   // 토요일 낮: 대리 콜이 거의 없다
+        val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second)
+        assertTrue("$t", t.any { it.startsWith("토요일 낮에 쌓인 콜이 적어서") })
+    }
+    /** 반경 안에 등급 난 곳이 없으면 가장 가까운 세 곳, 내 위치를 모르면 전체 */
+    @Test fun nothingNearShowsClosest() {
+        val far = demandScreen(Geo.Pt(37.40, 127.25, "현재 위치", "")).second
+        assertTrue("${texts(far)}", texts(far).any { "반경 3km 안에는 등급 난 동네가 없어요" in it })
+        assertEquals(3, rows(far).size); assertEquals(kms(far).sorted(), kms(far))
+        val unknown = demandScreen(null).second
+        assertTrue(rows(unknown).size > 5 && texts(unknown).any { "내 위치를 아직 몰라서 전체를" in it })
+    }
+    /** 세종은 구·군이 없어 동 이름만 저장된다 → "세종시"로 */
+    @Test fun sejongHasCityName() {
+        assertEquals("세종시", Demand.of(List(3) { pt("나성동", at(1 + it, 20), takson = true, lat = 36.487, lng = 127.258) }, true).graded[0].city)
+        assertEquals("", Demand.of(List(3) { pt("가나동", at(1 + it, 20), takson = true) }, true).graded[0].city)
+    }
+
+    /** 동네를 누르면 길찾기 칸이 나오고, 지도앱을 누르면 지금 위치 → 콜이 가장 몰린 자리로 열린다. 가까우면 도보, 멀면 대중교통 */
+    @Test fun tapAreaOpensRoute() {
+        with(Store) { ctx.demandKm = 0.0 }   // 멀리 있는 동네까지 보기
+        val (act, root) = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""))   // 인계동
         assertTrue(texts(root).none { "길찾기" in it })
         fun open(dong: String, app: String): String {
             assertTrue(tapOn(root, "$dong  ")); assertTrue(texts(root).any { it == "$dong 길찾기" })
@@ -248,11 +307,9 @@ class DemandTest {
         val far = open("반송동", "🚌네이버")
         assertTrue(far, far.startsWith("nmap://route/public?dlat=37.20") && "dlng=127.07" in far)
         // 가까운순: 내가 있는 인계동이 맨 위
-        fun rows() = texts(root).filter { Regex("""^[가-힣]+[동읍면]  .*(m|km) · """).containsMatchIn(it) }
         assertTrue(tapOn(root, "⇅ 등급순"))
-        val l = rows(); assertTrue("$l", l.size > 5 && l[0].startsWith("인계동"))
-        val km = l.map { r -> Regex("""  ([\d.]+)(km|m) ·""").find(r)!!.let { it.groupValues[1].toDouble() * if (it.groupValues[2] == "m") 0.001 else 1.0 } }
-        assertEquals(km.sorted(), km)
+        val l = rows(root); assertTrue("$l", l.size > 5 && l[0].startsWith("인계동"))
+        assertEquals(kms(root).sorted(), kms(root))
         assertTrue(texts(root).any { it == "반송동 길찾기" })   // 순서를 바꿔도 고른 동네는 그대로
     }
 
@@ -284,21 +341,23 @@ class DemandTest {
     }
 
     @Test fun demandPreview() {
-        shot("demand_daeri", false, 1152, 2496); shot("demand_takson", true, 1152, 2496)
-        shot("demand_long", false, 1152, 5200)
+        shot("demand_daeri", false, 1152, 2496); shot("demand_takson", true, 1152, 2496, all = true); shot("demand_takson3", true, 1152, 2496)
+        shot("demand_now", false, 1152, 2496, now = at(26, 22, 10), times = 8); shot("demand_nowtak", true, 1152, 2496, now = at(26, 17, 10), times = 4); shot("demand_widen", false, 1152, 2496, now = at(26, 10))
+        shot("demand_long", false, 1152, 5200, all = true)
         shot("demand_pick", false, 1152, 2496, pick = "수원시 팔달구 인계동"); shot("demand_near", false, 1152, 2496, pick = "수원시 영통구 망포동", near = true)
     }
     /** 펼친 화면 / 작은 화면 + 큰 글씨 */
     @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208)
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700, pick = "수원시 팔달구 인계동")
 
-    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false) {
+    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample())
+        with(Store) { ctx.demandKm = if (all) 0.0 else 3.0 }
+        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample(times))
         val out = File("build/screens").apply { mkdirs() }
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
         fun set(f: String, v: Any) = MainActivity::class.java.getDeclaredField(f).apply { isAccessible = true }.set(act, v)
-        set("demandTakson", tak); set("demandTogether", together); set("demandPick", pick); set("demandNear", near); set("memoHere", Geo.Pt(37.2570, 127.0420, "현재 위치", ""))
+        set("demandTakson", tak); set("demandTogether", together); set("demandPick", pick); set("demandNear", near); set("demandAuto", now > 0); if (now > 0) Demand.clock = { now }; set("memoHere", Geo.Pt(37.2570, 127.0420, "현재 위치", ""))
         MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
         MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
         val root = act.window.decorView
@@ -312,7 +371,7 @@ class DemandTest {
         val m = find(root) ?: error("지도 칸 없음"); val p = IntArray(2); m.getLocationInWindow(p)
         File("build/demand").mkdirs()
         File("build/demand/$name.json").writeText(org.json.JSONObject().put("x", p[0]).put("y", p[1]).put("w", m.width).put("h", m.height)
-            .put("js", Demand.js(Demand.of(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }, tak), tak, true) + "setMe(37.2570,127.0420,false);" + if (pick.isEmpty()) "" else "keepArea(${Demand.quote(pick)});").toString())
+            .put("js", Demand.js(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }.let { l -> if (now > 0) Demand.auto(l, tak, 6, 0.7) { Geo.kmBetween(Geo.Pt(37.2570, 127.0420, "", ""), Geo.Pt(it.lat, it.lng, "", "")) <= 3 }.third else Demand.of(l, tak) }, tak, all) + (if (all) "" else "around(37.2570,127.0420,3.0,true);") + "setMe(37.2570,127.0420,false);" + if (pick.isEmpty()) "" else "keepArea(${Demand.quote(pick)});").toString())
         assertTrue(m.width > 0 && m.height > 0)
     }
     private fun find(v: View): View? = if (v.tag == "demandMap") v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }

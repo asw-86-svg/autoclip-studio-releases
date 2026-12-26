@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.daeri.navi.MapLauncher.App
 import com.daeri.navi.MapLauncher.Mode
+import com.daeri.navi.Store.demandKm
 import com.daeri.navi.Store.bubbleKeepSec
 import com.daeri.navi.Store.bubbleMode
 import com.daeri.navi.Store.bubbleVibrate
@@ -474,7 +475,7 @@ class MainActivity : Activity() {
             addView(divider())
             addView(menuItem("📅", "운행일지", null) { logMonth = bizToday(); go(Screen.LOG) })
             addView(divider())
-            addView(menuItem("🗺", "콜 수요지도", null) { demandPick = ""; go(Screen.DEMAND) })
+            addView(menuItem("🗺", "콜 수요지도", null) { demandPick = ""; demandAuto = true; go(Screen.DEMAND) })
             addView(divider())
             addView(menuItem("📌", "내 지도 메모 (화장실·쪽문)", null) { go(Screen.MEMO) })
             addView(divider())
@@ -2912,6 +2913,8 @@ class MainActivity : Activity() {
     private var demandSlot = Demand.Slot.ALL
     private var demandWeek = Demand.Week.ALL
     private var demandShown = 10
+    /** 요일·시간을 지금에 맞춰 저절로 고른다. 손으로 고르면 꺼지고, 홈에서 다시 들어오면 켜진다 */
+    private var demandAuto = true
     /** 지도나 목록에서 고른 동네 (지도 아래에 길찾기 버튼이 나온다) */
     private var demandPick = ""
     /** 목록을 등급순 대신 내 위치에서 가까운 순으로 */
@@ -2995,17 +2998,26 @@ class MainActivity : Activity() {
             }.apply { textSize = 14f; minHeight = dp(42); minimumHeight = dp(42); background = rounded(innerBg, 12, line); setPadding(0, 0, 0, 0) }
             // 누구 콜로 볼지: 모임에 안 들어갔으면 [다 같이]가 모임 들어가기 화면으로 간다
             val who = listOf("내 콜만", if (group == null) "다 같이 (모임 들어가기)" else "다 같이 — ${group.name} ${group.members}명") + (if (group != null) listOf("모임 설정") else emptyList())
-            head.addView(row(listOfNotNull(
+            // 내 위치를 모르면 반경을 못 재니 전체를 보여준다
+            val here = memoHere ?: Loc.lastPt(this)
+            val around = here?.takeIf { demandKm > 0 }
+            fun km(a: Demand.Area) = here?.let { Geo.kmBetween(it, Geo.Pt(a.lat, a.lng, "", "")) }
+            // 요일·시간은 지금에 맞춘다 (손으로 고르기 전까지)
+            val nowSlot = Demand.nowSlot(); val nowWeek = Demand.nowWeek(dayStartHour)
+            val r = if (demandAuto) Demand.auto(pts, demandTakson, dayStartHour, reachKm) { around == null || km(it)!! <= demandKm }.let { (s, w, r) -> demandSlot = s; demandWeek = w; r }
+                else Demand.of(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm)
+            listOfNotNull(
+                drop(if (demandKm > 0) "반경 ${Demand.kmText(demandKm)}" else "거리 전체", demandKm == 0.0, listOf(1.0, 3.0, 5.0, 10.0, 20.0, 0.0), { if (it > 0) "내 위치에서 반경 ${Demand.kmText(it)}" else "전체 보기" }, demandKm) { demandKm = it },
                 if (!Share.ready) null else drop(if (demandTogether) "다 같이" else "내 콜만", !demandTogether, who, { it }, who[if (demandTogether) 1 else 0]) {
                     val i = who.indexOf(it)
                     if (i == 2 || (i == 1 && group == null)) root.post { go(Screen.SHARE) } else { demandTogether = i == 1; pts = load() }
                 },
-                drop(demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label }, demandSlot) { demandSlot = it },
-                drop(demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label }, demandWeek) { demandWeek = it },
-            )))
+                drop(demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label + if (it == nowSlot) " (지금)" else "" }, demandSlot) { demandSlot = it; demandAuto = false },
+                drop(demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label + if (it == nowWeek) " (오늘)" else "" }, demandWeek) { demandWeek = it; demandAuto = false },
+            ).let { l -> l.chunked(if (l.size > 3) 2 else 3) }.forEach { head.addView(row(it)) }
 
-            val r = Demand.of(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm)
-            js(Demand.js(r, demandTakson, fit))
+            js(Demand.js(r, demandTakson, fit && around == null))
+            js(if (around != null) "around(${around.lat},${around.lng},$demandKm,$fit);" else "around(0,0,0,false);")
             shown = r
             drawPick()
             if (demandPick.isNotEmpty()) js("keepArea(${Demand.quote(demandPick)});")
@@ -3017,31 +3029,38 @@ class MainActivity : Activity() {
                 return
             }
             val df = SimpleDateFormat("M.d", Locale.KOREA)
-            val here = memoHere ?: Loc.lastPt(this)
-            fun km(a: Demand.Area) = here?.let { Geo.kmBetween(it, Geo.Pt(a.lat, a.lng, "", "")) }
+            val graded = if (around == null) r.graded else r.graded.filter { km(it)!! <= demandKm }
+            val few = if (around == null) r.few else r.few.filter { km(it)!! <= demandKm }
             body.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), 0, 0)
                 addView(text(if (demandTakson) "탁송이 많이 나오는 동네" else "기다리기 좋은 동네", 16f, white, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 // 누를 때마다 등급순 ↔ 가까운순
-                if (r.graded.size > 1) addView(text(if (demandNear) "⇅ 가까운순" else "⇅ 등급순", 13f, if (demandNear) 0xFF7FB2FF.toInt() else grey, bold = true).apply {
+                if (graded.size > 1) addView(text(if (demandNear) "⇅ 가까운순" else "⇅ 등급순", 13f, if (demandNear) 0xFF7FB2FF.toInt() else grey, bold = true).apply {
                     maxLines = 1; gravity = Gravity.CENTER; background = rounded(innerBg, 10, line); setPadding(dp(10), dp(7), dp(10), dp(7))
                     setOnClickListener { if (here == null && !demandNear) toast("내 위치를 아직 몰라요 (위치 권한·GPS 확인)") else { demandNear = !demandNear; demandShown = 10; draw(false) } }
                 })
             })
-            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${r.total}콜 · 동네 ${r.graded.size + r.few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
+            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${(graded + few).sumOf { it.n }}콜 · 동네 ${graded.size + few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
+            // 지금 요일·시간으로는 콜이 모자라 넓혀서 보여줄 때
+            if (demandAuto && demandWeek != nowWeek) body.addView(text("${nowWeek.label} ${nowSlot.label.substringBefore(" ")}에 쌓인 콜이 적어서 ${if (demandSlot == nowSlot) "모든 요일로" else "모든 요일·시간으로"} 보여줘요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+            // 반경 안에 등급 난 곳이 없으면 가장 가까운 곳 셋을 대신 보여준다
+            val none = graded.isEmpty() && r.graded.isNotEmpty()
+            if (none) body.addView(text("반경 ${Demand.kmText(demandKm)} 안에는 등급 난 동네가 없어요. 가장 가까운 곳이에요.", 14f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
             if (r.graded.isNotEmpty()) body.addView(card(pad = 0).apply {
-                (if (demandNear && here != null) r.graded.sortedBy { km(it) } else r.graded).take(demandShown).forEachIndexed { i, a ->
+                (if (none) r.graded.sortedBy { km(it) }.take(3) else if (demandNear && here != null) graded.sortedBy { km(it) } else graded).take(demandShown).forEachIndexed { i, a ->
                     if (i > 0) addView(divider())
                     addView(demandRow(a, a.sub, km(a)) { onPick(a.name); js("showArea(${Demand.quote(a.name)});"); scroll.smoothScrollTo(0, 0) })
                 }
-                if (r.graded.size > demandShown) {
+                if (graded.size > demandShown) {
                     addView(divider())
-                    addView(text("더 보기 (${r.graded.size - demandShown}곳)", 15f, 0xFF7FB2FF.toInt(), bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); setOnClickListener { demandShown += 20; draw(false) } })
+                    addView(text("더 보기 (${graded.size - demandShown}곳)", 15f, 0xFF7FB2FF.toInt(), bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); setOnClickListener { demandShown += 20; draw(false) } })
                 }
             })
             val notes = ArrayList<String>()
+            if (demandKm > 0 && here == null) notes += "내 위치를 아직 몰라서 전체를 보여줘요."
+            if (around != null && r.graded.size >= Demand.MIN_AREAS) notes += "등급은 반경 밖까지 등급 난 ${r.graded.size}곳을 모두 견준 거예요."
             if (r.graded.size in 1 until Demand.MIN_AREAS) notes += "견줄 동네가 ${Demand.MIN_AREAS}곳은 있어야 등급이 나와요."
-            if (r.few.isNotEmpty()) notes += "콜이 적어 등급을 안 매긴 곳 ${r.few.size}곳은 지도에 작은 점으로 보여요."
+            if (few.isNotEmpty()) notes += "콜이 적어 등급을 안 매긴 곳 ${few.size}곳은 지도에 작은 점으로 보여요."
             if (r.noPlace > 0) notes += "위치를 모르는 콜 ${r.noPlace}개는 뺐어요."
             if (r.far > 0) notes += "손님이 직선 ${Demand.kmText(reachKm)}보다 먼 콜 ${r.far}개는 뺐어요. 거리는 설정에서 바꿔요."
             notes += if (!demandTakson) "등급 = 거기서 기다린 시간당 콜 수 × 평균 요금. 콜이 하나도 안 뜬 시간은 기록에 없어서 셈에 안 들어가요."
@@ -3064,8 +3083,8 @@ class MainActivity : Activity() {
         (memoHere ?: Loc.lastPt(this))?.let { js("setMe(${it.lat},${it.lng},false);") }
         Loc.current(this) { here -> if (here != null && demandWeb === web) {
             // 처음 알았거나 많이 움직였으면 거리도 다시
-            val far = (memoHere ?: Loc.lastPt(this))?.let { Geo.kmBetween(it, here) > 0.2 } ?: true
-            memoHere = here; js("setMe(${here.lat},${here.lng},false);"); if (far) draw(false)
+            val moved = (memoHere ?: Loc.lastPt(this))?.let { Geo.kmBetween(it, here) } ?: 999.0
+            memoHere = here; js("setMe(${here.lat},${here.lng},false);"); if (moved > 0.2) draw(moved > 1)
         } }
         // 전에 다른 도시로 잘못 저장된 출발지를 새 규칙으로 다시 찾는다 (한 번만, 화면을 보는 동안 뒤에서)
         Demand.fixPlaces(this, { n, all ->
@@ -3167,7 +3186,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(38), dp(38)))
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-            addView(text(android.text.SpannableString("${a.short}  " + (km?.let { "${farText(it)} · " } ?: "") + a.city).apply {
+            addView(text(android.text.SpannableString("${a.short}  " + listOf(km?.let(::farText).orEmpty(), a.city).filter { it.isNotEmpty() }.joinToString(" · ")).apply {
                 setSpan(android.text.style.RelativeSizeSpan(0.72f), a.short.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.ForegroundColorSpan(grey), a.short.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, a.short.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

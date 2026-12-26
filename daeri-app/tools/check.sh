@@ -50,6 +50,7 @@ node tools/map_check.js "$JS" "$OUT/map_kakao.png" > "$OUT/m_kakao.log" 2>&1 &
 VIA=1 node tools/map_check.js "$JS" "$OUT/map_via.png" > "$OUT/m_via.log" 2>&1 &
 node tools/memo_check.js "$JS" "$OUT/memo_kakao.png" > "$OUT/m_memo.log" 2>&1 &
 node tools/demand_check.js "$JS" "$OUT/demand_kakao.png" app/build/demand/demand_takson.json > "$OUT/m_dem.log" 2>&1 &
+node tools/demand_check.js "$JS" "$OUT/demand_near.png" app/build/demand/demand_now.json > "$OUT/m_dem3.log" 2>&1 &
 wait
 all=$(cat "$OUT/m_osm.log"); r=$(echo "$all" | grep '^{' | head -1); echo "$r" | grep -q '"pins":2' && ok "기본 지도 핀 2개" || bad "기본 지도: $r"
 echo "$all" | grep -q 'me-dot: 1' && ok "내 위치 점" || bad "내 위치 점 안 보임"
@@ -60,6 +61,7 @@ r=$(cat "$OUT/m_via.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":tr
 r=$(cat "$OUT/m_memo.log" | grep '^{' | head -1); echo "$r" | grep -q '"pins":3' && echo "$r" | grep -q '"callout":1' && echo "$r" | grep -q '"picked":true' && ok "지도 메모: 핀 3개 + 글 말풍선 + 가운데 위치" || bad "지도 메모: $r"
 
 r=$(cat "$OUT/m_dem.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"inView":true' && echo "$r" | grep -q '"callout":"고색동 27콜' && echo "$r" | grep -q '"show":"평동 14콜' && echo "$r" | grep -q '"picked":"수원시 권선구 고색동","unpicked":true,"keep":true,"fits":true' && ok "콜 수요지도: 등급 동그라미 + 누르면 말풍선·길찾기 칸 + 목록에서 고른 동네" || bad "콜 수요지도: $r"
+grep -qE '"radius":(2\.[5-9]|3\.[0-4])' "$OUT/m_dem3.log" && ok "콜 수요지도: 처음에 내 위치 반경 3km" || bad "콜 수요지도 반경 3km: $(cat "$OUT/m_dem3.log")"
 
 echo "4) 카카오 주소 찾기 (내장 REST 키)"
 REST=$(python3 - <<'PY'
