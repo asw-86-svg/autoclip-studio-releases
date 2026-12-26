@@ -27,7 +27,8 @@ object Store {
     /** 맡겨 둔 저장이 모두 끝날 때까지 기다린다 (시험용) */
     internal fun flush() { saver.submit {}.get() }
 
-    fun setCurrent(ctx: Context, c0: CallInfo?) {
+    /** takenAt = 콜을 실제로 잡은(배정된) 시각. 콜카드를 보고 한참 뒤에 잡기도 해서 카드를 처음 본 시각과 따로 받는다. 0 = 카드를 읽은 시각 그대로 */
+    fun setCurrent(ctx: Context, c0: CallInfo?, takenAt: Long = 0L) {
         if (c0 == null) { synchronized(histLock) { p(ctx).edit().remove("current").apply() }; return }
         // 받은 콜 목록: 개수 제한 없음 (목록삭제 전까지 전부 보관).
         // 시간순 고정 — 이미 있는 콜(목록에서 다시 열었거나 같은 콜을 또 읽음)은 제자리에서 내용만 바꾸고 처음 받은 시각 유지
@@ -44,7 +45,7 @@ object Store {
             if (same < 0) runCatching { pruneOldCalls(ctx) }
             c
         }
-        if (c.accepted) recordAccepted(ctx, c)
+        if (c.accepted) recordAccepted(ctx, c, takenAt)
         onChange?.invoke()
         // 콜 포인트 기록 (목록삭제와 상관없이 따로 쌓임)
         runCatching { CallPoints.upsert(ctx, c) }
@@ -146,6 +147,8 @@ object Store {
     ) {
         /** 실제 운행 시간(분). 시작·종료를 둘 다 알 때만, 아니면 0 */
         val driveMin get() = if (startAt > 0 && endAt > startAt) ((endAt - startAt + 30_000) / 60_000).toInt() else 0
+        /** 콜 잡고 운행 시작까지 (분) — 화면에 보이는 시:분끼리 뺀 값. 시작 시각을 모르면 0 */
+        val pickupMin get() = if (startAt > time) (startAt / 60_000 - time / 60_000).toInt() else 0
         val isTakson get() = kind == "탁송"
         val income get() = fare + viaFee + tip
         val expense get() = commission + insurance + transport + tax
@@ -471,7 +474,7 @@ object Store {
     /** 같은 주소·요금의 기록이 이 시간 안에 있으면 같은 콜로 본다 (장거리 탁송은 운행만 3~4시간 → 8시간) */
     private const val SAME_CALL_MS = 8 * 3600_000L
 
-    private fun recordAccepted(ctx: Context, c0: CallInfo) = synchronized(tripLock) {
+    private fun recordAccepted(ctx: Context, c0: CallInfo, takenAt: Long) = synchronized(tripLock) {
         // 콜 받은 곳은 뒤에서 찾아 채운다 — 그 사이 받은 콜 목록에 먼저 들어왔으면 그걸로
         val c = if (c0.recvLat != 0.0) c0 else history(ctx).firstOrNull { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L }
             ?.let { c0.copy(recvArea = it.recvArea, recvLat = it.recvLat, recvLng = it.recvLng) } ?: c0
@@ -515,7 +518,7 @@ object Store {
             setStatus(ctx, "ℹ️ 이미 기록된 콜(같은 도착지·요금): ${c.originDisplay} → ${c.destDisplay}"); return
         }
         upsertTrip(ctx, Trip(
-            id = c.capturedAt, time = c.capturedAt,
+            id = c.capturedAt, time = takenAt.takeIf { it > c.capturedAt } ?: c.capturedAt,
             origin = c.originDisplay, via = c.via, dest = c.destDisplay, program = programName(c.source),
             fare = fare,
             // 입금액(로지)이 있으면 그게 수수료, 카카오·T맵은 이미 수수료 빠진 금액이라 0원, 나머지는 수수료율

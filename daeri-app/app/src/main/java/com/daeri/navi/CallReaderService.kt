@@ -273,7 +273,7 @@ class CallReaderService : AccessibilityService() {
             }
             val h = same.first()
             if (cur != null && cur.key == h.key) { acceptCurrent(pkg, "배정 완료 화면 ${"%,d".format(fare)}원"); guessedKey = cur.key; return }
-            Store.setCurrent(this, h.copy(accepted = true)); guessedKey = h.key
+            Store.setCurrent(this, h.copy(accepted = true), takenAt = now); guessedKey = h.key
             status("🚗 ${h.source} 배정 완료 화면 ${"%,d".format(fare)}원 → 받은 콜 목록에서 찾아 기록: ${h.originDisplay} → ${h.destDisplay}")
             return
         }
@@ -288,7 +288,7 @@ class CallReaderService : AccessibilityService() {
         if (cur.accepted) return
         if (cur.pkg != pkg) { status("⚠️ 수락($why)을 봤지만 지금 콜이 다른 앱 콜이에요 (${cur.source})"); return }
         if (System.currentTimeMillis() - cur.capturedAt > 30 * 60_000L) { status("⚠️ 수락($why)을 봤지만 지금 콜이 30분 넘게 지났어요"); return }
-        Store.setCurrent(this, cur.copy(accepted = true))
+        Store.setCurrent(this, cur.copy(accepted = true), takenAt = System.currentTimeMillis())
         status("🚗 ${cur.source} 콜 수락($why) → 자동운행기록에 넣었어요: ${cur.originDisplay} → ${cur.destDisplay}")
     }
 
@@ -515,7 +515,7 @@ class CallReaderService : AccessibilityService() {
             // 출발·도착이 같아도 요금이 다르면 새 콜로 (같은 콜로 보면 처음 요금이 그대로 남았음)
             val sameAsCur = cur != null && call.key == cur.key && !call.fareDiffers(cur)
             if (sameAsCur && call.accepted && !cur!!.accepted) {
-                Store.setCurrent(this, cur.copy(accepted = true, fare = call.fare.ifEmpty { cur.fare }, deposit = call.deposit.ifEmpty { cur.deposit }))
+                Store.setCurrent(this, cur.copy(accepted = true, fare = call.fare.ifEmpty { cur.fare }, deposit = call.deposit.ifEmpty { cur.deposit }), takenAt = System.currentTimeMillis())
                 status("🚗 ${call.source} 배정 → 자동운행기록에 넣었어요")
             }
             if (sameAsCur) {

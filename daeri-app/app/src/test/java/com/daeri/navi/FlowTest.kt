@@ -562,6 +562,62 @@ class FlowTest {
         assertEquals(0, trips().size)
     }
 
+    /** 카카오: 콜 잡은 시각(배정 완료) ~ 운행 시작(운행 중 화면). 콜카드를 10분 전에 보고 나중에 잡았어도 잡은 때부터 센다 */
+    @Test fun kakaoAcceptToDriveStart() {
+        val now = System.currentTimeMillis()
+        svc.handleScreen(KAKAO, soloCard)
+        Store.setCurrent(ctx, Store.current(ctx)!!.copy(capturedAt = now - 10 * 60_000L))   // 카드는 10분 전에 처음 봄
+        svc.handleScreen(KAKAO, assigned)
+        val t = trips().single()
+        assertTrue("${t.time - now}", t.time >= now)               // 카드 본 때가 아니라 배정된 때
+        assertEquals(0, t.pickupMin)                                // 아직 출발 전이면 안 보임
+        svc.handleScreen(KAKAO, assigned)                           // 배정 화면을 다시 읽어도 그대로
+        assertEquals(t.time, trips().single().time)
+        Store.upsertTrip(ctx, t.copy(time = now - 14 * 60_000L))    // 14분 전에 잡음
+        svc.handleScreen(KAKAO, listOf("운행 중", "메뉴", "도착지", "경기 오산시 지곶길 33-12", "카드 | 확정", "27,200", "길안내", "밀어서 운행 종료"))
+        val d = trips().single()
+        assertTrue(d.startAt >= now); assertEquals(14, d.pickupMin)
+        assertEquals(27200, d.fare)
+        // 껐다 켜도(저장 → 다시 읽기) 남는다
+        assertEquals(14, Store.trips(ctx).single().pickupMin)
+    }
+
+    /** 다른 앱(로지·I-Driver·T맵·콜마너)도 카드를 처음 본 때가 아니라 잡은 때부터 센다 (기사님: "다른 어플들도 확인 해봐") */
+    @Test fun otherAppsAcceptToDriveStart() {
+        val from = System.currentTimeMillis()
+        var ago = 10
+        fun seenEarlier() = Store.setCurrent(ctx, Store.current(ctx)!!.copy(capturedAt = from - ago++ * 60_000L))
+        // 로지: 자동취소 창 → 상세배차정보가 뜨면 잡은 것
+        svc.handleScreen(LOGI, listOf("9", "초 후 자동취소", "출발지", "탁송)11:30/수원서둔동323-51\n\n상세:경기 수원시 권선구 서둔동 323-51\n금액: 45000원",
+            "도착지", "인천 제물포구 항동7가)항동7가 57-8", "추가 정보", "상세정보보기", "배차취소", "퀵서치 중지"))
+        seenEarlier()
+        svc.handleScreen(LOGI, listOf("상세배차정보", "출발지", "탁송)11:30/수원서둔동323-51\n\n상세:경기 수원시 권선구 서둔동 323-51\n금액: 45000원",
+            "도착지", "인천 제물포구 항동7가)항동7가 57-8", "요금", "45000원", "입금액", "9000원", "경로안내", "완료처리", "배차취소", "닫기"))
+        // I-Driver: [즉시배차]
+        svc.handleScreen(IDRIVE, listOf("13초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",
+            "도착", "인천.간석동235-12", "요금", "40,000", "즉시배차", "바로 배차됩니다", "거부"))
+        seenEarlier()
+        svc.handleClick(IDRIVE, listOf("즉시배차", "바로 배차됩니다"))
+        // T맵: [콜 수락하기]
+        svc.handleScreen(TMAP, listOf("tmapcall", "카드", "실수익", "28,800", "point", "이동", "도보 0분", "약 8m", "출발", "평택동 서울e라인치과교정과치과의원",
+            "약 30분 운행", "도착", "평택시 안중읍 이화마을건영캐스빌아파트", "거절", "콜 수락하기"))
+        seenEarlier()
+        svc.handleClick(TMAP, listOf("콜 수락하기"))
+        // 콜마너: [수락]
+        val cm = "com.callmaner.driver"
+        svc.handleScreen(cm, listOf("잔액 : 16,200원", "위치", "0.6", "31분", "21km", "현금45K(+3K)", "&3/]불당동서울금방", "(아산시)선장면신성리아산신성리신성길32", "닫기", "수락"))
+        seenEarlier()
+        svc.handleClick(cm, listOf("수락"))
+        for (pkg in listOf(LOGI, IDRIVE, TMAP, cm)) {
+            val t = trips().single { it.pkg == pkg }
+            assertTrue("$pkg ${t.time - from}", t.time >= from)
+            // 잡은 지 14분 뒤 [운행 시작] 버튼
+            Store.upsertTrip(ctx, t.copy(time = from - 14 * 60_000L))
+            svc.handleClick(pkg, listOf("운행 시작"))
+            assertEquals(pkg, 14, trips().single { it.pkg == pkg }.pickupMin)
+        }
+    }
+
     /** 운행 시작·종료 버튼 → 잡은 기록에 실제 운행 시각 */
     @Test fun driveStartEndRecorded() {
         svc.handleScreen(IDRIVE, listOf("13초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", "자배)(434M)탁)스)남)완후)수원.고색동1191",

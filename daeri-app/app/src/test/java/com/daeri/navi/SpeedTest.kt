@@ -36,6 +36,8 @@ class SpeedTest {
         })
         shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
         lm.setProviderEnabled("gps", true)
+        // 말풍선 반짝임을 끈다: 반짝이는 동안 시험 시계가 혼자 몇 초씩 앞서 가 '위치 잡기 8초'가 1초도 안 돼 끝나던 것 (폰은 실제 시계라 상관없음)
+        android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.java).invoke(null, 0f)
         ctx.detectPaused = false
         Store.clearHistory(ctx); Http.forget()
         made = Robolectric.buildService(CallReaderService::class.java).create(); svc = made.get()

@@ -1837,6 +1837,7 @@ class MainActivity : Activity() {
             if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
             addView(line("도착", red, t.dest.ifEmpty { "-" }))
             if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 11f, grey).apply { setPadding(0, dp(2), 0, 0) })
+            if (t.pickupMin > 0) addView(text("⏳ 콜 잡고 운행 시작까지 ${durText(t.pickupMin * 60_000L)}", 11f, 0xFFF5C46B.toInt(), bold = true).apply { setPadding(0, dp(2), 0, 0) })
             driveLine(t)?.let { addView(text(it, 11f, 0xFF7FD4A0.toInt(), bold = true).apply { setPadding(0, dp(2), 0, 0) }) }
           }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
           // 지도 버튼: 누르면 이 기록의 출발지·도착지 지도 (카드의 다른 곳을 누르면 수정)
