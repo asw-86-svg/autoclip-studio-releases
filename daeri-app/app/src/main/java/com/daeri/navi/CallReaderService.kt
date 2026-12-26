@@ -579,7 +579,7 @@ class CallReaderService : AccessibilityService() {
                 runCatching {
                     CallPoints.upsert(this, call) { p ->
                         p.copy(recvLat = here.lat, recvLng = here.lng, recvArea = p.recvArea.ifEmpty { area },
-                            oLat = o?.lat ?: p.oLat, oLng = o?.lng ?: p.oLng, oArea = oArea.ifEmpty { p.oArea })
+                            oLat = o?.lat ?: p.oLat, oLng = o?.lng ?: p.oLng, oArea = oArea.ifEmpty { p.oArea }, rough = o?.label?.endsWith("(대략)") ?: p.rough)
                     }
                 }
             }

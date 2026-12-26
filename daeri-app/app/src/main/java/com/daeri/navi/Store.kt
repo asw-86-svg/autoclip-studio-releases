@@ -572,6 +572,11 @@ object Store {
         get() = p(this).getInt("taksonRedHourly", 20000)
         set(v) = p(this).edit().putInt("taksonRedHourly", v.coerceAtLeast(0)).apply()
 
+    /** 콜 수요지도(대리): 손님까지 직선거리가 이보다 멀면 못 가는 콜로 보고 뺀다 (km). 0 = 제한 없음. 기본 0.7km */
+    var Context.reachKm: Double
+        get() = p(this).getFloat("reachKm", 0.7f).toString().toDouble()
+        set(v) = p(this).edit().putFloat("reachKm", v.coerceAtLeast(0.0).toFloat()).apply()
+
     /** 수수료율(%) — 입금액이 없는 콜의 수수료 자동 계산에 사용. 기본 20% */
     var Context.commissionRate: Int
         get() = p(this).getInt("commissionRate", 20)

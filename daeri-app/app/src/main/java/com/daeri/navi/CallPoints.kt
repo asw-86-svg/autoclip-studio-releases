@@ -20,7 +20,14 @@ object CallPoints {
         val solo: String = "", val homeCall: Boolean = false,
         /** 출발지 위치를 새 규칙으로 다시 확인했는지 (Demand.fixPlaces) */
         val checked: Boolean = false,
+        /** 출발지를 동네까지만 안다 (oLat 은 동네 가운데라 짧은 거리를 재면 틀린다) */
+        val rough: Boolean = false,
+        /** 콜카드에 적힌 손님까지 거리로 셈한 직선 km. 안 적혀 있으면 0 */
+        val near: Double = 0.0,
     )
+
+    /** 걸어가는 길은 직선보다 보통 1.3배쯤 길다 */
+    private fun straight(walkKm: Double) = if (walkKm <= 0) 0.0 else Math.round(walkKm / 1.3 * 100) / 100.0
 
     private const val FILE = "callpoints.json"
     private val lock = Any()
@@ -60,13 +67,14 @@ object CallPoints {
             accepted = base.accepted || c.accepted,
             solo = base.solo.ifEmpty { c.solo },
             homeCall = base.homeCall || c.homeCall,
+            near = base.near.takeIf { it > 0 } ?: straight(c.walkKm),
         ))
         if (i >= 0) list[i] = merged else list += merged
         save(ctx, list)
     }
 
     private fun fromCall(c: CallInfo) = Point(c.key, c.capturedAt, c.recvLat, c.recvLng, c.recvArea, fare = CallParser.won(c.fare), program = Store.programName(c.source),
-        takson = c.isTakson, accepted = c.accepted, solo = c.solo, homeCall = c.homeCall)
+        takson = c.isTakson, accepted = c.accepted, solo = c.solo, homeCall = c.homeCall, near = straight(c.walkKm))
 
     /**
      * 받은 콜 목록에는 있는데 여기 없는 콜(이 기록을 만들기 전에 받은 것)도 넣는다. 같은 콜은 한 번만. 넣은 개수
@@ -89,7 +97,7 @@ object CallPoints {
     /** 몇 건만 바꾼다 (같은 콜 = 같은 key 와 시각). 그 사이 새로 들어온 콜은 그대로 */
     fun replace(ctx: Context, fixed: Map<Pair<String, Long>, Point>) = synchronized(lock) {
         if (fixed.isNotEmpty()) save(ctx, all(ctx).map { p ->
-            fixed[p.key to p.at]?.let { f -> p.copy(oLat = f.oLat, oLng = f.oLng, oArea = f.oArea, checked = f.checked) } ?: p
+            fixed[p.key to p.at]?.let { f -> p.copy(oLat = f.oLat, oLng = f.oLng, oArea = f.oArea, checked = f.checked, rough = f.rough) } ?: p
         })
     }
 
@@ -104,14 +112,14 @@ object CallPoints {
         put("key", p.key); put("at", p.at)
         put("rLat", p.recvLat); put("rLng", p.recvLng); put("rArea", p.recvArea)
         put("oLat", p.oLat); put("oLng", p.oLng); put("oArea", p.oArea)
-        put("fare", p.fare); put("prog", p.program); put("tak", p.takson); put("ok", p.accepted); put("solo", p.solo); put("home", p.homeCall); if (p.checked) put("chk", true)
+        put("fare", p.fare); put("prog", p.program); put("tak", p.takson); put("ok", p.accepted); put("solo", p.solo); put("home", p.homeCall); if (p.checked) put("chk", true); if (p.rough) put("rgh", true); if (p.near > 0) put("near", p.near)
     }
 
     private fun from(o: JSONObject) = Point(
         o.getString("key"), o.getLong("at"),
         o.optDouble("rLat", 0.0), o.optDouble("rLng", 0.0), o.optString("rArea"),
         o.optDouble("oLat", 0.0), o.optDouble("oLng", 0.0), o.optString("oArea"),
-        o.optInt("fare"), o.optString("prog"), o.optBoolean("tak"), o.optBoolean("ok"), o.optString("solo"), o.optBoolean("home"), o.optBoolean("chk"),
+        o.optInt("fare"), o.optString("prog"), o.optBoolean("tak"), o.optBoolean("ok"), o.optString("solo"), o.optBoolean("home"), o.optBoolean("chk"), o.optBoolean("rgh"), o.optDouble("near", 0.0),
     )
 
     /** 나중에 엑셀 등으로 보려고: CSV 글자 */

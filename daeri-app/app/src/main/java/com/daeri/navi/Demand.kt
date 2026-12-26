@@ -11,6 +11,10 @@ import kotlin.math.ceil
 /**
  * 콜 수요지도: 쌓아 둔 콜 포인트(CallPoints)를 동네별로 세어 S/A/B/C 등급을 매긴다.
  * (기사님: "쌓이면 어디에서 콜이 많이 나오는지 모이니까 등급 매겨서 콜 포인트 지정하려고", "탁송과 대리도 나눠야 돼" → 둘은 절대 섞지 않는다)
+ *
+ * 기준도 다르다 (기사님: "대리는 손님은 기다려 주지 않으니까, 탁송은 기다려 줄 수는 있어도"):
+ *  - 대리: 내가 어디서 기다릴 때 '갈 만한' 콜이 한 시간에 몇 번 떴나 (대기위치). 먼 손님 콜은 어차피 못 잡으니 뺀다
+ *  - 탁송: 어느 동네에서 탁송이 많이 나오나 (출발지)
  */
 object Demand {
     /** 시간대: 시작 시각(포함) ~ 끝 시각(미포함), 자정을 넘길 수 있음 */
@@ -24,31 +28,52 @@ object Demand {
         FRI("금요일", setOf(Calendar.FRIDAY)), SAT("토요일", setOf(Calendar.SATURDAY)), SUN("일요일", setOf(Calendar.SUNDAY));
     }
 
-    /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 기다리기 좋은 자리: 콜이 뜬 시간 한 시간에 몇 콜 */
-    data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false) {
+    /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0) */
+    data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0) {
         /** "수원시 영통구 영통동" → "영통동" */
         val short: String get() = name.trim().split(" ").last()
-        /** 둘째 줄: "평균 2.4만원 · 주로 22~24시" */
-        val sub: String get() = listOfNotNull(if (avg >= 10000) "평균 %.1f만원".format(avg / 10000.0) else if (avg > 0) "평균 %,d원".format(avg) else null, peak.takeIf { it.isNotEmpty() }?.let { "주로 $it" }).joinToString(" · ")
+        private val fareText get() = if (avg >= 10000) "평균 %.1f만원".format(avg / 10000.0) else if (avg > 0) "평균 %,d원".format(avg) else null
+        private val peakText get() = peak.takeIf { it.isNotEmpty() }?.let { "주로 $it" }
+        /** 목록 둘째 줄: "평균 2.4만원 · 주로 22~24시" */
+        val sub: String get() = listOfNotNull(fareText, peakText).joinToString(" · ")
+        /** 지도 말풍선: 손님까지 거리도 */
+        val more: String get() = listOfNotNull(fareText, if (km > 0) "손님까지 %.1fkm".format(km.coerceAtLeast(0.1)) else null, peakText).joinToString(" · ")
         val city: String get() = name.trim().split(" ").dropLast(1).joinToString(" ")
     }
-    /** @param graded 등급 순서대로  @param few 콜이 모자라 등급을 안 매긴 동네  @param noPlace 동네를 몰라 뺀 콜 수 */
-    data class Result(val graded: List<Area>, val few: List<Area>, val total: Int, val noPlace: Int, val from: Long, val to: Long)
+    /** @param graded 등급 순서대로  @param few 콜이 모자라 등급을 안 매긴 동네  @param noPlace 동네를 몰라 뺀 콜 수  @param far 대리: 손님이 멀어서 뺀 콜 수 */
+    data class Result(val graded: List<Area>, val few: List<Area>, val total: Int, val noPlace: Int, val from: Long, val to: Long, val far: Int = 0)
 
-    const val MIN_CALLS = 3          // 손님 부르는 동네: 이보다 적으면 등급 없음
-    const val MIN_WAIT_CALLS = 5     // 기다리기 좋은 자리: 콜 수
-    const val MIN_WAIT_HOURS = 3     //                     콜이 뜬 시간(서로 다른 시각) 수
+    const val MIN_CALLS = 3          // 탁송: 출발 콜이 이보다 적으면 등급 없음
+    const val MIN_WAIT_CALLS = 5     // 대리: 그 동네에서 받은 갈 만한 콜 수
+    const val MIN_WAIT_HOURS = 3     //       그 동네에 있던 시간(서로 다른 시각) 수
     const val MIN_AREAS = 4          // 동네가 이보다 적으면 견줄 곳이 없어 등급을 안 매김
 
+    /** 콜 받은 곳에서 손님까지 직선 km. 모르면 null (모르는 콜은 버리지 않는다) */
+    internal fun km(p: CallPoints.Point): Double? {
+        val card = p.near.takeIf { it > 0 }
+        if (p.recvLat == 0.0 || p.oLat == 0.0) return card
+        // 손님 자리를 동네까지만 알면 콜카드에 적힌 거리로. 그것도 없으면 같은 동네인지만 본다
+        if (p.rough) { if (card != null) return card; if (p.oArea.trim() == p.recvArea.trim()) return null }
+        return Geo.kmBetween(Geo.Pt(p.recvLat, p.recvLng, "", ""), Geo.Pt(p.oLat, p.oLng, "", ""))
+    }
+
+    /** 0.7 → "0.7km", 2.0 → "2km" */
+    fun kmText(v: Double) = (if (v % 1.0 == 0.0) "%.0f" else "%.1f").format(v) + "km"
+
     /**
-     * @param takson true = 탁송만, false = 대리만
-     * @param wait true = 기다리기 좋은 자리(대기위치), false = 손님이 부르는 동네(출발지)
+     * @param takson true = 탁송만(출발 동네), false = 대리만(기다린 동네)
+     * @param reach 대리: 손님이 이보다 멀면(직선 km) 못 가는 콜로 보고 뺀다. 0 = 제한 없음
      */
-    fun of(all: List<CallPoints.Point>, takson: Boolean, wait: Boolean, slot: Slot = Slot.ALL, week: Week = Week.ALL, dayStart: Int = 6): Result {
+    fun of(all: List<CallPoints.Point>, takson: Boolean, slot: Slot = Slot.ALL, week: Week = Week.ALL, dayStart: Int = 6, reach: Double = 0.7): Result {
         val cal = Calendar.getInstance()
         fun hour(t: Long): Int { cal.timeInMillis = t; return cal.get(Calendar.HOUR_OF_DAY) }
         fun dow(t: Long): Int { cal.timeInMillis = t - dayStart * 3600_000L; return cal.get(Calendar.DAY_OF_WEEK) }
-        val pts = all.filter { it.takson == takson && slot.has(hour(it.at)) && (week == Week.ALL || dow(it.at) in week.days) }
+        val wait = !takson
+        val inTime = all.filter { slot.has(hour(it.at)) && (week == Week.ALL || dow(it.at) in week.days) }
+        val kind = inTime.filter { it.takson == takson }
+        val pts = if (wait && reach > 0) kind.filter { (km(it) ?: 0.0) <= reach } else kind
+        // 그 동네에 있던 시간: 어떤 콜이든(탁송·먼 콜도) 거기서 받은 시각의 수. 콜이 한 번도 안 뜬 시간은 기록에 없어서 셀 수 없다
+        val stay = if (wait) inTime.groupBy { it.recvArea.trim() }.mapValues { (_, l) -> l.map { it.at / 3600_000L }.distinct().size } else emptyMap()
         fun area(p: CallPoints.Point) = (if (wait) p.recvArea else p.oArea).trim()
         fun lat(p: CallPoints.Point) = if (wait) p.recvLat else p.oLat
         fun lng(p: CallPoints.Point) = if (wait) p.recvLng else p.oLng
@@ -59,9 +84,9 @@ object Demand {
 
         val areas = known.groupBy(::area).map { (name, l) ->
             val f = l.filter { it.fare > 0 }.map { it.fare }
-            // 콜이 뜬 '시각'의 수 (날짜+시). 콜이 한 번도 안 뜬 시간은 기록에 없어서 셀 수 없다
-            val hours = l.map { it.at / 3600_000L }.distinct().size
-            Triple(Area(name, mid(l.map(::lat)), mid(l.map(::lng)), l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, peak(l.map { hour(it.at) }), null), hours, l)
+            val hours = stay[name] ?: 1
+            val far = if (wait) l.mapNotNull(::km) else emptyList()
+            Triple(Area(name, mid(l.map(::lat)), mid(l.map(::lng)), l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, peak(l.map { hour(it.at) }), null, km = if (far.isEmpty()) 0.0 else mid(far)), hours, l)
         }
         fun score(a: Area) = (if (wait) a.perHour else a.n.toDouble()) * (if (a.avg > 0) a.avg else mean).coerceAtLeast(1)
         val (enough, few) = areas.partition { (a, h, _) -> if (wait) a.n >= MIN_WAIT_CALLS && h >= MIN_WAIT_HOURS else a.n >= MIN_CALLS }
@@ -79,12 +104,12 @@ object Demand {
             for (a in every.sortedBy { Geo.kmBetween(it.pt(), center) }) { if (sum >= known.size * 0.85) break; fit += a.name; sum += a.n }
         }
         fun mark(l: List<Area>) = l.map { it.copy(fit = it.name in fit) }
-        return Result(mark(graded), mark(few.map { it.first }.sortedByDescending { it.n }), known.size, pts.size - known.size, pts.minOfOrNull { it.at } ?: 0L, pts.maxOfOrNull { it.at } ?: 0L)
+        return Result(mark(graded), mark(few.map { it.first }.sortedByDescending { it.n }), known.size, pts.size - known.size, pts.minOfOrNull { it.at } ?: 0L, pts.maxOfOrNull { it.at } ?: 0L, kind.size - pts.size)
     }
     /** demand.html 에 보낼 말: 동네 동그라미들 */
-    fun js(r: Result, wait: Boolean, fit: Boolean): String = "setAreas([" + (r.graded + r.few).joinToString(",") { a ->
-        val top = "${a.short} ${a.n}콜" + if (wait) " · 1시간에 %.1f콜".format(a.perHour) else ""
-        "[${quote(a.name)},${a.lat},${a.lng},'${a.grade ?: ""}',${a.n},${quote(top)},${quote(a.sub.ifEmpty { "요금을 못 읽은 콜" })},${a.fit}]"
+    fun js(r: Result, takson: Boolean, fit: Boolean): String = "setAreas([" + (r.graded + r.few).joinToString(",") { a ->
+        val top = "${a.short} ${a.n}콜" + if (!takson) " · 시간당 %.1f콜".format(a.perHour) else ""
+        "[${quote(a.name)},${a.lat},${a.lng},'${a.grade ?: ""}',${a.n},${quote(top)},${quote(a.more.ifEmpty { "요금을 못 읽은 콜" })},${a.fit}]"
     } + "],$fit);"
     fun quote(t: String) = "'" + t.replace("\\", "").replace("'", "").replace("\n", " ") + "'"
 
@@ -150,6 +175,6 @@ object Demand {
             else -> p.copy(checked = true)
         }
         val name = Geo.areaName(ctx, pt.lat, pt.lng).ifBlank { return null }
-        return p.copy(oLat = pt.lat, oLng = pt.lng, oArea = name, checked = true)
+        return p.copy(oLat = pt.lat, oLng = pt.lng, oArea = name, checked = true, rough = pt.label.endsWith("(대략)"))
     }
 }

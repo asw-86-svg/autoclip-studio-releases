@@ -34,6 +34,7 @@ import com.daeri.navi.Store.taksonRedHourly
 import com.daeri.navi.Store.dayStartHour
 import com.daeri.navi.Store.navApps
 import com.daeri.navi.Store.callKeepDays
+import com.daeri.navi.Store.reachKm
 import com.daeri.navi.Store.hipass
 import com.daeri.navi.Store.originApps
 import com.daeri.navi.Store.homeDirMode
@@ -57,7 +58,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH, MEMO, DEMAND }
+    private enum class Screen { HOME, CALL, CALLS, AUTO, LOG, DAY, EDIT, TRASH, PASTE, SETTINGS, SEARCH, MEMO, DEMAND, SHARE }
 
     // ---------- 색 ----------
     private val black = 0xFF000000.toInt()
@@ -261,6 +262,7 @@ class MainActivity : Activity() {
             "trash" -> screen = Screen.TRASH
             "memo" -> screen = Screen.MEMO
             "demand" -> screen = Screen.DEMAND
+            "share" -> if (Share.ready) screen = Screen.SHARE
             "day" -> { day = bizToday(); dayBack = Screen.HOME; screen = Screen.DAY }
             "edit" -> {
                 val id = i.getLongExtra("trip", -1L)
@@ -311,6 +313,7 @@ class MainActivity : Activity() {
             Screen.SEARCH -> renderSearch()
             Screen.MEMO -> renderMemo()
             Screen.DEMAND -> renderDemand()
+            Screen.SHARE -> renderShare()
         }
         if (lastScreen != screen) { val y = restoreScroll ?: 0; restoreScroll = null; scroll.post { scroll.scrollTo(0, y) } }
         lastScreen = screen
@@ -2333,6 +2336,16 @@ class MainActivity : Activity() {
                 }.apply { textSize = 14f }
             }))
             addView(space(12))
+            // 콜 수요지도(대리)에서 못 가는 먼 콜 빼기 (기사님: "직선거리 0.7로 하거나 설정에서 설정 가능하게")
+            addView(text("콜 수요지도: 대리 손님까지 거리", 16f, white, bold = true))
+            addView(text("직선거리로 이보다 먼 대리 콜은 등급에서 빼요. 탁송은 멀어도 다 세요.", 12f, grey))
+            listOf(0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 0.0).chunked(4).forEach { part ->
+                addView(row(part.map { v ->
+                    val label = if (v == 0.0) "제한없음" else Demand.kmText(v)
+                    smallButton(label, if (reachKm == v) blue else innerBg) { reachKm = v; toast(if (v == 0.0) "먼 콜도 다 세요" else "${label} 안의 콜만 세요"); render() }.apply { textSize = 14f; maxLines = 1; setPadding(0, 0, 0, 0) }
+                }))
+            }
+            addView(space(12))
             addView(text("하루가 바뀌는 시각", 16f, white, bold = true))
             addView(text("이 시각 전까지는 전날 운행으로 계산해요 (목표·오늘 합계·운행일지)", 12f, grey))
             // 누르면 아래로 00시~23시 목록이 펼쳐지고, 고르면 닫힌다
@@ -2896,10 +2909,11 @@ class MainActivity : Activity() {
     // ---------------- 콜 수요지도 (쌓인 콜로 동네 등급) ----------------
     private var demandWeb: android.webkit.WebView? = null
     private var demandTakson = false
-    private var demandWait = false
     private var demandSlot = Demand.Slot.ALL
     private var demandWeek = Demand.Week.ALL
     private var demandShown = 10
+    /** 수요지도에 모임 기사들의 콜까지 같이 볼지 */
+    private var demandTogether = false
     private val gradeColors = mapOf('S' to red, 'A' to 0xFFF08C00.toInt(), 'B' to 0xFF2F80ED.toInt(), 'C' to 0xFF6B7785.toInt())
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -2908,7 +2922,10 @@ class MainActivity : Activity() {
         root.setPadding(dp(12), dp(4), dp(12), dp(24))
         // 폰에 있는 콜은 모두: 받은 콜 목록에만 남아 있는 콜도 넣고 센다
         runCatching { CallPoints.importCalls(this, Store.history(this)) }
-        var pts = CallPoints.all(this)
+        val group = if (Share.ready) Share.group(this) else null
+        if (group == null) demandTogether = false
+        fun load() = CallPoints.all(this).let { if (demandTogether && group != null) Share.merge(group.code, it, Share.others(this)) else it }
+        var pts = load()
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val state = text("", 13f, 0xFFF5A623.toInt()).apply { visibility = View.GONE; setPadding(dp(4), dp(6), dp(4), 0) }
@@ -2956,23 +2973,25 @@ class MainActivity : Activity() {
                 .apply { minHeight = dp(46); minimumHeight = dp(46); setPadding(0, 0, 0, 0) }
             // 대리와 탁송은 요금이 달라서 절대 섞지 않는다 (기사님 요청)
             head.addView(row(listOf(
-                seg("대리 ${pts.count { !it.takson }}콜", !demandTakson, blue) { demandTakson = false }.apply { textSize = 17f },
-                seg("탁송 ${pts.count { it.takson }}콜", demandTakson, 0xFFE07B00.toInt()) { demandTakson = true }.apply { textSize = 17f },
-            )))
-            head.addView(row(listOf(
-                seg("손님 부르는 동네", !demandWait, 0xFF4A4A52.toInt()) { demandWait = false }.apply { textSize = 14f },
-                seg("기다리기 좋은 자리", demandWait, 0xFF4A4A52.toInt()) { demandWait = true }.apply { textSize = 14f },
+                seg("대리", !demandTakson, blue) { demandTakson = false }.apply { textSize = 17f },
+                seg("탁송", demandTakson, 0xFFE07B00.toInt()) { demandTakson = true }.apply { textSize = 17f },
             )))
             fun <T> drop(label: String, all: Boolean, items: List<T>, name: (T) -> String, now: T, set: (T) -> Unit) = smallButton("$label  ▾", innerBg, if (all) grey else 0xFF7FB2FF.toInt()) {
                 android.app.AlertDialog.Builder(this).setSingleChoiceItems(items.map(name).toTypedArray(), items.indexOf(now)) { d, i -> d.dismiss(); set(items[i]); demandShown = 10; draw(true) }.show()
             }.apply { textSize = 14f; minHeight = dp(42); minimumHeight = dp(42); background = rounded(innerBg, 12, line); setPadding(0, 0, 0, 0) }
-            head.addView(row(listOf(
+            // 누구 콜로 볼지: 모임에 안 들어갔으면 [다 같이]가 모임 들어가기 화면으로 간다
+            val who = listOf("내 콜만", if (group == null) "다 같이 (모임 들어가기)" else "다 같이 — ${group.name} ${group.members}명") + (if (group != null) listOf("모임 설정") else emptyList())
+            head.addView(row(listOfNotNull(
+                if (!Share.ready) null else drop(if (demandTogether) "다 같이" else "내 콜만", !demandTogether, who, { it }, who[if (demandTogether) 1 else 0]) {
+                    val i = who.indexOf(it)
+                    if (i == 2 || (i == 1 && group == null)) root.post { go(Screen.SHARE) } else { demandTogether = i == 1; pts = load() }
+                },
                 drop(demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label }, demandSlot) { demandSlot = it },
                 drop(demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label }, demandWeek) { demandWeek = it },
             )))
 
-            val r = Demand.of(pts, demandTakson, demandWait, demandSlot, demandWeek, dayStartHour)
-            js(Demand.js(r, demandWait, fit))
+            val r = Demand.of(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm)
+            js(Demand.js(r, demandTakson, fit))
 
             if (r.total == 0) {
                 body.addView(card().apply {
@@ -2981,11 +3000,12 @@ class MainActivity : Activity() {
                 return
             }
             val df = SimpleDateFormat("M.d", Locale.KOREA)
-            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${r.total}콜 · 동네 ${r.graded.size + r.few.size}곳", 13f, grey).apply { setPadding(dp(4), dp(8), dp(4), dp(6)) })
+            body.addView(text(if (demandTakson) "탁송이 많이 나오는 동네" else "기다리기 좋은 동네", 16f, white, bold = true).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${r.total}콜 · 동네 ${r.graded.size + r.few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
             if (r.graded.isNotEmpty()) body.addView(card(pad = 0).apply {
                 r.graded.take(demandShown).forEachIndexed { i, a ->
                     if (i > 0) addView(divider())
-                    addView(demandRow(a, (if (demandWait) "${a.n}콜 · " else "") + a.sub) { js("showArea(${Demand.quote(a.name)});"); scroll.smoothScrollTo(0, 0) })
+                    addView(demandRow(a, a.sub) { js("showArea(${Demand.quote(a.name)});"); scroll.smoothScrollTo(0, 0) })
                 }
                 if (r.graded.size > demandShown) {
                     addView(divider())
@@ -2996,7 +3016,8 @@ class MainActivity : Activity() {
             if (r.graded.size in 1 until Demand.MIN_AREAS) notes += "견줄 동네가 ${Demand.MIN_AREAS}곳은 있어야 등급이 나와요."
             if (r.few.isNotEmpty()) notes += "콜이 적어 등급을 안 매긴 곳 ${r.few.size}곳은 지도에 작은 점으로 보여요."
             if (r.noPlace > 0) notes += "위치를 모르는 콜 ${r.noPlace}개는 뺐어요."
-            notes += if (demandWait) "등급 = 1시간에 뜬 콜 수 × 평균 요금. 콜이 하나도 안 뜬 시간은 기록에 없어서 셈에 안 들어가요."
+            if (r.far > 0) notes += "손님이 직선 ${Demand.kmText(reachKm)}보다 먼 콜 ${r.far}개는 뺐어요. 거리는 설정에서 바꿔요."
+            notes += if (!demandTakson) "등급 = 거기서 기다린 시간당 콜 수 × 평균 요금. 콜이 하나도 안 뜬 시간은 기록에 없어서 셈에 안 들어가요."
                 else "등급 = 콜 수 × 평균 요금. 위에서 10%는 S, 30%까지 A, 60%까지 B, 나머지는 C예요."
             body.addView(text(notes.joinToString("\n"), 12f, grey).apply { setPadding(dp(4), 0, dp(4), 0); setLineSpacing(dp(3).toFloat(), 1f) })
         }
@@ -3020,13 +3041,62 @@ class MainActivity : Activity() {
         }) { changed ->
             runOnUiThread {
                 if (demandWeb !== web || isFinishing) return@runOnUiThread
-                pts = CallPoints.all(this)
+                pts = load()
                 state.text = "틀리게 저장됐던 위치 ${changed}개를 바로잡았어요"
                 state.visibility = if (changed > 0) View.VISIBLE else View.GONE
                 draw(true)
             }
         }
     }
+
+    // ---------------- 콜 같이 보기 (모임) ----------------
+    private fun renderShare() {
+        setTop("콜 같이 보기", true)
+        val g = Share.group(this)
+        if (g == null) {
+            root.addView(card().apply {
+                addView(text("아는 기사끼리 콜을 모아서 봐요", 18f, white, bold = true))
+                addView(text("모임에 들어가면 여럿이 받은 콜로 수요지도 등급이 나와요.", 14f, grey))
+                val code = edit("초대 번호 8자리").apply { inputType = InputType.TYPE_CLASS_NUMBER; textSize = 20f; gravity = Gravity.CENTER; (layoutParams as LinearLayout.LayoutParams).topMargin = dp(14) }
+                addView(code)
+                addView(button("모임 들어가기", blue) {
+                    val c = Share.cleanCode(code.text.toString())
+                    if (c == null) toast("초대 번호 숫자 8개를 넣어 주세요") else shareSoon()
+                })
+                addView(button("새 모임 만들기", innerBg) { shareSoon() })
+            })
+        } else {
+            root.addView(card().apply {
+                addView(text(g.name, 20f, white, bold = true))
+                addView(text("기사 ${g.members}명 · 모인 콜 ${won(g.calls)}개", 15f, grey))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = rounded(innerBg, 12); setPadding(dp(14), dp(10), dp(10), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) }
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(text("초대 번호", 12f, grey)); addView(text(g.codeText, 22f, white, bold = true).apply { maxLines = 1 })
+                    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(smallButton("초대 보내기", blue) {
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "콜단지 '${g.name}' 초대 번호: ${g.codeText}\n콜단지 → 콜 수요지도 → 다 같이 에서 넣으세요."), "초대 보내기"))
+                    }.apply { textSize = 14f; setPadding(dp(14), 0, dp(14), 0) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                })
+                addView(button("내 콜 보내기: " + if (g.send) "켜짐" else "꺼짐", if (g.send) blue else innerBg) { Share.save(this@MainActivity, g.copy(send = !g.send)); render() })
+                if (g.sentAt > 0) addView(text("마지막으로 보낸 때 ${SimpleDateFormat("M.d HH:mm", Locale.KOREA).format(Date(g.sentAt))}", 12f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+            })
+        }
+        root.addView(card().apply {
+            fun line(mark: String, color: Int, title: String, body: String) {
+                addView(text("$mark  $title", 15f, color, bold = true)); addView(text(body, 14f, 0xFFD0D3D8.toInt()).apply { setPadding(0, dp(2), 0, dp(10)); setLineSpacing(dp(3).toFloat(), 1f) })
+            }
+            line("○", 0xFF7BD88F.toInt(), "보내는 것", "출발 동네, 콜 받은 동네, 손님까지 거리\n시각, 요금, 대리/탁송\n겹친 콜을 거르는 번호 (주소는 안 보임)")
+            line("✕", red, "안 보내는 것", "손님 전화번호, 상세 주소, 도착지\n운행일지, 수입, 내 이름, 내 정확한 위치")
+        })
+        if (g != null) root.addView(button("모임 나가기 (보낸 콜도 지우기)", innerBg, red) { confirm("모임에서 나가고 내가 보낸 콜도 지울까요?\n내 폰에 있는 콜과 운행일지는 그대로 남아요.") { shareSoon() } })
+    }
+
+    /** 서버를 만들기 전 (미리보기) */
+    private fun shareSoon() = toast("모임 서버를 준비하고 있어요")
 
     /** 등급 목록 한 줄: [S] 영통동 (수원시 영통구)  23콜 / 평균 요금 · 많이 나오는 시간 */
     private fun demandRow(a: Demand.Area, sub: String, onClick: () -> Unit) = LinearLayout(this).apply {
@@ -3043,9 +3113,13 @@ class MainActivity : Activity() {
                 setSpan(android.text.style.ForegroundColorSpan(grey), a.short.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, a.short.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }, 18f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, 0, 0, 0) })
-            if (sub.isNotEmpty()) addView(text(sub, 13f, grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, 0) })
+            if (sub.isNotEmpty()) addView(text(sub, 13f, grey).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, 0) })
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(text(if (demandWait) "%.1f콜/시간".format(a.perHour) else "${a.n}콜", if (demandWait) 15f else 18f, white, bold = true).apply { maxLines = 1 })
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+            if (!demandTakson) addView(text("시간당", 12f, grey).apply { setPadding(0, 0, 0, 0) })
+            addView(text(if (demandTakson) "${a.n}콜" else "%.1f콜".format(a.perHour), 18f, white, bold = true).apply { maxLines = 1; setPadding(0, 0, 0, 0) })
+        })
     }
 
     /** 글쓰기 / 고치기 창: 종류(화장실·쪽문·기타) + 글. 고칠 때는 [삭제]도 */
