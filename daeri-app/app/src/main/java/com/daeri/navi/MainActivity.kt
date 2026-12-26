@@ -3042,11 +3042,12 @@ class MainActivity : Activity() {
                 })
             })
             body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${(graded + few).sumOf { it.n }}콜 · 동네 ${graded.size + few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
-            // 고른 요일·시간으로는 콜이 모자라 더 넓은 기록으로 등급을 매겼을 때
-            if (best.slot != demandSlot || best.week != demandWeek) {
-                val n = (best.own.graded + best.own.few).filter(::inside).sumOf { it.n }
+            // 고른 요일·시간의 콜이 모자란 동네는 더 넓은 기록으로 등급을 매긴다 → 무엇으로 매겼는지 알려준다
+            val wider = graded.count { !it.own }
+            if (wider > 0) {
                 val used = when { best.slot != Demand.Slot.ALL -> "모든 요일 ${Demand.whenText(best.slot, best.week)}으로"; best.week != Demand.Week.ALL -> "${best.week.label} 하루 전체로"; else -> "모든 요일·시간으로" }
-                body.addView(text("${Demand.whenText(demandSlot, demandWeek)} 콜이 ${if (n == 0) "없어서" else "${n}개뿐이라"} $used 매긴 등급이에요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+                val now = Demand.whenText(demandSlot, demandWeek)
+                body.addView(text(if (wider == graded.size) "$now 콜이 모자라서 $used 매긴 등급이에요." else "$now 콜이 모자란 ${wider}곳은 $used 매겼어요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
             }
             // 반경 안에 등급 난 곳이 없으면 가장 가까운 곳 셋을 대신 보여준다
             val none = graded.isEmpty() && r.graded.isNotEmpty()
@@ -3074,8 +3075,8 @@ class MainActivity : Activity() {
         }
 
         root.addView(head)
-        // 지도: 화면의 절반쯤 — 아래로 등급 목록이 두세 줄은 보이게
-        val h = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(dp(260))
+        // 지도를 크게 (기사님: "지도 사이즈 좀 키워줘", 펼친 화면): 아래에는 제목과 한두 줄만 보이고 나머지는 밀어서 본다
+        val h = (resources.displayMetrics.heightPixels * if (resources.configuration.screenWidthDp >= 600) 0.62f else 0.53f).toInt().coerceAtLeast(dp(260))
         root.addView(android.widget.FrameLayout(this).apply {
             tag = "demandMap"
             background = rounded(innerBg, 16); clipToOutline = true

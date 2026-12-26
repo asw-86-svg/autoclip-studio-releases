@@ -11,8 +11,8 @@ android {
         applicationId = "com.daeri.navi"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "182").toInt()
-        versionName = "1.82." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "183").toInt()
+        versionName = "1.83." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
 
     // 항상 같은 키로 서명해야 새 버전을 덮어서 설치할 수 있다

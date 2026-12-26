@@ -46,14 +46,29 @@ object Demand {
         val l = listOf(slot to week, slot to Week.ALL, Slot.ALL to week, Slot.ALL to Week.ALL).distinct().map { (s, w) -> Triple(s, w, of(all, takson, s, w, dayStart, reach)) }
         val ok = l.filter { it.third.graded.size >= MIN_AREAS }
         val b = ok.firstOrNull { it.third.graded.any(inside) } ?: ok.firstOrNull() ?: l.last()
-        return Best(b.first, b.second, b.third, l[0].third)
+        return Best(b.first, b.second, if (b === l[0]) b.third else mix(b.third, l[0].third, takson), l[0].third)
+    }
+
+    private fun gradeAt(i: Int, k: Int): Char? = when { k < MIN_AREAS -> null; i < ceil(k * 0.1) -> 'S'; i < ceil(k * 0.3) -> 'A'; i < ceil(k * 0.6) -> 'B'; else -> 'C' }
+
+    /**
+     * 넓은 기록([wide])으로 매긴 등급에서, 고른 요일·시간([own])의 콜만으로도 충분한 동네는 그 콜로 다시 매긴다.
+     * 견줄 자는 넓은 기록의 동네들. 대리는 '시간당' 이라 기간이 달라도 견줄 수 있지만, 탁송은 콜 수라 섞을 수 없어 그대로 둔다
+     */
+    private fun mix(wide: Result, own: Result, takson: Boolean): Result {
+        val k = wide.graded.size
+        val mine = if (takson || k < MIN_AREAS) emptyMap() else own.graded.associateBy { it.name }
+        val mean = wide.graded.filter { it.avg > 0 }.map { it.avg }.let { if (it.isEmpty()) 1 else it.sum() / it.size }
+        fun score(a: Area) = a.perHour * (if (a.avg > 0) a.avg else mean)
+        val l = wide.graded.map { a -> mine[a.name]?.let { m -> m.copy(grade = gradeAt(wide.graded.count { it.name != a.name && score(it) > score(m) }, k), fit = a.fit) } ?: a.copy(own = false) }
+        return wide.copy(graded = if (mine.isEmpty()) l else l.sortedWith(compareBy<Area> { "SABC".indexOf(it.grade ?: 'C') }.thenByDescending { score(it) }), few = wide.few.map { it.copy(own = false) })
     }
 
     /** "토요일 낮", "낮", "토요일", "모든 요일·시간" */
     fun whenText(slot: Slot, week: Week): String = listOfNotNull(week.takeIf { it != Week.ALL }?.label, slot.takeIf { it != Slot.ALL }?.label?.substringBefore(" ")).joinToString(" ").ifEmpty { "모든 요일·시간" }
 
-    /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0) */
-    data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0) {
+    /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0)  @param own 고른 요일·시간의 콜로 매긴 등급인지 (false = 더 넓은 기록으로) */
+    data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0, val own: Boolean = true) {
         /** "수원시 영통구 영통동" → "영통동" */
         val short: String get() = name.trim().split(" ").last()
         private val fareText get() = if (avg >= 10000) "평균 %.1f만원".format(avg / 10000.0) else if (avg > 0) "평균 %,d원".format(avg) else null
@@ -120,7 +135,7 @@ object Demand {
         val ranked = enough.map { it.first }.sortedWith(compareByDescending<Area> { score(it) }.thenByDescending { it.n })
         val k = ranked.size
         val graded = ranked.mapIndexed { i, a ->
-            a.copy(grade = when { k < MIN_AREAS -> null; i < ceil(k * 0.1) -> 'S'; i < ceil(k * 0.3) -> 'A'; i < ceil(k * 0.6) -> 'B'; else -> 'C' })
+            a.copy(grade = gradeAt(i, k))
         }
         // 지도에 처음 보일 범위: 콜이 몰린 곳에서 가까운 동네들 (멀리 한두 콜 나온 곳 때문에 지도가 너무 작아지지 않게)
         val every = graded + few.map { it.first }.sortedByDescending { it.n }

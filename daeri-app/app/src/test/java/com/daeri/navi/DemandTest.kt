@@ -274,11 +274,16 @@ class DemandTest {
         assertEquals(Demand.Slot.ALL to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 23) + calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(emptyList()))
+        // 토요일 저녁 콜이 충분한 동네는 모자란 동네와 섞여 있어도 그 콜로 매긴다 (기사님 화면: 50콜이나 있는데 모든 요일로 매김)
+        val sat = List(9) { pt("수원시 x동", at(listOf(5, 12, 19)[it / 3], 19, it % 3 * 10), 30000, wait = "수원시 가나동") }   // 3시간 9콜 × 3만원
+        val r = Demand.best(calls(listOf(7, 8, 9), 19) + sat, false, Demand.Slot.EVE, Demand.Week.SAT, 6, 0.0) { true }.r
+        assertEquals("가나동", r.graded[0].short); assertEquals('S', r.graded[0].grade); assertEquals(9, r.graded[0].n); assertEquals(3.0, r.graded[0].perHour, 1e-9)
+        assertEquals(listOf(true, false, false, false, false), r.graded.map { it.own })
         // 화면에도 한 줄로
         Demand.clock = { at(26, 10) }   // 토요일 낮: 대리 콜이 거의 없다
         val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second)
         assertTrue("$t", t.any { it.startsWith("낮 06~18시") } && t.any { it.startsWith("토요일  ") } && t.none { it.startsWith("하루 전체") || it.startsWith("모든 요일  ") })
-        assertTrue("$t", t.any { it.startsWith("토요일 낮 콜이 없어서 모든 요일·시간으로 매긴 등급") })
+        assertTrue("$t", t.any { it.startsWith("토요일 낮 콜이 모자라서 모든 요일·시간으로 매긴 등급") })
     }
     /** 반경 안에 등급 난 곳이 없으면 가장 가까운 세 곳, 내 위치를 모르면 전체 */
     @Test fun nothingNearShowsClosest() {
@@ -348,7 +353,7 @@ class DemandTest {
         shot("demand_pick", false, 1152, 2496, pick = "수원시 팔달구 인계동"); shot("demand_near", false, 1152, 2496, pick = "수원시 영통구 망포동", near = true)
     }
     /** 펼친 화면 / 작은 화면 + 큰 글씨 */
-    @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208)
+    @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208, now = at(26, 19, 10), times = 5)
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700, pick = "수원시 팔달구 인계동")
 
     private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1) {
