@@ -49,7 +49,7 @@ class SpeedTest {
         until { field<java.util.concurrent.ThreadPoolExecutor>("calc").activeCount == 0 }
         val find = field<android.os.HandlerThread>("findThread")
         made.destroy(); find.join(5_000)
-        Http.fake = null; Http.forget(); Store.flush()
+        settle(); Http.fake = null; Http.forget()
     }
 
     private fun here(ageMin: Long = 0) = lm.setLastKnownLocation("gps", android.location.Location("gps").apply {

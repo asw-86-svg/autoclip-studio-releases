@@ -92,6 +92,9 @@ object Geo {
         }
     }
 
+    /** 인터넷이 끊겼을 때 다시 묻기 전에 쉬는 시간 (시험에서만 0) */
+    @Volatile internal var retryMs = 400L
+
     /** 시험용: '지금 내 위치' 대신 쓸 곳 (실제 앱에선 늘 null) */
     @Volatile internal var testNear: Pt? = null
 
@@ -269,7 +272,7 @@ object Geo {
             val rule = rule(q, false)
             fun tryKakao() = if (key.isNotEmpty() && ck !in kakaoMisses) (if (hasAddrNumber(q)) kakao(key, "address", q, near, rule, region) else null) ?: kakao(key, "keyword", q, near, rule) ?: kakao(key, "keyword", q, null, rule) else null
             // 인터넷이 잠깐 끊겼으면 한 번 더
-            val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(400); tryKakao() } else null)
+            val pt = (tryKakao() ?: if (netErr.get() == true) { netErr.set(false); Thread.sleep(retryMs); tryKakao() } else null)
                 // "중동 미향포차" 처럼 동 이름 + 카카오에 없는 가게: 같은 이름 동 중 내 위치에서 가장 가까운 곳 (대략)
                 // (휴대폰 기본 찾기는 엉뚱한 도시의 중동을 잡았음 — 기사님: 용인 중동인데 위치 틀림)
                 ?: (if (key.isNotEmpty() && near != null) leadingDong(q)?.takeIf { realDong(key, it) != false }?.let { nearestDong(key, it, near) }?.takeIf { circle == null || kmBetween(circle.first, it) <= circle.second } else null)

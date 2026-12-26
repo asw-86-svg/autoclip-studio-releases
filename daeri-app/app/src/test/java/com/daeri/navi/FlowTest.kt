@@ -38,8 +38,16 @@ class FlowTest {
         }
         ctx.detectPaused = false
         Store.clearHistory(ctx)
-        svc = Robolectric.buildService(CallReaderService::class.java).create().get()
+        Http.fake = { throw java.io.IOException("시험에서는 인터넷을 안 쓴다") }; restMs = Geo.retryMs; Geo.retryMs = 0
+        made = Robolectric.buildService(CallReaderService::class.java).create(); svc = made.get()
     }
+    private lateinit var made: org.robolectric.android.controller.ServiceController<CallReaderService>
+
+    @org.junit.After fun tearDown() {   // 뒤에서 하던 일을 다 끝내고 닫는다
+        settle(); made.destroy(); settle()
+        Http.fake = null; Geo.retryMs = restMs
+    }
+    private var restMs = 0L
 
     private val waiting = listOf("경기 용인시 기흥구 구갈동 380 한양공인중개사사무소", "프로 단독배정 적용중", "...", "남은시간 30분 35초",
         "귀가지원콜", "서구 외 4곳 자동수락 꺼짐", "단독배정권", "적용 중", "선호도착지", "30개", "이벤트", "참여가능", "콜 수요 지도",
@@ -576,10 +584,10 @@ class FlowTest {
         Store.upsertTrip(ctx, t.copy(time = now - 14 * 60_000L))    // 14분 전에 잡음
         svc.handleScreen(KAKAO, listOf("운행 중", "메뉴", "도착지", "경기 오산시 지곶길 33-12", "카드 | 확정", "27,200", "길안내", "밀어서 운행 종료"))
         val d = trips().single()
-        assertTrue(d.startAt >= now); assertEquals(14, d.pickupMin)
+        assertTrue(d.startAt >= now); assertTrue("${d.pickupMin}", d.pickupMin in 14..15)
         assertEquals(27200, d.fare)
         // 껐다 켜도(저장 → 다시 읽기) 남는다
-        assertEquals(14, Store.trips(ctx).single().pickupMin)
+        assertEquals(d.pickupMin, Store.trips(ctx).single().pickupMin)
     }
 
     /** 다른 앱(로지·I-Driver·T맵·콜마너)도 카드를 처음 본 때가 아니라 잡은 때부터 센다 (기사님: "다른 어플들도 확인 해봐") */
@@ -612,9 +620,10 @@ class FlowTest {
             val t = trips().single { it.pkg == pkg }
             assertTrue("$pkg ${t.time - from}", t.time >= from)
             // 잡은 지 14분 뒤 [운행 시작] 버튼
-            Store.upsertTrip(ctx, t.copy(time = from - 14 * 60_000L))
+            Store.upsertTrip(ctx, t.copy(time = System.currentTimeMillis() - 14 * 60_000L))
             svc.handleClick(pkg, listOf("운행 시작"))
-            assertEquals(pkg, 14, trips().single { it.pkg == pkg }.pickupMin)
+            val got = trips().single { it.pkg == pkg }.pickupMin
+            assertTrue("$pkg $got", got in 14..15)   // 그 사이 시계가 다음 분으로 넘어가면 15
         }
     }
 

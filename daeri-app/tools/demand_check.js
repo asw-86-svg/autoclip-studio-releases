@@ -24,6 +24,13 @@ const JS = J ? J.js : "setAreas([['수원시 팔달구 인계동',37.265,127.032
   // 반경 보기: 화면에 보이는 짧은 쪽 절반이 몇 km 인지 (반경 3km 면 3km 언저리여야 한다)
   r.radius = await p.evaluate(() => { if (!ring || !impl.view) return 0; const v = impl.view();
     return +(Math.min((v[2] - v[0]) * 111, (v[3] - v[1]) * 111 * Math.cos(v[0] * Math.PI / 180)) / 2).toFixed(2); });
+  // 지도 칸이 커지면(앱이 남는 자리만큼 늘림) 내 위치가 다시 한가운데, 새로 생긴 자리도 지도로 채워지는지
+  if (await p.evaluate(() => !!(ring && impl.view))) {
+    const v0 = p.viewportSize(); await p.setViewportSize({ width: v0.width, height: v0.height + 160 }); await p.waitForTimeout(1200);
+    r.grow = await p.evaluate(() => { const v = impl.view(), c = impl.center(); const mid = (v[0] + v[2]) / 2; return Math.abs(mid - ring[0]) < 0.002 && Math.abs(c[0] - ring[0]) < 0.002; });
+    await p.screenshot({ path: OUT.replace('.png', '_grow.png') });
+    await p.setViewportSize(v0); await p.waitForTimeout(800);
+  }
   const box = await p.evaluate(() => { const d = (document.querySelector('.gS .dot') || document.querySelector('.gA .dot') || document.querySelector('.ar .dot')).getBoundingClientRect(); return [d.x + d.width / 2, d.y + d.height / 2]; });
   r.inView = box[0] > 0 && box[1] > 0 && box[0] < p.viewportSize().width && box[1] < p.viewportSize().height;
   await p.evaluate(() => { window.App = { picked: n => { window._p = n; }, noLoc() {} }; });

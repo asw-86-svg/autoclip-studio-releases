@@ -444,13 +444,55 @@ class DemandTest {
         shot("demand_fold_km", false, 1152, 2496, now = at(26, 22, 10), times = 5, open = "반경")
         shot("demand_closed", false, 1152, 3300, now = at(26, 22, 10), times = 5)
     }
+    /** 기사님 폰 겉화면: 동네가 하나뿐이면 지도가 남는 자리를 다 쓴다 / 여럿이면 두 줄까지 보인다 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun demandCover() {
+        shot("demand_fill1", false, 968, 2155, now = at(26, 7, 10), times = 5, rad = 1.15)
+        shot("demand_fill2", false, 968, 2155, now = at(26, 22, 10), times = 5)
+        shot("demand_fill9", false, 968, 2155, now = at(26, 22, 10), times = 5, rad = 20.0)
+        shot("demand_fill0", true, 968, 2155, now = at(26, 22, 10), times = 5, rad = 3.0, pick = "수원시 팔달구 인계동")
+    }
+    /** 불필요한 글을 뺀 만큼 지도가 커진다 (기사님: "불필요한거 지웠으면 지도를 늘려야지"). 목록을 펼쳐도 지도 크기는 그대로 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun mapFillsRoom() = mapRoom(2155) { root, lay ->
+        fun map() = find(root)!!.height
+        // 동네 하나: 내용이 화면을 딱 채운다 (아래에 빈자리도, 밀어야 보이는 것도 없다)
+        val page = find(root)!!.parent as ViewGroup; val one = map()
+        assertEquals("${texts(root)}", (page.parent as View).height, page.height)
+        assertEquals(page.height - page.paddingBottom, page.getChildAt(page.childCount - 1).bottom)
+        assertTrue("지도 $one", one > 2155 * 0.56)
+        // 목록을 펼치면 지도 크기는 그대로, 닫아도 그대로
+        tab(root, texts(root).first { it.startsWith("반경") && it.endsWith("▼") })!!.performClick(); lay(); assertEquals(one, map())
+        tab(root, texts(root).first { it.startsWith("반경") && it.endsWith("▲") })!!.performClick(); lay(); assertEquals(one, map())
+        // 동네가 많아도 예전(53%)보다 크다
+        tab(root, texts(root).first { it.startsWith("반경") && it.endsWith("▼") })!!.performClick(); lay(); tab(root, "반경 20km")!!.performClick(); lay()
+        assertTrue("지도 ${map()}", map() > 2155 * 0.53)
+    }
+    /** 분할 화면처럼 짧은 화면: 지도가 화면을 다 가리지 않고 아래 제목이 보인다 */
+    @Config(qualifiers = "w369dp-h457dp-420dpi") @Test fun mapFitsShortScreen() = mapRoom(1200) { root, _ ->
+        val m = find(root)!!; val page = m.parent as ViewGroup
+        assertTrue("지도 끝 ${m.bottom} / ${(page.parent as View).height}", m.bottom < (page.parent as View).height)
+    }
+    private fun mapRoom(h: Int, check: (View, () -> Unit) -> Unit) {
+        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample(5))
+        Demand.clock = { at(26, 7, 10) }
+        with(Store) { ctx.demandKm = 1.15 }   // 동네 하나만 든다
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
+        MainActivity::class.java.getDeclaredField("memoHere").apply { isAccessible = true }.set(act, Geo.Pt(37.2570, 127.0420, "현재 위치", ""))
+        MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
+        MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
+        val root = act.window.decorView
+        val lay = { repeat(3) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            root.measure(View.MeasureSpec.makeMeasureSpec(968, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); root.layout(0, 0, 968, h)
+        } }
+        lay(); check(root, lay)
+    }
     /** 펼친 화면 / 작은 화면 + 큰 글씨 */
     @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208, now = at(26, 19, 10), times = 5)
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700, pick = "수원시 팔달구 인계동")
 
-    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1, open: String = "") {
+    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1, open: String = "", rad: Double = 3.0) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
-        with(Store) { ctx.demandKm = if (all) 0.0 else 3.0 }
+        with(Store) { ctx.demandKm = if (all) 0.0 else rad }
         CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample(times))
         val out = File("build/screens").apply { mkdirs() }
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()

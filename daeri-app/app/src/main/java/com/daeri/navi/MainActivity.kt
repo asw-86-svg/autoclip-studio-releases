@@ -2903,7 +2903,7 @@ class MainActivity : Activity() {
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun renderDemand() {
         setTop("콜 수요지도", true)
-        root.setPadding(dp(12), dp(4), dp(12), dp(24))
+        root.setPadding(dp(12), dp(4), dp(12), dp(12))
         // 폰에 있는 콜은 모두: 받은 콜 목록에만 남아 있는 콜도 넣고 센다
         runCatching { CallPoints.importCalls(this, Store.history(this)) }
         val group = if (Share.ready) Share.group(this) else null
@@ -2961,9 +2961,30 @@ class MainActivity : Activity() {
         onPick = { demandPick = it; drawPick() }
 
         var folded = ""   // 펼쳐 둔 목록 (반경·시간·요일)
+        var rest = emptyList<View>()   // 목록에서 셋째 줄부터 (지도 높이를 잴 때 뺀다)
+        val wide = resources.configuration.screenWidthDp >= 600
+        val frame = android.widget.FrameLayout(this).apply {
+            tag = "demandMap"
+            background = rounded(innerBg, 16); clipToOutline = true
+            addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * if (wide) 0.62f else 0.53f).toInt().coerceAtLeast(dp(260))).apply { topMargin = dp(8) }
+        }
+        // 지도는 남는 자리를 다 쓴다 (기사님: "불필요한거 지웠으면 지도를 늘려야지"): 화면 높이 − 단추 줄 − 아래 목록(두 줄까지).
+        // 목록을 펼치거나 동네를 눌러 길찾기 칸이 생겨도 지도 크기는 그대로 둔다
+        fun fitMap() {
+            val room = scroll.height; val w = scroll.width - root.paddingLeft - root.paddingRight
+            if (folded.isNotEmpty() || room <= 0 || w <= 0) return
+            fun high(v: View): Int { v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return v.measuredHeight }
+            val below = high(body) - rest.sumOf { it.measuredHeight } + if (rest.isEmpty()) 0 else dp(14)
+            // 딱 맞으면 그대로 (밀 것이 없게), 목록이 길어 지도가 작아지겠으면 지도를 먼저 키우고 목록은 밀어서 본다
+            val fit = room - root.paddingTop - root.paddingBottom - high(head) - dp(8) - below
+            val big = (room * if (wide) 0.70f else 0.60f).toInt()
+            val h = (if (rest.isEmpty() && fit >= big * 0.94f) fit else maxOf(fit, big)).coerceAtLeast(dp(260))
+            if (h != frame.layoutParams.height) { frame.layoutParams.height = h; frame.requestLayout() }
+        }
         // 고르는 줄만 다시 그리고 지도는 그대로 둔다 (누를 때마다 지도를 새로 열면 느림)
         fun draw(fit: Boolean) {
-            head.removeAllViews(); body.removeAllViews()
+            head.removeAllViews(); body.removeAllViews(); rest = emptyList()
             fun seg(label: String, on: Boolean, color: Int, pick: () -> Unit) = smallButton(label, if (on) color else innerBg, if (on) white else grey) { if (!on) { pick(); demandShown = 10; draw(true) } }
                 .apply { minHeight = dp(46); minimumHeight = dp(46); setPadding(0, 0, 0, 0) }
             // 대리와 탁송은 요금이 달라서 절대 섞지 않는다 (기사님 요청)
@@ -3014,6 +3035,7 @@ class MainActivity : Activity() {
                 body.addView(card().apply {
                     addView(text(if (pts.none { it.takson == demandTakson }) "아직 쌓인 ${if (demandTakson) "탁송" else "대리"} 콜이 없어요." else "고른 시간·요일에는 콜이 없어요.", 15f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12)) })
                 })
+                fitMap()
                 return
             }
             val graded = r.graded.filter(::inside); val few = r.few.filter(::inside)
@@ -3048,6 +3070,7 @@ class MainActivity : Activity() {
                     addView(divider())
                     addView(text("더 보기 (${graded.size - demandShown}곳)", 15f, 0xFF7FB2FF.toInt(), bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); setOnClickListener { demandShown += 20; draw(false) } })
                 }
+                rest = (3 until childCount).map { getChildAt(it) }   // 동네 두 줄 + 사이 줄 다음부터
             })
             // 셈법 설명 글은 두지 않는다 (기사님: "이런 설명은 안넣어도 될것 같은데"). 화면이 평소와 다르게 나올 때만 까닭을 한 줄
             val why = when {
@@ -3056,20 +3079,22 @@ class MainActivity : Activity() {
                 else -> null
             }
             if (why != null) body.addView(text(why, 12f, grey).apply { setPadding(dp(4), 0, dp(4), 0) })
+            fitMap()
         }
 
         root.addView(head)
-        // 지도를 크게 (기사님: "지도 사이즈 좀 키워줘", 펼친 화면): 아래에는 제목과 한두 줄만 보이고 나머지는 밀어서 본다
-        val h = (resources.displayMetrics.heightPixels * if (resources.configuration.screenWidthDp >= 600) 0.62f else 0.53f).toInt().coerceAtLeast(dp(260))
-        root.addView(android.widget.FrameLayout(this).apply {
-            tag = "demandMap"
-            background = rounded(innerBg, 16); clipToOutline = true
-            addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        }, LinearLayout.LayoutParams(MATCH_PARENT, h).apply { topMargin = dp(8) })
+        root.addView(frame)
         root.addView(pick)
         root.addView(state)
         root.addView(body)
         draw(true)
+        // 화면 크기가 정해지거나 바뀌면(분할 화면 등) 다시 맞춘다
+        scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                if (demandWeb !== web || frame.parent !== root) { v.removeOnLayoutChangeListener(this); return }
+                if (b - t != ob - ot || r - l != or - ol) v.post { if (frame.parent === root) fitMap() }
+            }
+        })
         (memoHere ?: Loc.lastPt(this))?.let { js("setMe(${it.lat},${it.lng},false);") }
         Loc.current(this) { here -> if (here != null && demandWeb === web) {
             // 처음 알았거나 많이 움직였으면 거리도 다시

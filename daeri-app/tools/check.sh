@@ -62,6 +62,7 @@ r=$(cat "$OUT/m_memo.log" | grep '^{' | head -1); echo "$r" | grep -q '"pins":3'
 
 r=$(cat "$OUT/m_dem.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"inView":true' && echo "$r" | grep -q '"callout":"고색동 27콜' && echo "$r" | grep -q '"show":"평동 14콜' && echo "$r" | grep -q '"picked":"수원시 권선구 고색동","unpicked":true,"keep":true,"fits":true' && ok "콜 수요지도: 등급 동그라미 + 누르면 말풍선·길찾기 칸 + 목록에서 고른 동네" || bad "콜 수요지도: $r"
 grep -qE '"radius":(2\.[5-9]|3\.[0-4])' "$OUT/m_dem3.log" && ok "콜 수요지도: 처음에 내 위치 반경 3km" || bad "콜 수요지도 반경 3km: $(cat "$OUT/m_dem3.log")"
+grep -q '"grow":true' "$OUT/m_dem3.log" && ok "콜 수요지도: 지도 칸이 커지면 다시 맞춤" || bad "콜 수요지도 칸 맞춤: $(cat "$OUT/m_dem3.log")"
 
 echo "4) 카카오 주소 찾기 (내장 REST 키)"
 REST=$(python3 - <<'PY'
