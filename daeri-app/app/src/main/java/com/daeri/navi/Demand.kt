@@ -34,14 +34,23 @@ object Demand {
     fun nowSlot(): Slot { val h = Calendar.getInstance().apply { timeInMillis = clock() }.get(Calendar.HOUR_OF_DAY); return Slot.values().first { it != Slot.ALL && it.has(h) } }
     fun nowWeek(dayStart: Int): Week { val d = Calendar.getInstance().apply { timeInMillis = clock() - dayStart * 3600_000L }.get(Calendar.DAY_OF_WEEK); return Week.values().first { d in it.days } }
 
+    /** @param slot @param week 등급을 매기는 데 쓴 콜의 시간·요일  @param own 고른 요일·시간 그대로 센 결과 */
+    data class Best(val slot: Slot, val week: Week, val r: Result, val own: Result)
+
     /**
-     * 지금 요일·시간에 맞춘 결과 (기사님: "현재 요일 시간 맞춰서"). 쌓인 콜이 적어 등급이 안 나오면 모든 요일 → 하루 전체로 넓힌다
+     * 고른 요일·시간의 등급. 쌓인 콜이 적어 등급이 안 나오면 모든 요일의 그 시간 → 그 요일 하루 전체 → 모두로 넓혀서 매긴다.
+     * 고른 버튼은 그대로 두고 무엇으로 매겼는지만 알려준다 (기사님: "이건 왜 안바껴?" — 버튼까지 바꿨더니 지금 요일·시간이 아니게 보임)
      * @param inside 보려는 범위(반경) 안의 동네인지
      */
-    fun auto(all: List<CallPoints.Point>, takson: Boolean, dayStart: Int, reach: Double, inside: (Area) -> Boolean): Triple<Slot, Week, Result> {
-        val l = listOf(nowSlot() to nowWeek(dayStart), nowSlot() to Week.ALL, Slot.ALL to Week.ALL).asSequence().map { (s, w) -> Triple(s, w, of(all, takson, s, w, dayStart, reach)) }.toList()
-        return l.firstOrNull { it.third.graded.size >= MIN_AREAS && it.third.graded.any(inside) } ?: l.firstOrNull { it.third.graded.size >= MIN_AREAS } ?: l.last()
+    fun best(all: List<CallPoints.Point>, takson: Boolean, slot: Slot, week: Week, dayStart: Int, reach: Double, inside: (Area) -> Boolean): Best {
+        val l = listOf(slot to week, slot to Week.ALL, Slot.ALL to week, Slot.ALL to Week.ALL).distinct().map { (s, w) -> Triple(s, w, of(all, takson, s, w, dayStart, reach)) }
+        val ok = l.filter { it.third.graded.size >= MIN_AREAS }
+        val b = ok.firstOrNull { it.third.graded.any(inside) } ?: ok.firstOrNull() ?: l.last()
+        return Best(b.first, b.second, b.third, l[0].third)
     }
+
+    /** "토요일 낮", "낮", "토요일", "모든 요일·시간" */
+    fun whenText(slot: Slot, week: Week): String = listOfNotNull(week.takeIf { it != Week.ALL }?.label, slot.takeIf { it != Slot.ALL }?.label?.substringBefore(" ")).joinToString(" ").ifEmpty { "모든 요일·시간" }
 
     /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0) */
     data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0) {

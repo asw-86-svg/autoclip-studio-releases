@@ -262,22 +262,23 @@ class DemandTest {
         now(23, 22); assertEquals(Demand.Slot.NIGHT to Demand.Week.MON_THU, Demand.nowSlot() to Demand.nowWeek(6))
         // 화면: 고른 칸에 그대로 나온다
         val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second)
-        assertTrue("$t", t.any { it.startsWith("밤 22~02시") } && t.any { it.startsWith("월~목") } && t.none { "쌓인 콜이 적어서" in it })
+        assertTrue("$t", t.any { it.startsWith("밤 22~02시") } && t.any { it.startsWith("월~목") } && t.none { "매긴 등급이에요" in it })
     }
-    /** 지금 요일·시간에 콜이 모자라면 모든 요일 → 하루 전체로 넓히고 그렇다고 알려준다 */
+    /** 콜이 모자라면 더 넓은 기록으로 등급을 매기되, 버튼은 지금 요일·시간 그대로 (기사님: "이건 왜 안바껴?") */
     @Test fun autoWidensWhenFewCalls() {
         val dongs = listOf("가나동", "다라동", "마바동", "사아동", "자차동")
         fun calls(days: List<Int>, h: Int) = dongs.flatMap { d -> days.flatMap { day -> List(2) { pt("수원시 x동", at(day, h, it * 20), wait = "수원시 $d") } } }
-        fun auto(l: List<CallPoints.Point>) = Demand.auto(l, false, 6, 0.0) { true }.let { it.first to it.second }
-        Demand.clock = { at(26, 19) }   // 토요일 저녁
+        fun auto(l: List<CallPoints.Point>) = Demand.best(l, false, Demand.Slot.EVE, Demand.Week.SAT, 6, 0.0) { true }.let { it.slot to it.week }   // 토요일 저녁
         assertEquals(Demand.Slot.EVE to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 19)))
         assertEquals(Demand.Slot.EVE to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 19)))
+        assertEquals(Demand.Slot.ALL to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 23) + calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(emptyList()))
         // 화면에도 한 줄로
         Demand.clock = { at(26, 10) }   // 토요일 낮: 대리 콜이 거의 없다
         val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second)
-        assertTrue("$t", t.any { it.startsWith("토요일 낮에 쌓인 콜이 적어서") })
+        assertTrue("$t", t.any { it.startsWith("낮 06~18시") } && t.any { it.startsWith("토요일  ") } && t.none { it.startsWith("하루 전체") || it.startsWith("모든 요일  ") })
+        assertTrue("$t", t.any { it.startsWith("토요일 낮 콜이 없어서 모든 요일·시간으로 매긴 등급") })
     }
     /** 반경 안에 등급 난 곳이 없으면 가장 가까운 세 곳, 내 위치를 모르면 전체 */
     @Test fun nothingNearShowsClosest() {
@@ -371,7 +372,7 @@ class DemandTest {
         val m = find(root) ?: error("지도 칸 없음"); val p = IntArray(2); m.getLocationInWindow(p)
         File("build/demand").mkdirs()
         File("build/demand/$name.json").writeText(org.json.JSONObject().put("x", p[0]).put("y", p[1]).put("w", m.width).put("h", m.height)
-            .put("js", Demand.js(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }.let { l -> if (now > 0) Demand.auto(l, tak, 6, 0.7) { Geo.kmBetween(Geo.Pt(37.2570, 127.0420, "", ""), Geo.Pt(it.lat, it.lng, "", "")) <= 3 }.third else Demand.of(l, tak) }, tak, all) + (if (all) "" else "around(37.2570,127.0420,3.0,true);") + "setMe(37.2570,127.0420,false);" + if (pick.isEmpty()) "" else "keepArea(${Demand.quote(pick)});").toString())
+            .put("js", Demand.js(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }.let { l -> if (now > 0) Demand.best(l, tak, Demand.nowSlot(), Demand.nowWeek(6), 6, 0.7) { Geo.kmBetween(Geo.Pt(37.2570, 127.0420, "", ""), Geo.Pt(it.lat, it.lng, "", "")) <= 3 }.r else Demand.of(l, tak) }, tak, all) + (if (all) "" else "around(37.2570,127.0420,3.0,true);") + "setMe(37.2570,127.0420,false);" + if (pick.isEmpty()) "" else "keepArea(${Demand.quote(pick)});").toString())
         assertTrue(m.width > 0 && m.height > 0)
     }
     private fun find(v: View): View? = if (v.tag == "demandMap") v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }

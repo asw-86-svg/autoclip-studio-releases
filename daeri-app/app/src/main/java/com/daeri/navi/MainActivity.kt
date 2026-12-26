@@ -3004,8 +3004,10 @@ class MainActivity : Activity() {
             fun km(a: Demand.Area) = here?.let { Geo.kmBetween(it, Geo.Pt(a.lat, a.lng, "", "")) }
             // 요일·시간은 지금에 맞춘다 (손으로 고르기 전까지)
             val nowSlot = Demand.nowSlot(); val nowWeek = Demand.nowWeek(dayStartHour)
-            val r = if (demandAuto) Demand.auto(pts, demandTakson, dayStartHour, reachKm) { around == null || km(it)!! <= demandKm }.let { (s, w, r) -> demandSlot = s; demandWeek = w; r }
-                else Demand.of(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm)
+            if (demandAuto) { demandSlot = nowSlot; demandWeek = nowWeek }
+            fun inside(a: Demand.Area) = around == null || km(a)!! <= demandKm
+            val best = Demand.best(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm, ::inside)
+            val r = best.r
             listOfNotNull(
                 drop(if (demandKm > 0) "반경 ${Demand.kmText(demandKm)}" else "거리 전체", demandKm == 0.0, listOf(1.0, 3.0, 5.0, 10.0, 20.0, 0.0), { if (it > 0) "내 위치에서 반경 ${Demand.kmText(it)}" else "전체 보기" }, demandKm) { demandKm = it },
                 if (!Share.ready) null else drop(if (demandTogether) "다 같이" else "내 콜만", !demandTogether, who, { it }, who[if (demandTogether) 1 else 0]) {
@@ -3029,8 +3031,7 @@ class MainActivity : Activity() {
                 return
             }
             val df = SimpleDateFormat("M.d", Locale.KOREA)
-            val graded = if (around == null) r.graded else r.graded.filter { km(it)!! <= demandKm }
-            val few = if (around == null) r.few else r.few.filter { km(it)!! <= demandKm }
+            val graded = r.graded.filter(::inside); val few = r.few.filter(::inside)
             body.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), 0, 0)
                 addView(text(if (demandTakson) "탁송이 많이 나오는 동네" else "기다리기 좋은 동네", 16f, white, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -3041,8 +3042,12 @@ class MainActivity : Activity() {
                 })
             })
             body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${(graded + few).sumOf { it.n }}콜 · 동네 ${graded.size + few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
-            // 지금 요일·시간으로는 콜이 모자라 넓혀서 보여줄 때
-            if (demandAuto && demandWeek != nowWeek) body.addView(text("${nowWeek.label} ${nowSlot.label.substringBefore(" ")}에 쌓인 콜이 적어서 ${if (demandSlot == nowSlot) "모든 요일로" else "모든 요일·시간으로"} 보여줘요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+            // 고른 요일·시간으로는 콜이 모자라 더 넓은 기록으로 등급을 매겼을 때
+            if (best.slot != demandSlot || best.week != demandWeek) {
+                val n = (best.own.graded + best.own.few).filter(::inside).sumOf { it.n }
+                val used = when { best.slot != Demand.Slot.ALL -> "모든 요일 ${Demand.whenText(best.slot, best.week)}으로"; best.week != Demand.Week.ALL -> "${best.week.label} 하루 전체로"; else -> "모든 요일·시간으로" }
+                body.addView(text("${Demand.whenText(demandSlot, demandWeek)} 콜이 ${if (n == 0) "없어서" else "${n}개뿐이라"} $used 매긴 등급이에요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+            }
             // 반경 안에 등급 난 곳이 없으면 가장 가까운 곳 셋을 대신 보여준다
             val none = graded.isEmpty() && r.graded.isNotEmpty()
             if (none) body.addView(text("반경 ${Demand.kmText(demandKm)} 안에는 등급 난 동네가 없어요. 가장 가까운 곳이에요.", 14f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
