@@ -4,11 +4,12 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const A = path.join(__dirname, '..', 'app/src/main/assets');
 const KEY = process.argv[2] || '', OUT = process.argv[3] || 'demand.png';
+const D = +(process.env.DENSITY || 3);   // 화면시험의 화면 배율 (작은 폰 = 2)
 const J = process.argv[4] ? JSON.parse(fs.readFileSync(process.argv[4])) : null;
 const JS = J ? J.js : "setAreas([['수원시 팔달구 인계동',37.265,127.032,'S',46,'인계동 46콜','평균 23,000원',true],['수원시 영통구 영통동',37.252,127.074,'A',38,'영통동 38콜','평균 21,000원',true],['대전 유성구 봉명동',36.36,127.345,'',1,'봉명동 1콜','평균 25,000원',false]],true);";
 (async () => {
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: J ? { width: Math.round(J.w / 3), height: Math.round(J.h / 3) } : { width: 387, height: 400 }, deviceScaleFactor: J ? 3 : 2 });
+  const p = await b.newPage({ viewport: J ? { width: Math.round(J.w / D), height: Math.round(J.h / D) } : { width: 387, height: 400 }, deviceScaleFactor: J ? D : 2 });
   p.on('pageerror', e => console.log('ERR', e.message));
   await p.route('https://appassets.androidplatform.net/**', r => {
     const f = path.join(A, new URL(r.request().url()).pathname.replace('/assets/', ''));
@@ -22,11 +23,19 @@ const JS = J ? J.js : "setAreas([['수원시 팔달구 인계동',37.265,127.032
   const r = await p.evaluate(() => ({ kakao: !!(window.kakao && kakao.maps && kakao.maps.Map), areas: document.querySelectorAll('.ar').length, graded: document.querySelectorAll('.gS .dot').length }));
   const box = await p.evaluate(() => { const d = document.querySelector('.gS .dot').getBoundingClientRect(); return [d.x + d.width / 2, d.y + d.height / 2]; });
   r.inView = box[0] > 0 && box[1] > 0 && box[0] < p.viewportSize().width && box[1] < p.viewportSize().height;
+  await p.evaluate(() => { window.App = { picked: n => { window._p = n; }, noLoc() {} }; });
   await p.mouse.click(box[0], box[1]);
   await p.waitForTimeout(700);
   r.callout = await p.evaluate(() => (document.querySelector('.callout') || {}).innerText || '');
+  r.picked = await p.evaluate(() => window._p === openId && openId);
+  await p.evaluate(() => { const i = areas.findIndex(a => a[0] == openId); tap(i); });
+  r.unpicked = await p.evaluate(() => window._p === '' && !document.querySelector('.callout'));
+  await p.evaluate(() => { keepArea(areas[0][0]); }); await p.waitForTimeout(300);
+  r.keep = await p.evaluate(() => !!document.querySelector('.callout'));
   await p.evaluate(() => showArea(areas[1][0]));
   await p.waitForTimeout(1500);
+  // 말풍선 글자가 흰 칸 밖으로 나가지 않는지
+  r.fits = await p.evaluate(() => { const c = document.querySelector('.callout'); return !!c && c.scrollWidth <= c.clientWidth + 1; });
   r.show = await p.evaluate(() => (document.querySelector('.callout') || {}).innerText || '');
   await p.screenshot({ path: OUT.replace('.png', '_tap.png') });
   console.log(JSON.stringify(r));

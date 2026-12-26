@@ -20,10 +20,10 @@
   .gS .nm,.gA .nm,.near .nm{display:block}
   .few .nm{display:none}
   .callout{background:#fff;color:#222;font:700 15px/1.4 sans-serif;padding:8px 12px;border-radius:12px;position:absolute;bottom:100%;margin-bottom:9px;
-           box-shadow:0 2px 8px rgba(0,0,0,.4);width:max-content;max-width:min(230px,64vw);word-break:keep-all;text-align:left}
+           box-shadow:0 2px 8px rgba(0,0,0,.4);width:max-content;max-width:min(230px,64vw);white-space:normal;word-break:keep-all;text-align:left}
   .callout small{display:block;color:#555;font:13px/1.4 sans-serif}
   .callout:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
-  .me{width:16px;height:16px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 8px rgba(47,128,237,.25),0 1px 4px rgba(0,0,0,.5)}
+  .me{pointer-events:none;width:16px;height:16px;border-radius:50%;background:#2F80ED;border:3px solid #fff;box-shadow:0 0 0 8px rgba(47,128,237,.25),0 1px 4px rgba(0,0,0,.5)}
 </style>
 <script src="leaflet/leaflet.js"></script>
 </head><body>
@@ -61,7 +61,10 @@
       });
     }, 250);
   }
-  function tap(i) { var n = areas[i] && areas[i][0]; openId = openId == n ? null : n; if (impl) { impl.set(); tidy(); } }
+  function tap(i) { var n = areas[i] && areas[i][0]; openId = openId == n ? null : n; if (impl) { impl.set(); tidy(); } tell(); }
+  function untap() { if (openId != null) { openId = null; impl.set(); tell(); } }
+  // 고른 동네를 앱에 알린다 → 지도 아래에 길찾기 버튼 (고른 게 없으면 '')
+  function tell() { if (window.App && App.picked) App.picked(openId || ''); }
   function fitList() { var f = areas.filter(function (a) { return a[7]; }); return f.length ? f : areas; }
   document.getElementById('here').onclick = function () { if (meLL && impl) impl.go(meLL[0], meLL[1], true); else if (window.App) App.noLoc(); };
 
@@ -71,7 +74,7 @@
     L.control.zoom({position: 'topright'}).addTo(map);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' + (note ? ' · ' + note : '')}).addTo(map);
     var layer = L.layerGroup().addTo(map), meOv = null;
-    map.on('click', function () { if (openId != null) { openId = null; impl.set(); } });
+    map.on('click', untap);
     map.on('zoomend', function () { near(map.getZoom() >= 13); });
     impl = {
       set: function () {
@@ -89,7 +92,7 @@
       },
       me: function (lat, lng) {
         if (meOv) meOv.setLatLng([lat, lng]);
-        else meOv = L.marker([lat, lng], {icon: L.divIcon({className: '', html: '<div class="me" style="transform:translate(-50%,-50%)"></div>', iconSize: [0, 0]}), zIndexOffset: -100}).addTo(map);
+        else meOv = L.marker([lat, lng], {icon: L.divIcon({className: '', html: '<div class="me" style="transform:translate(-50%,-50%)"></div>', iconSize: [0, 0]}), zIndexOffset: 50000, interactive: false}).addTo(map);
       },
       center: function () { var c = map.getCenter(); return [c.lat, c.lng]; }
     };
@@ -113,7 +116,7 @@
         document.getElementById('zin').onclick = function () { map.setLevel(map.getLevel() - 1, {animate: true}); };
         document.getElementById('zout').onclick = function () { map.setLevel(map.getLevel() + 1, {animate: true}); };
         km.event.addListener(map, 'zoom_changed', function () { near(map.getLevel() <= 6); });
-        km.event.addListener(map, 'click', function () { if (openId != null) { openId = null; impl.set(); } });
+        km.event.addListener(map, 'click', untap);
         var objs = [], meOv = null;
         impl = {
           set: function () {
@@ -132,7 +135,7 @@
           me: function (lat, lng) {
             var pos = new km.LatLng(lat, lng);
             if (meOv) meOv.setPosition(pos);
-            else { meOv = new km.CustomOverlay({position: pos, content: '<div class="me"></div>', yAnchor: 0.5, zIndex: 0}); meOv.setMap(map); }
+            else { meOv = new km.CustomOverlay({position: pos, content: '<div class="me"></div>', yAnchor: 0.5, zIndex: 500}); meOv.setMap(map); }
           },
           center: function () { var c = map.getCenter(); return [c.getLat(), c.getLng()]; }
         };
@@ -149,6 +152,8 @@
   function setAreas(list, fit) { run(function () { areas = list; maxN = Math.max.apply(null, [1].concat(list.map(function (a) { return a[4]; }))); openId = null; impl.set(); if (fit) impl.fit(); tidy(); }); }
   // 내 위치 (파란 점). move=true 면 그 자리로 지도 이동
   function setMe(lat, lng, move) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (move) impl.go(lat, lng, true); }); }
+  // 화면을 다시 그린 뒤에도 고른 동네의 말풍선을 그대로 (지도는 안 움직임)
+  function keepArea(name) { run(function () { openId = name; impl.set(); tidy(); }); }
   // 목록에서 누른 동네를 지도에서 보기
   function showArea(name) { run(function () { var a = areas.filter(function (x) { return x[0] == name; })[0]; if (!a) return; openId = name; impl.set(); impl.go(a[1], a[2], true); tidy(); }); }
 

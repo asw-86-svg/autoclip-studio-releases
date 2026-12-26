@@ -83,10 +83,12 @@ object Demand {
         fun mid(l: List<Double>) = l.sorted().let { it[it.size / 2] }
 
         val areas = known.groupBy(::area).map { (name, l) ->
+            // 길찾기로 갈 자리이기도 하니 동네 가운데가 아니라 콜이 가장 몰린 자리. 탁송은 동네까지만 아는 콜을 빼고 본다
+            val at = spot((if (wait) l else l.filter { !it.rough }.ifEmpty { l }).map { lat(it) to lng(it) })
             val f = l.filter { it.fare > 0 }.map { it.fare }
             val hours = stay[name] ?: 1
             val far = if (wait) l.mapNotNull(::km) else emptyList()
-            Triple(Area(name, mid(l.map(::lat)), mid(l.map(::lng)), l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, peak(l.map { hour(it.at) }), null, km = if (far.isEmpty()) 0.0 else mid(far)), hours, l)
+            Triple(Area(name, at.first, at.second, l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, peak(l.map { hour(it.at) }), null, km = if (far.isEmpty()) 0.0 else mid(far)), hours, l)
         }
         fun score(a: Area) = (if (wait) a.perHour else a.n.toDouble()) * (if (a.avg > 0) a.avg else mean).coerceAtLeast(1)
         val (enough, few) = areas.partition { (a, h, _) -> if (wait) a.n >= MIN_WAIT_CALLS && h >= MIN_WAIT_HOURS else a.n >= MIN_CALLS }
@@ -106,6 +108,15 @@ object Demand {
         fun mark(l: List<Area>) = l.map { it.copy(fit = it.name in fit) }
         return Result(mark(graded), mark(few.map { it.first }.sortedByDescending { it.n }), known.size, pts.size - known.size, pts.minOfOrNull { it.at } ?: 0L, pts.maxOfOrNull { it.at } ?: 0L, kind.size - pts.size)
     }
+    /** 콜이 가장 몰린 자리: 약 170m 칸으로 나눠 둘레까지 합쳐 가장 많은 칸을 찾고, 그 둘레 콜들의 가운데 */
+    internal fun spot(l: List<Pair<Double, Double>>): Pair<Double, Double> {
+        fun cell(p: Pair<Double, Double>) = Math.floor(p.first / 0.0015).toInt() to Math.floor(p.second / 0.0019).toInt()
+        val cells = l.groupBy(::cell)
+        fun around(c: Pair<Int, Int>) = (-1..1).flatMap { y -> (-1..1).flatMap { x -> cells[c.first + y to c.second + x].orEmpty() } }
+        val best = around(cells.keys.maxWith(compareBy({ around(it).size }, { cells[it]!!.size }, { it.first }, { it.second })))
+        return best.sumOf { it.first } / best.size to best.sumOf { it.second } / best.size
+    }
+
     /** demand.html 에 보낼 말: 동네 동그라미들 */
     fun js(r: Result, takson: Boolean, fit: Boolean): String = "setAreas([" + (r.graded + r.few).joinToString(",") { a ->
         val top = "${a.short} ${a.n}콜" + if (!takson) " · 시간당 %.1f콜".format(a.perHour) else ""

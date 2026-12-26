@@ -59,7 +59,7 @@ r=$(cat "$OUT/m_kakao.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":
 r=$(cat "$OUT/m_via.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"pins":3' && ok "카카오 지도 + 경유 핀 (3개)" || bad "경유 핀: $r"
 r=$(cat "$OUT/m_memo.log" | grep '^{' | head -1); echo "$r" | grep -q '"pins":3' && echo "$r" | grep -q '"callout":1' && echo "$r" | grep -q '"picked":true' && ok "지도 메모: 핀 3개 + 글 말풍선 + 가운데 위치" || bad "지도 메모: $r"
 
-r=$(cat "$OUT/m_dem.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"inView":true' && echo "$r" | grep -q '"callout":"고색동 27콜' && echo "$r" | grep -q '"show":"평동 14콜' && ok "콜 수요지도: 등급 동그라미 + 누르면 말풍선 + 목록에서 고른 동네" || bad "콜 수요지도: $r"
+r=$(cat "$OUT/m_dem.log" | grep '^{' | head -1); echo "$r" | grep -q '"kakao":true' && echo "$r" | grep -q '"inView":true' && echo "$r" | grep -q '"callout":"고색동 27콜' && echo "$r" | grep -q '"show":"평동 14콜' && echo "$r" | grep -q '"picked":"수원시 권선구 고색동","unpicked":true,"keep":true,"fits":true' && ok "콜 수요지도: 등급 동그라미 + 누르면 말풍선·길찾기 칸 + 목록에서 고른 동네" || bad "콜 수요지도: $r"
 
 echo "4) 카카오 주소 찾기 (내장 REST 키)"
 REST=$(python3 - <<'PY'

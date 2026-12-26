@@ -220,10 +220,53 @@ class DemandTest {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         Share.ready = true; joinSample(); shareShot("share_group_small", 640, 1500); shot("demand_together_small", true, 640, 1700, together = true)
     }
+    private fun texts(v: View): List<String> = listOfNotNull((v as? android.widget.TextView)?.text?.toString()) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { texts(g.getChildAt(it)) } } ?: emptyList())
+    private fun tapOn(v: View, t: String): Boolean {
+        if ((v as? android.widget.TextView)?.text?.toString()?.contains(t) == true) {
+            var x: View? = v; while (x != null && !x.hasOnClickListeners()) x = x.parent as? View
+            x?.performClick(); return x != null
+        }
+        return (v as? ViewGroup)?.let { g -> (0 until g.childCount).any { tapOn(g.getChildAt(it), t) } } ?: false
+    }
+
+    /** 동네를 누르면 길찾기 칸이 나오고, 지도앱을 누르면 지금 위치 → 콜이 가장 몰린 자리로 열린다. 가까우면 도보, 멀면 대중교통 */
+    @Test fun tapAreaOpensRoute() {
+        CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample())
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
+        fun set(f: String, v: Any) = MainActivity::class.java.getDeclaredField(f).apply { isAccessible = true }.set(act, v)
+        set("memoHere", Geo.Pt(37.2655, 127.0325, "현재 위치", ""))   // 인계동
+        MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
+        MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
+        val root = act.window.decorView
+        assertTrue(texts(root).none { "길찾기" in it })
+        fun open(dong: String, app: String): String {
+            assertTrue(tapOn(root, "$dong  ")); assertTrue(texts(root).any { it == "$dong 길찾기" })
+            assertTrue(tapOn(root, app)); return shadowOf(act).nextStartedActivity.data.toString()
+        }
+        val near = open("인계동", "🚶카카오")
+        assertTrue(near, near.startsWith("kakaomap://route?ep=37.26") && near.endsWith("by=FOOT") && "sp=" !in near)
+        val far = open("반송동", "🚌네이버")
+        assertTrue(far, far.startsWith("nmap://route/public?dlat=37.20") && "dlng=127.07" in far)
+        // 가까운순: 내가 있는 인계동이 맨 위
+        fun rows() = texts(root).filter { Regex("""^[가-힣]+[동읍면]  .*(m|km) · """).containsMatchIn(it) }
+        assertTrue(tapOn(root, "⇅ 등급순"))
+        val l = rows(); assertTrue("$l", l.size > 5 && l[0].startsWith("인계동"))
+        val km = l.map { r -> Regex("""  ([\d.]+)(km|m) ·""").find(r)!!.let { it.groupValues[1].toDouble() * if (it.groupValues[2] == "m") 0.001 else 1.0 } }
+        assertEquals(km.sorted(), km)
+        assertTrue(texts(root).any { it == "반송동 길찾기" })   // 순서를 바꿔도 고른 동네는 그대로
+    }
+
+    /** 길찾기로 갈 자리: 동네 가운데가 아니라 콜이 몰린 곳. 멀리 떨어진 한두 콜에 끌려가지 않는다 */
+    @Test fun spotIsWhereCallsCluster() {
+        val hot = List(8) { 37.2650 + it * 0.0001 to 127.0320 }; val else1 = List(5) { 37.2500 + it * 0.003 to 127.0100 + it * 0.004 }
+        val s = Demand.spot(hot + else1)
+        assertEquals(37.26535, s.first, 0.0004); assertEquals(127.0320, s.second, 0.0004)
+        assertEquals(37.1 to 127.1, Demand.spot(listOf(37.1 to 127.1)))
+    }
+
     /** 서버를 만들기 전에는 [내 콜만]·모임 화면이 안 보이고, 대리·탁송 칸에 콜 수를 안 쓴다 */
     @Test fun shareHiddenUntilServer() {
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "demand")).setup().get()
-        fun texts(v: View): List<String> = listOfNotNull((v as? android.widget.TextView)?.text?.toString()) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { texts(g.getChildAt(it)) } } ?: emptyList())
         val t = texts(act.window.decorView)
         assertTrue("$t", "대리" in t && "탁송" in t)
         assertTrue("$t", t.none { "내 콜만" in it || "다 같이" in it || "모임" in it })
@@ -243,18 +286,19 @@ class DemandTest {
     @Test fun demandPreview() {
         shot("demand_daeri", false, 1152, 2496); shot("demand_takson", true, 1152, 2496)
         shot("demand_long", false, 1152, 5200)
+        shot("demand_pick", false, 1152, 2496, pick = "수원시 팔달구 인계동"); shot("demand_near", false, 1152, 2496, pick = "수원시 영통구 망포동", near = true)
     }
     /** 펼친 화면 / 작은 화면 + 큰 글씨 */
     @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208)
-    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700, pick = "수원시 팔달구 인계동")
 
-    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false) {
+    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample())
         val out = File("build/screens").apply { mkdirs() }
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
         fun set(f: String, v: Any) = MainActivity::class.java.getDeclaredField(f).apply { isAccessible = true }.set(act, v)
-        set("demandTakson", tak); set("demandTogether", together)
+        set("demandTakson", tak); set("demandTogether", together); set("demandPick", pick); set("demandNear", near); set("memoHere", Geo.Pt(37.2570, 127.0420, "현재 위치", ""))
         MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
         MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
         val root = act.window.decorView
@@ -268,7 +312,7 @@ class DemandTest {
         val m = find(root) ?: error("지도 칸 없음"); val p = IntArray(2); m.getLocationInWindow(p)
         File("build/demand").mkdirs()
         File("build/demand/$name.json").writeText(org.json.JSONObject().put("x", p[0]).put("y", p[1]).put("w", m.width).put("h", m.height)
-            .put("js", Demand.js(Demand.of(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }, tak), tak, true)).toString())
+            .put("js", Demand.js(Demand.of(CallPoints.all(ctx).let { if (together) Share.merge(group.code, it, Share.others(ctx)) else it }, tak), tak, true) + "setMe(37.2570,127.0420,false);" + if (pick.isEmpty()) "" else "keepArea(${Demand.quote(pick)});").toString())
         assertTrue(m.width > 0 && m.height > 0)
     }
     private fun find(v: View): View? = if (v.tag == "demandMap") v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
