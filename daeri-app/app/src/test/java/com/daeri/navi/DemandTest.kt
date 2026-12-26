@@ -223,12 +223,26 @@ class DemandTest {
         Share.ready = true; joinSample(); shareShot("share_group_small", 640, 1500); shot("demand_together_small", true, 640, 1700, together = true)
     }
     private fun texts(v: View): List<String> = listOfNotNull((v as? android.widget.TextView)?.text?.toString()) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { texts(g.getChildAt(it)) } } ?: emptyList())
+    /** 고르는 단추에 적힌 것: 반경, 시간, 요일 순서 */
+    private fun picked(v: View) = texts(v).filter { it.endsWith(" ▼") || it.endsWith(" ▲") }.map { it.dropLast(2) }
+    private fun tab(v: View, t: String): View? = (v as? android.widget.TextView)?.takeIf { it.text.toString() == t && it.hasOnClickListeners() } ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { tab(g.getChildAt(it), t) } }
     private fun tapOn(v: View, t: String): Boolean {
         if ((v as? android.widget.TextView)?.text?.toString()?.contains(t) == true) {
             var x: View? = v; while (x != null && !x.hasOnClickListeners()) x = x.parent as? View
             x?.performClick(); return x != null
         }
         return (v as? ViewGroup)?.let { g -> (0 until g.childCount).any { tapOn(g.getChildAt(it), t) } } ?: false
+    }
+
+    /** 기사님: "이런 설명은 안넣어도 될것 같은데" — 동네 목록 아래에 셈법 설명 글이 없다. 내 위치를 모를 때만 까닭 한 줄 */
+    @Test fun noExplanationUnderList() {
+        val bad = listOf("견준 거", "작은 점으로", "뺐어요", "등급 =", "셈에 안")
+        val t = texts(demandScreen(Geo.Pt(37.2570, 127.0470, "", "")).second)
+        assertTrue(t.toString(), t.any { "인계동" in it })
+        assertTrue(t.filter { x -> bad.any { it in x } }.toString(), t.none { x -> bad.any { it in x } })
+        val no = texts(demandScreen(null).second)
+        assertTrue(no.none { x -> bad.any { it in x } })
+        assertEquals(1, no.count { "내 위치를 아직 몰라서" in it })
     }
 
     private fun demandScreen(here: Geo.Pt?, auto: Boolean = false, times: Int = 1): Pair<MainActivity, View> {
@@ -248,7 +262,7 @@ class DemandTest {
         val (_, root) = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""))
         val near = rows(root); assertTrue("$near", near.any { it.startsWith("인계동") } && near.none { it.startsWith("반송동") })
         assertTrue("${kms(root)}", kms(root).all { it <= 3.0 })
-        assertTrue(texts(root).any { it.startsWith("반경 3km") })
+        assertEquals("반경 3km", picked(root).first())
         // 전체 보기로 바꾸면 먼 동네도
         with(Store) { ctx.demandKm = 0.0 }
         assertTrue(rows(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", "")).second).any { it.startsWith("반송동") })
@@ -262,11 +276,80 @@ class DemandTest {
         now(27, 1); assertEquals(Demand.Slot.H0 to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))   // 토요일 밤 1시 반
         now(27, 3); assertEquals(Demand.Slot.H2 to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
         now(27, 7); assertEquals(Demand.Slot.H6 to Demand.Week.SUN, Demand.nowSlot() to Demand.nowWeek(6))
-        now(23, 22); assertEquals(Demand.Slot.H22 to Demand.Week.MON_THU, Demand.nowSlot() to Demand.nowWeek(6))
+        now(23, 22); assertEquals(Demand.Slot.H22 to Demand.Week.WED, Demand.nowSlot() to Demand.nowWeek(6))
         // 화면: 고른 칸에 그대로 나온다
-        val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second)
-        assertTrue("$t", t.any { it.startsWith("22~24시") } && t.any { it.startsWith("월~목") } && t.none { "매긴 등급이에요" in it })
+        val root = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second
+        val t = texts(root)
+        assertEquals(listOf("반경 3km", "22~24시", "수요일"), picked(root))
+        assertTrue("$t", t.none { "매긴 등급이에요" in it })
     }
+    /** 요일은 하나씩 (기사님: "월~목 하지말고 요일별로"), 고르는 칸은 창이 아니라 바로 아래로 펼쳐진다 ("탭설정은 이런식으로", "모든 탭설정") */
+    @Test fun picksFoldOutUnderButtons() {
+        assertEquals(listOf("모든 요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"), Demand.Week.values().map { it.label })
+        // 12월 7일(월)부터 이레 동안 하루 한 콜 → 요일마다 딱 그날 것만
+        val week = (7..13).map { pt("수원시 가동", at(it, 20)) }
+        Demand.Week.values().drop(1).forEachIndexed { i, w ->
+            assertEquals(w.label, 1, Demand.of(week, false, week = w).total)
+            Demand.clock = { at(7 + i, 20) }; assertEquals(w, Demand.nowWeek(6))
+        }
+        Demand.clock = { at(23, 22, 30) }   // 수요일 밤
+        val root = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second
+        fun tap(t: String) { (tab(root, t) ?: error("$t 없음: ${texts(root)}")).performClick(); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        assertTrue(texts(root).none { "✓" in it || "월~목" in it })
+        tap("수요일 ▼"); assertTrue(texts(root).any { it == "수요일 (오늘)  ✓" } && tab(root, "일요일") != null)
+        tap("22~24시 ▼"); assertNull(tab(root, "일요일")); assertTrue(texts(root).any { it == "22~24시 (지금)  ✓" })   // 한 번에 하나만 펼친다
+        tap("22~24시 ▲"); assertTrue(texts(root).none { "  ✓" in it })                                                       // 다시 누르면 닫힌다
+        tap("수요일 ▼"); tap("화요일"); assertEquals(listOf("반경 3km", "22~24시", "화요일"), picked(root)); assertTrue(texts(root).none { "  ✓" in it })
+        tap("22~24시 ▼"); tap("20~22시"); assertEquals(listOf("반경 3km", "20~22시", "화요일"), picked(root))
+        tap("반경 3km ▼"); tap("반경 10km"); assertEquals(listOf("반경 10km", "20~22시", "화요일"), picked(root)); assertEquals(10.0, with(Store) { ctx.demandKm }, 0.0)
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    /** 설정에서 하나만 고르는 칸은 모두 펼침 목록 (기사님: "여기도 바꿔줘"). 다른 칸에 쓰던 글은 안 지워진다 */
+    @Test fun settingsPicksFoldOut() {
+        val root = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "settings")).setup().get().window.decorView
+        fun tap(t: String) { (tab(root, t) ?: error("$t 없음: ${texts(root)}")).performClick(); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        fun edits(v: View): List<android.widget.EditText> = listOfNotNull(v as? android.widget.EditText) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { edits(g.getChildAt(it)) } } ?: emptyList())
+        assertTrue(texts(root).none { "  ✓" in it })
+        edits(root).first().setText("123456")   // 저장 누르기 전
+        with(Store) {
+            tap("0.7km  ▼"); assertTrue("0.7km  ✓" in texts(root)); assertTrue(tab(root, "제한없음") != null)
+            tap("5분  ▼"); assertNull(tab(root, "제한없음")); assertTrue("0.7km  ▼" in texts(root))      // 한 번에 하나만
+            tap("30초"); assertEquals(30, ctx.bubbleKeepSec); assertTrue("30초  ▼" in texts(root))
+            tap("0.7km  ▼"); tap("1km"); assertEquals(1.0, ctx.reachKm, 0.0); assertTrue("1km  ▼" in texts(root))
+            tap("1km  ▼"); tap("1km  ▲"); assertTrue(texts(root).none { "  ✓" in it })                          // 다시 누르면 닫힌다
+            val days = if (ctx.callKeepDays == 0) "끔" else "${ctx.callKeepDays}일"
+            tap("$days  ▼"); tap("30일"); assertEquals(30, ctx.callKeepDays)
+            tap("%02d시  ▼".format(ctx.dayStartHour)); tap("09시"); assertEquals(9, ctx.dayStartHour)
+            assertEquals("123456", edits(root).first().text.toString())
+            tap("30초  ▼"); tap("5분"); assertEquals(300, ctx.bubbleKeepSec)
+        }
+    }
+
+    /** 몰라도 되는 설명 글은 두지 않는다 (기사님: "굳이 사용자가 몰라도 되는 문구 다빼"). 돈·기록을 잃을 수 있는 것만 짧게 */
+    @Test fun noNeedlessSentences() {
+        for (scr in listOf("settings", "log", "edit", "search", "trash", "paste", "memo", "auto", "calls", "demand", "")) {
+            val root = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", scr)).setup().get().window.decorView
+            val long = texts(root).filter { t -> t.length > 34 && !t.startsWith("1)") && Regex("(요|세요|돼요|예요)[.)]?$").containsMatchIn(t.trim()) }
+            assertEquals("$scr 화면", emptyList<String>(), long)
+        }
+    }
+
+    /** 일지 입력의 프로그램 칸도 아래로 펼쳐진다. 쓰던 글은 그대로 */
+    @Test fun programFoldsOutInEditor() {
+        Store.upsertTrip(ctx, Store.Trip(id = 1, time = at(5, 20), origin = "인계동", dest = "망포동", program = "로지", fare = 20000))
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "edit").putExtra("trip", 1L)).setup().get()
+        val root = act.window.decorView
+        fun edits(v: View): List<android.widget.EditText> = listOfNotNull(v as? android.widget.EditText) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { edits(g.getChildAt(it)) } } ?: emptyList())
+        edits(root).first { it.text.toString() == "망포동" }.setText("영통동")
+        edits(root).first { it.text.toString() == "로지" }.performClick()
+        assertTrue("${texts(root)}", texts(root).any { it == "로지  ✓" } && texts(root).any { it == "▲" })
+        tab(root, "콜마너")!!.performClick()
+        assertTrue(texts(root).none { "  ✓" in it } && texts(root).any { it == "▼" })
+        assertTrue(edits(root).any { it.text.toString() == "콜마너" } && edits(root).any { it.text.toString() == "영통동" })
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+    }
+
     /** 콜이 모자라면 더 넓은 기록으로 등급을 매기되, 버튼은 지금 요일·시간 그대로 (기사님: "이건 왜 안바껴?") */
     @Test fun autoWidensWhenFewCalls() {
         val dongs = listOf("가나동", "다라동", "마바동", "사아동", "자차동")
@@ -284,8 +367,8 @@ class DemandTest {
         assertEquals(listOf(true, false, false, false, false), r.graded.map { it.own })
         // 화면에도 한 줄로
         Demand.clock = { at(26, 10) }   // 토요일 낮: 대리 콜이 거의 없다
-        val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second)
-        assertTrue("$t", t.any { it.startsWith("10~12시") } && t.any { it.startsWith("토요일  ") } && t.none { it.startsWith("하루 전체") || it.startsWith("모든 요일  ") })
+        val root = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second; val t = texts(root)
+        assertEquals(listOf("반경 3km", "10~12시", "토요일"), picked(root))
         assertTrue("$t", t.any { it.startsWith("콜이 모자라서 모든 요일·시간으로 매긴 등급") })
     }
     /** 반경 안에 등급 난 곳이 없으면 가장 가까운 세 곳, 내 위치를 모르면 전체 */
@@ -355,11 +438,17 @@ class DemandTest {
         shot("demand_long", false, 1152, 5200, all = true)
         shot("demand_pick", false, 1152, 2496, pick = "수원시 팔달구 인계동"); shot("demand_near", false, 1152, 2496, pick = "수원시 영통구 망포동", near = true)
     }
+    @Test fun demandFolds() {
+        shot("demand_fold_week", false, 1152, 2496, now = at(26, 22, 10), times = 5, open = "토요일")
+        shot("demand_fold_slot", true, 1152, 2496, now = at(26, 10, 10), times = 5, open = "10~12시")
+        shot("demand_fold_km", false, 1152, 2496, now = at(26, 22, 10), times = 5, open = "반경")
+        shot("demand_closed", false, 1152, 3300, now = at(26, 22, 10), times = 5)
+    }
     /** 펼친 화면 / 작은 화면 + 큰 글씨 */
     @Config(qualifiers = "w673dp-h841dp-420dpi") @Test fun demandWide() = shot("demand_wide", false, 1767, 2208, now = at(26, 19, 10), times = 5)
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f) @Test fun demandSmall() = shot("demand_small", false, 640, 1700, pick = "수원시 팔달구 인계동")
 
-    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1) {
+    private fun shot(name: String, tak: Boolean, w: Int, h: Int, together: Boolean = false, pick: String = "", near: Boolean = false, all: Boolean = false, now: Long = 0L, times: Int = 1, open: String = "") {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         with(Store) { ctx.demandKm = if (all) 0.0 else 3.0 }
         CallPoints::class.java.declaredMethods.first { it.name == "save" }.apply { isAccessible = true }.invoke(CallPoints, ctx, sample(times))
@@ -370,6 +459,7 @@ class DemandTest {
         MainActivity::class.java.getDeclaredMethod("handleIntent", Intent::class.java).apply { isAccessible = true }.invoke(act, Intent(ctx, MainActivity::class.java).putExtra("open", "demand"))
         MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
         val root = act.window.decorView
+        if (open.isNotEmpty()) assertTrue(tab(root, texts(root).first { it.startsWith(open) && it.endsWith("▼") })!!.performClick())
         repeat(3) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); root.layout(0, 0, w, h)

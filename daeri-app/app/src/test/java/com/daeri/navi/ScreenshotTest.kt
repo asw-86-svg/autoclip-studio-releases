@@ -55,13 +55,16 @@ class ScreenshotTest {
     /** 운행일지 검색 결과에도 지도 버튼 */
     @Test fun searchWithMap() = shot("search_map", "search") { it.putExtra("q", "카카오") }
 
-    private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, extra: (Intent) -> Unit = {}) {
+    private fun shot(name: String, open: String, h: Int = 2340, w: Int = 1080, waitMs: Long = 0, tap: String = "", extra: (Intent) -> Unit = {}) {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")
         if (name !in setOf("call_kakao", "call_long", "call_resv", "calls_icons", "in_call_side", "in_call_tmap", "call_via", "call_partner", "call_tcall", "call_honey", "call_badges", "call_badges_many", "call_round", "home_notrip", "call_hourly", "call_hourly_daeri", "call_memo", "call_bonus") && !(name.startsWith("p_") && name.endsWith("_call"))) seed()
         val intent = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("open", open)
         extra(intent)
         val act = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
         val root = act.window.decorView
+        // 그 글자로 시작하는 칸을 눌러 펼친 모습
+        fun find(v: View): View? = if ((v as? android.widget.TextView)?.text?.startsWith(tap) == true && v.hasOnClickListeners()) v else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        if (tap.isNotEmpty()) find(root)!!.performClick()
         // 인터넷으로 계산하는 글자(톨비 등)를 기다린다
         if (waitMs > 0) Thread.sleep(waitMs)
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -126,6 +129,7 @@ class ScreenshotTest {
     }
 
     @Test fun editor() = shot("editor", "edit", 3900) { it.putExtra("trip", 1L) }
+    @Test fun editorProgram() = shot("editor_program", "edit", 3900, tap = "카카오대리") { it.putExtra("trip", 1L) }
     @Test fun newEditor() = shot("editor_new", "edit", 3900)
     /** 콜마너 일지는 '수수료 0원 저장' 버튼이 있음 (카카오·T맵은 없음) */
     @Test fun editorCallmaner() = shot("editor_cm", "edit", 3900) { it.putExtra("trip", 5L) }
@@ -429,5 +433,8 @@ class ScreenshotTest {
         val c = Canvas(bmp); c.drawColor(0xFF000000.toInt()); v.draw(c)
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    @Test fun settingsPick() { with(Store) { RuntimeEnvironment.getApplication().callKeepDays = 30 }; shot("settings_pick", "settings", 5200, tap = "0.7km") }
+    @Test fun settingsTail() { with(Store) { RuntimeEnvironment.getApplication().taksonRedHourly = 20000 }; shot("settings_tail", "settings", 7600, tap = "20,000원 이상") }
+    @Test fun settingsHomeHour() { with(Store) { RuntimeEnvironment.getApplication().homeDirMode = 2 }; shot("settings_homehour", "settings", 9000, tap = "시작 ") }
     @Test fun settingsHour() = shot("settings_hour", "settings", 5600) { it.putExtra("hourOpen", true) }
 }

@@ -23,17 +23,17 @@ object Demand {
         val label: String get() = if (this == ALL) "하루 전체" else "$from~${from + 2}시"
         fun has(h: Int) = this == ALL || h == from || h == from + 1
     }
-    /** 요일 (자정 넘긴 새벽은 전날로 — 하루가 바뀌는 시각 기준) */
-    enum class Week(val label: String, val days: Set<Int>) {
-        ALL("모든 요일", emptySet()), MON_THU("월~목", setOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY)),
-        FRI("금요일", setOf(Calendar.FRIDAY)), SAT("토요일", setOf(Calendar.SATURDAY)), SUN("일요일", setOf(Calendar.SUNDAY));
+    /** 요일 하나씩 (기사님: "월~목 하지말고 요일별로"). 자정 넘긴 새벽은 전날로 — 하루가 바뀌는 시각 기준 */
+    enum class Week(val label: String, val day: Int) {
+        ALL("모든 요일", 0), MON("월요일", Calendar.MONDAY), TUE("화요일", Calendar.TUESDAY), WED("수요일", Calendar.WEDNESDAY), THU("목요일", Calendar.THURSDAY),
+        FRI("금요일", Calendar.FRIDAY), SAT("토요일", Calendar.SATURDAY), SUN("일요일", Calendar.SUNDAY)
     }
 
     /** 지금 시각 (시험에서 바꿔 끼움) */
     internal var clock: () -> Long = { System.currentTimeMillis() }
     /** 지금 시간대 / 지금 요일 (새벽은 전날로) */
     fun nowSlot(): Slot { val h = Calendar.getInstance().apply { timeInMillis = clock() }.get(Calendar.HOUR_OF_DAY); return Slot.values().first { it != Slot.ALL && it.has(h) } }
-    fun nowWeek(dayStart: Int): Week { val d = Calendar.getInstance().apply { timeInMillis = clock() - dayStart * 3600_000L }.get(Calendar.DAY_OF_WEEK); return Week.values().first { d in it.days } }
+    fun nowWeek(dayStart: Int): Week { val d = Calendar.getInstance().apply { timeInMillis = clock() - dayStart * 3600_000L }.get(Calendar.DAY_OF_WEEK); return Week.values().first { it.day == d } }
 
     /** @param slot @param week 등급을 매기는 데 쓴 콜의 시간·요일  @param own 고른 요일·시간 그대로 센 결과 */
     data class Best(val slot: Slot, val week: Week, val r: Result, val own: Result)
@@ -107,7 +107,7 @@ object Demand {
         fun hour(t: Long): Int { cal.timeInMillis = t; return cal.get(Calendar.HOUR_OF_DAY) }
         fun dow(t: Long): Int { cal.timeInMillis = t - dayStart * 3600_000L; return cal.get(Calendar.DAY_OF_WEEK) }
         val wait = !takson
-        val inTime = all.filter { slot.has(hour(it.at)) && (week == Week.ALL || dow(it.at) in week.days) }
+        val inTime = all.filter { slot.has(hour(it.at)) && (week == Week.ALL || dow(it.at) == week.day) }
         val kind = inTime.filter { it.takson == takson }
         val pts = if (wait && reach > 0) kind.filter { (km(it) ?: 0.0) <= reach } else kind
         // 그 동네에 있던 시간: 어떤 콜이든(탁송·먼 콜도) 거기서 받은 시각의 수. 콜이 한 번도 안 뜬 시간은 기록에 없어서 셀 수 없다

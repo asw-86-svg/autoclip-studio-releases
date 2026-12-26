@@ -406,7 +406,7 @@ class MainActivity : Activity() {
                     weights = listOf(2.6f, 1f),
                 ))
                 addView(text(
-                    "🟢 출근 중 · " + (goal?.let { "목표 ${won(it)}원 (금액을 누르면 목표 수정)" } ?: "콜 화면을 자동으로 읽고 있어요"),
+                    "🟢 출근 중" + (goal?.let { " · 목표 ${won(it)}원" } ?: ""),
                     13f, grey,
                 ).apply { setPadding(0, dp(8), 0, 0) })
                 // 근무 시간 (출근 ~ 지금, 휴식 뺌) + 휴식 버튼 (기사님 요청)
@@ -753,7 +753,7 @@ class MainActivity : Activity() {
             setOnClickListener { pinnedCall = newer; render(); scroll.post { scroll.scrollTo(0, 0) } }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         if (c == null) {
-            root.addView(card().apply { addView(text("아직 읽어온 콜이 없어요.\n대리 프로그램에서 콜 화면을 열면 자동으로 나타납니다.", 15f, grey)) })
+            root.addView(card().apply { addView(text("아직 읽어온 콜이 없어요.", 15f, grey)) })
             return
         }
         root.addView(card().apply {
@@ -827,10 +827,6 @@ class MainActivity : Activity() {
             // 예약 콜이면 날짜·시간·메모
             c.notes.lines().firstOrNull { it.startsWith("[예약]") }?.let { r ->
                 addView(text("🗓 예약 " + r.removePrefix("[예약]").trim(), 13f, 0xFFF5A623.toInt(), bold = true).apply { setPadding(0, dp(6), 0, 0) })
-                // 운행 시간은 예약 시각의 예상 교통으로 계산 (콜을 받은 때 계산해 둠)
-                CallParser.reservedAt(c.notes, c.capturedAt)?.let { at ->
-                    addView(text("운행 시간은 출발 예정 ${SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(at))} 의 예상 교통 기준", 12f, grey).apply { setPadding(0, dp(2), 0, 0) })
-                }
             }
             if (c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
             // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
@@ -1224,7 +1220,7 @@ class MainActivity : Activity() {
             root.addView(card().apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 addView(mascot(110).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL } })
-                addView(text("아직 받은 콜이 없어요.\n콜이 오면 여기에 차곡차곡 담아 둘게요.", 15f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
+                addView(text("아직 받은 콜이 없어요.", 15f, grey).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
             })
             return
         }
@@ -1598,12 +1594,11 @@ class MainActivity : Activity() {
                 grid.requestLayout()
             }
         }
-        root.addView(text("날짜를 누르면 그날 기록을 보고 직접 입력할 수 있어요 (칸 숫자는 순익)", 12f, grey).apply { setPadding(dp(4), dp(4), 0, 0) })
     }
 
     private fun renderLogList(byDay: Map<String, List<Store.Trip>>) {
         if (byDay.isEmpty()) {
-            root.addView(card().apply { addView(text("이 달에는 기록이 없어요.\n달력에서 날짜를 눌러 직접 입력할 수 있어요.", 15f, grey)) })
+            root.addView(card().apply { addView(text("이 달에는 기록이 없어요.", 15f, grey)) })
             return
         }
         // 하루 = 두 줄 (한 화면에 많이): "01(일)  4콜   수입: 148,000" / "순익: 148,000   지출: 0"
@@ -1663,7 +1658,7 @@ class MainActivity : Activity() {
         }
         if (shown.isEmpty()) {
             root.addView(card().apply {
-                addView(text("일지에 넣을 콜이 없어요.\n대리 앱에서 콜을 수락하면 여기에 쌓이고, [일지에 추가]를 누르면 운행일지로 옮겨져요.", 15f, grey))
+                addView(text("일지에 넣을 콜이 없어요.", 15f, grey))
             })
         }
         val f = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA)
@@ -1749,7 +1744,7 @@ class MainActivity : Activity() {
         val key = dateKey(day.timeInMillis)
         val list = Store.trips(this).filter { it.confirmed && dayKey(it.time) == key }.sortedBy { it.time }
         if (list.isEmpty()) {
-            root.addView(card().apply { addView(text("이 날은 기록이 없어요.\n오른쪽 위 [+ 일지입력]으로 직접 넣을 수 있어요.", 15f, grey)) })
+            root.addView(card().apply { addView(text("이 날은 기록이 없어요.", 15f, grey)) })
         }
         val hm = SimpleDateFormat("HH:mm", Locale.KOREA)
         val dFmt = SimpleDateFormat("yyyy-MM-dd", Locale.KOREA)
@@ -1876,7 +1871,6 @@ class MainActivity : Activity() {
             footer.removeAllViews(); footer.visibility = View.GONE
             val found = searchTrips(searchQ)
             if (searchQ.isBlank()) {
-                results.addView(text("출발지·도착지·가게 이름·프로그램·메모·금액·날짜로 찾을 수 있어요\n예) 다농마트 · 동탄 · 로지 · 32000 · 11월 27일\n여러 단어를 띄어 쓰면 모두 들어간 기록만 나와요 (예: 동탄 카카오)", 13f, grey).apply { setPadding(dp(6), dp(10), dp(6), 0) })
                 return
             }
             if (found.isEmpty()) { results.addView(card().apply { addView(text("'$searchQ' 로 찾은 기록이 없어요.", 15f, grey)) }); return }
@@ -1945,7 +1939,7 @@ class MainActivity : Activity() {
         else setTop("휴지통 (${list.size})", true, "전체삭제") {
             confirm("휴지통의 기록 ${list.size}건을 전부 완전히 지울까요?\n되살릴 수 없어요.") { Store.emptyTrash(this); trashPicked.clear(); toast("휴지통을 비웠어요"); render() }
         }
-        root.addView(text("지운 기록은 30일 동안 여기 남아 있어요. [되살리기]를 누르면 원래 날짜로 돌아가요.\n기록을 눌러 고른 뒤 [선택 삭제]로 한꺼번에 지울 수 있어요.", 13f, grey).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
+        root.addView(text("30일이 지나면 완전히 지워져요.", 13f, grey).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
         if (list.isEmpty()) { root.addView(card().apply { addView(text("삭제된 기록이 없어요.", 15f, grey)) }); return }
         val allPicked = trashPicked.size == list.size
         root.addView(row(listOf(
@@ -2040,17 +2034,23 @@ class MainActivity : Activity() {
             isFocusable = false; isCursorVisible = false; isLongClickable = false
             setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
         }
+        val programMark = text("▼", 14f, grey).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, dp(14), 0) }
         val programRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(0xFF2A2A2E.toInt(), 10)
             program.background = null
             addView(program, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(text("▾", 18f, grey).apply { setPadding(0, 0, dp(14), 0) })
+            addView(programMark)
         }
-        val pick = View.OnClickListener {
-            val names = arrayOf("카카오대리", "로지", "콜마너", "I-Driver", "T맵대리", "직접 입력…")
-            AlertDialog.Builder(this).setTitle("프로그램").setItems(names) { _, i ->
-                if (i < names.size - 1) program.setText(names[i])
+        val programList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun foldProgram(open: Boolean) {
+            programList.removeAllViews()
+            programMark.text = if (open) "▲" else "▼"
+            if (!open) return
+            val names = listOf("카카오대리", "로지", "콜마너", "I-Driver", "T맵대리", "직접 입력…"); val now = program.text.toString()
+            programList.addView(foldList(names, now.takeIf { it.isNotEmpty() }?.let { if (it in names) it else names.last() }, { it }) { n ->
+                foldProgram(false)
+                if (n != names.last()) program.setText(n)
                 else {
                     val et = edit("프로그램 이름").apply { setText(program.text) }
                     AlertDialog.Builder(this).setTitle("직접 입력")
@@ -2058,8 +2058,9 @@ class MainActivity : Activity() {
                         .setPositiveButton("확인") { _, _ -> program.setText(et.text.toString().trim()) }
                         .setNegativeButton("취소", null).show()
                 }
-            }.show()
+            })
         }
+        val pick = View.OnClickListener { foldProgram(programList.childCount == 0) }
         program.setOnClickListener(pick); programRow.setOnClickListener(pick)
         // 프로그램을 바꾸면(예: 카카오대리 ↔ 콜마너) 수수료도 다시 계산 — 직접 고친 수수료는 그대로
         program.addTextChangedListener(object : android.text.TextWatcher {
@@ -2106,7 +2107,7 @@ class MainActivity : Activity() {
 
         root.addView(card().apply {
             addView(formRow("요금", fare))
-            addView(formRow("프로그램", programRow))
+            addView(formRow("프로그램", programRow)); addView(programList)
             addView(formRow("종류", kindRow))
             if (!t?.recvArea.isNullOrEmpty()) addView(formRow("대기위치", text("📍 ${t!!.recvArea}", 15f, white).apply { setPadding(dp(4), dp(12), 0, dp(12)) }))
             addView(formDivider())
@@ -2121,7 +2122,6 @@ class MainActivity : Activity() {
                 fun n(e: EditText) = e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
                 put(tax, Math.round((n(fare) + n(viaFee) - n(commission)).coerceAtLeast(0) * 0.033).toInt())
             }, smallButton("0원", innerBg) { put(tax, 0) }), weights = listOf(1.6f, 1f, 1f))))
-            addView(text("수수료는 요금의 ${commissionRate}%로 자동 계산돼요. ${netApps.sorted().joinToString("·")}는 수수료가 빠진 금액이라 0원 (설정에서 바꿀 수 있어요)", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
         })
 
         // ---- 메모 ----
@@ -2250,6 +2250,41 @@ class MainActivity : Activity() {
         if (onClick != null) setOnClickListener { onClick() }
     }
 
+    /** 고르는 칸을 누르면 바로 아래로 펼쳐지는 목록. 고른 것은 파란 글자 + ✓ (기사님: "탭설정은 이런식으로", "모든 탭설정" — 창으로 따로 띄우지 않는다) */
+    private fun <T> foldList(items: List<T>, sel: T?, name: (T) -> String, onPick: (T) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(0xFF2A2A2E.toInt(), 12, line)
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
+        items.forEachIndexed { i, v ->
+            if (i > 0) addView(View(this@MainActivity).apply { setBackgroundColor(line) },
+                LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { leftMargin = dp(14); rightMargin = dp(14) })
+            addView(TextView(this@MainActivity).apply {
+                text = name(v) + if (v == sel) "  ✓" else ""
+                textSize = 16f; setTextColor(if (v == sel) blue else white)
+                if (v == sel) setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(18), 0)
+                minHeight = dp(46)
+                setOnClickListener { onPick(v) }
+            })
+        }
+    }
+
+    /** 지금 펼쳐 둔 칸을 닫는 일 (한 번에 하나만 펼친다) */
+    private var closePick: (() -> Unit)? = null
+    /** 고르는 칸 하나: [0.7km ▼] → 누르면 아래로 목록, 고르면 닫힘. 화면 전체를 다시 그리지 않아 다른 칸에 쓰던 글이 그대로 남는다 */
+    private fun <T> pickBox(items: List<T>, sel: () -> T, name: (T) -> String, open: Boolean = false, set: (T) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        fun draw(on: Boolean) {
+            removeAllViews()
+            addView(button(name(sel()) + "  " + if (on) "▲" else "▼", innerBg) {
+                closePick?.invoke(); closePick = null
+                if (!on) { draw(true); closePick = { draw(false) } }
+            }.apply { background = rounded(innerBg, 12, line); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(18), 0, dp(18), 0) })
+            if (on) addView(foldList(items, sel(), name) { closePick = null; set(it); draw(false) })
+        }
+        draw(open); if (open) closePick = { draw(false) }
+    }
+
     private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 12f; setTextColor(0xFFCCCCCC.toInt()); maxLines = 1; isSingleLine = true
         setPadding(dp(2), dp(8), dp(2), dp(8)); background = rounded(innerBg, 14, line)
@@ -2270,41 +2305,30 @@ class MainActivity : Activity() {
                 },
                 button("분석하기", blue) { if (parseAndSet(et.text.toString(), "직접 입력")) go(Screen.CALL) },
             )))
-            addView(text("문자나 카톡에서 '공유 → 콜단지'로 보내도 돼요.", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
         })
     }
 
     // ---------------- 설정 ----------------
     private fun renderSettings() {
-        setTop("설정", true)
+        setTop("설정", true); closePick = null
         root.addView(if (serviceEnabled()) card().apply {
             addView(text("✅ 접근성(자동 읽기) 허용됨", 16f, white, bold = true))
-            addView(text("홈의 출근/퇴근 버튼으로 켜고 끌 수 있어요.", 13f, grey))
         } else accessibilityWarning())
 
         // 말풍선(출/도) 표시 설정
         root.addView(card().apply {
             addView(text("말풍선(출/도) 표시", 16f, white, bold = true))
-            val labels = listOf("항상", "대리 앱\n볼 때만", "안 띄움")
-            addView(row(labels.mapIndexed { i, l ->
-                button(l, if (bubbleMode == i) blue else innerBg) {
-                    bubbleMode = i
-                    CallReaderService.instance?.applyBubbleMode()
-                    toast(when (i) { 0 -> "말풍선을 항상 보여줘요"; 1 -> "대리 앱 화면에서만 보여줘요"; else -> "말풍선을 안 띄워요 (콜 읽기·기록은 계속)" })
-                    render()
-                }
-            }))
-            addView(text("'안 띄움'이어도 콜 읽기와 받은 콜 목록 기록은 계속 돼요.", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
+            addView(pickBox(listOf(0, 1, 2), { bubbleMode }, { listOf("항상", "대리 앱 볼 때만", "안 띄움")[it] }) { i ->
+                bubbleMode = i
+                CallReaderService.instance?.applyBubbleMode()
+                toast(when (i) { 0 -> "말풍선을 항상 보여줘요"; 1 -> "대리 앱 화면에서만 보여줘요"; else -> "말풍선을 안 띄워요 (콜 읽기·기록은 계속)" })
+            })
             addView(text("말풍선 보이는 시간", 15f, white, bold = true).apply { setPadding(0, dp(14), 0, 0) })
-            val keeps = listOf(10 to "10초", 30 to "30초", 60 to "1분", 300 to "5분")
-            addView(row(keeps.map { (sec, label) ->
-                button(label, if (bubbleKeepSec == sec) blue else innerBg) {
-                    bubbleKeepSec = sec
-                    toast("콜이 들어오면 말풍선을 ${label} 동안 보여줘요")
-                    render()
-                }
-            }))
-            addView(text("시간이 지나면 말풍선이 숨겨지고, 다음 콜이 오면 다시 떠요.", 12f, grey).apply { setPadding(0, dp(8), 0, 0) })
+            val keeps = linkedMapOf(10 to "10초", 30 to "30초", 60 to "1분", 300 to "5분")
+            addView(pickBox(keeps.keys.toList(), { bubbleKeepSec }, { keeps[it] ?: "${it}초" }) { sec ->
+                bubbleKeepSec = sec
+                toast("콜이 들어오면 말풍선을 ${keeps[sec]} 동안 보여줘요")
+            })
             addView(button("새 콜일 때 진동: " + if (bubbleVibrate) "켜짐" else "꺼짐", if (bubbleVibrate) blue else innerBg) {
                 bubbleVibrate = !bubbleVibrate
                 toast(if (bubbleVibrate) "새 콜이 오면 짧게 진동해요" else "진동을 껐어요")
@@ -2329,55 +2353,26 @@ class MainActivity : Activity() {
             addView(space(12))
             // 받은 콜 목록 자동 정리
             addView(text("받은 콜 목록 자동 정리", 16f, white, bold = true))
-            addView(text("고른 날수가 지난 콜은 받은 콜 목록에서 지워요. 운행일지·자동운행기록은 그대로예요.", 12f, grey))
-            addView(row(listOf("끔" to 0, "3일" to 3, "7일" to 7, "30일" to 30).map { (label, d) ->
-                val on = callKeepDays == d
-                smallButton(label, if (on) blue else innerBg) {
-                    callKeepDays = d
-                    val n = Store.pruneOldCalls(this@MainActivity)
-                    toast(if (d == 0) "자동 정리 꺼짐" else "${d}일 지난 콜은 지워요" + if (n > 0) " (지금 ${n}개 지움)" else "")
-                    render()
-                }.apply { textSize = 14f }
-            }))
+            addView(text("운행일지는 지워지지 않아요.", 12f, grey))
+            addView(pickBox(listOf(0, 3, 7, 30), { callKeepDays }, { if (it == 0) "끔" else "${it}일" }) { d ->
+                callKeepDays = d
+                val n = Store.pruneOldCalls(this@MainActivity)
+                toast(if (d == 0) "자동 정리 꺼짐" else "${d}일 지난 콜은 지워요" + if (n > 0) " (지금 ${n}개 지움)" else "")
+            })
             addView(space(12))
             // 콜 수요지도(대리)에서 못 가는 먼 콜 빼기 (기사님: "직선거리 0.7로 하거나 설정에서 설정 가능하게")
             addView(text("콜 수요지도: 대리 손님까지 거리", 16f, white, bold = true))
-            addView(text("직선거리로 이보다 먼 대리 콜은 등급에서 빼요. 탁송은 멀어도 다 세요.", 12f, grey))
-            listOf(0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 0.0).chunked(4).forEach { part ->
-                addView(row(part.map { v ->
-                    val label = if (v == 0.0) "제한없음" else Demand.kmText(v)
-                    smallButton(label, if (reachKm == v) blue else innerBg) { reachKm = v; toast(if (v == 0.0) "먼 콜도 다 세요" else "${label} 안의 콜만 세요"); render() }.apply { textSize = 14f; maxLines = 1; setPadding(0, 0, 0, 0) }
-                }))
-            }
+            addView(pickBox(listOf(0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 0.0), { reachKm }, { if (it == 0.0) "제한없음" else Demand.kmText(it) }) { v ->
+                reachKm = v; toast(if (v == 0.0) "먼 콜도 다 세요" else "${Demand.kmText(v)} 안의 콜만 세요")
+            })
             addView(space(12))
             addView(text("하루가 바뀌는 시각", 16f, white, bold = true))
-            addView(text("이 시각 전까지는 전날 운행으로 계산해요 (목표·오늘 합계·운행일지)", 12f, grey))
-            // 누르면 아래로 00시~23시 목록이 펼쳐지고, 고르면 닫힌다
-            addView(button("%02d시  ".format(dayStartHour) + if (hourOpen) "▲" else "▼", innerBg) {
-                hourOpen = !hourOpen; render()
-            }.apply { background = rounded(innerBg, 12, line); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(18), 0, dp(18), 0) })
-            if (hourOpen) addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(0xFF2A2A2E.toInt(), 12, line)
-                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
-                for (h in 0 until 24) {
-                    if (h > 0) addView(View(this@MainActivity).apply { setBackgroundColor(line) },
-                        LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { leftMargin = dp(14); rightMargin = dp(14) })
-                    addView(TextView(this@MainActivity).apply {
-                        text = "%02d시".format(h) + if (h == dayStartHour) "  ✓" else ""
-                        textSize = 16f; setTextColor(if (h == dayStartHour) blue else white)
-                        if (h == dayStartHour) setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(18), 0)
-                        minHeight = dp(46)
-                        setOnClickListener { dayStartHour = h; hourOpen = false; toast("%02d시에 하루가 바뀌어요".format(h)); render() }
-                    })
-                }
-            })
+            addView(pickBox((0 until 24).toList(), { dayStartHour }, { "%02d시".format(it) }, open = hourOpen) { h -> dayStartHour = h; toast("%02d시에 하루가 바뀌어요".format(h)) })
+            hourOpen = false
         })
 
         root.addView(card().apply {
             addView(text("고정비", 16f, white, bold = true))
-            addView(text("월고정비: 보험료·통신비처럼 한 달에 한 번 나가는 돈 → 월 합계에서 전부, 하루 합계에서 하루 몫만큼 빼요\n일고정비: 프로그램 일비처럼 날마다 나가는 돈 → 월 합계에서 말일까지 전부, 하루 합계에서 하루치를 빼요\n둘 다 일을 하든 안 하든 빼요", 12f, grey))
             fun money(v: Int) = edit("0").apply { inputType = InputType.TYPE_CLASS_NUMBER; if (v > 0) setText(v.toString()) }
             val mf = money(monthFixed); val df = money(dayFixed)
             val bfs = BikeApps.all.map { it to money(Store.bikeFee(this@MainActivity, it.name)) }
@@ -2385,7 +2380,7 @@ class MainActivity : Activity() {
                 LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text("월고정비 (원)", 13f, grey)); addView(mf) },
                 LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text("일고정비 (원)", 13f, grey)); addView(df) },
             )))
-            addView(text("🚲 자전거 월 구독료 (원) — 쓰는 앱만 넣으세요. 월고정비처럼 하루 몫으로 나눠 빼요", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            addView(text("🚲 자전거 월 구독료 (원)", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
             bfs.chunked(2).forEach { pair -> addView(row(pair.map { (b, e) ->
                 LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text(b.name, 13f, grey)); addView(e) }
             })) }
@@ -2402,7 +2397,6 @@ class MainActivity : Activity() {
                 toast(if (useFood) "홈에 식비 칸이 생기고 순익에서 식비를 빼요" else "식비 칸을 숨기고 순익에서 식비를 안 빼요 (넣어 둔 식비는 남아 있어요)")
                 render()
             })
-            addView(text("켜면 홈·날짜 화면에 식비 칸이 생기고, 넣은 식비를 그날 순익에서 빼요", 12f, grey).apply { setPadding(0, dp(4), 0, 0) })
         })
 
         root.addView(card().apply {
@@ -2418,25 +2412,21 @@ class MainActivity : Activity() {
                     render()
                 }.apply { textSize = 13f; setPadding(0, 0, 0, 0) }
             })
-            addView(text("길안내 앱 — 콜 상세의 지도 버튼 (각각 2개까지)", 13f, grey))
+            addView(text("길안내 앱 (각각 2개까지)", 13f, grey))
             addView(text("출발지까지 (🚶 도보 · 🚌 버스)", 15f, white, bold = true).apply { setPadding(0, dp(10), 0, 0) })
             addView(pick(App.values().filter { !it.nav }, originApps) { originApps = it })
             addView(text("도착지까지 (🚗 운행)", 15f, white, bold = true).apply { setPadding(0, dp(10), 0, 0) })
             addView(pick(App.values().toList(), navApps) { navApps = it })
-            addView(text("카카오내비·티맵은 자동차 길안내만 돼요 (지금 위치 → 도착지).", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
         })
 
         root.addView(card().apply {
-            addView(text("집(복귀) 주소 — 콜마다 도착지→집 시간, 집방향 콜 표시(5km 안), 홈의 '집으로' 길안내에 씀", 13f, grey))
+            addView(text("집 주소", 13f, grey))
             val home = edit("예) 경기 수원시 팔달구 효원로 241").apply { setText(homeAddress) }
             addView(home)
             // 집방향 표시(🏠, 도착지→집 시간): 끔 / 항상 / 시간 지정 — 홈 화면에서도 켜고 끌 수 있음
-            addView(text("집방향 표시 (🏠 · 도착지→집 시간)", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            addView(text("🏠 집방향 표시", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
             fun keepHome() { home.text.toString().trim().let { if (it != homeAddress) homeAddress = it } }
-            addView(row(listOf("끔" to 0, "항상" to 1, "시간 지정" to 2).map { (label, m) ->
-                button(label, if (homeDirMode == m) blue else innerBg, white) { keepHome(); homeDirMode = m; homeHourOpen = null; render() }
-                    .apply { textSize = 15f; minHeight = dp(46) }
-            }))
+            addView(pickBox(listOf(0, 1, 2), { homeDirMode }, { listOf("끔", "항상", "시간 지정")[it] }) { m -> keepHome(); homeDirMode = m; homeHourOpen = null; render() })
             if (homeDirMode == 2) {
                 fun pick(which: String, cur: Int) = button((if (which == "from") "시작 " else "끝 ") + "%02d시  ".format(cur) + if (homeHourOpen == which) "▲" else "▼", innerBg) {
                     keepHome(); homeHourOpen = if (homeHourOpen == which) null else which; render()
@@ -2444,17 +2434,13 @@ class MainActivity : Activity() {
                 addView(row(listOf(pick("from", homeDirFrom), pick("to", homeDirTo))))
                 homeHourOpen?.let { which ->
                     val cur = if (which == "from") homeDirFrom else homeDirTo
-                    // 0~23시를 6칸씩 4줄로
-                    for (r in 0 until 4) addView(row((r * 6 until r * 6 + 6).map { h ->
-                        button("%02d".format(h), if (h == cur) blue else innerBg, white) {
-                            if (which == "from") homeDirFrom = h else homeDirTo = h
-                            homeHourOpen = null; render()
-                        }.apply { textSize = 14f; minHeight = dp(40) }
-                    }))
+                    addView(foldList((0 until 24).toList(), cur, { "%02d시".format(it) }) { h ->
+                        keepHome(); if (which == "from") homeDirFrom = h else homeDirTo = h
+                        homeHourOpen = null; render()
+                    })
                 }
-                addView(text("%02d시부터 %02d시 전까지 받은 콜에만 🏠 표시 (자정을 넘겨도 돼요, 예: 22시~04시)".format(homeDirFrom, homeDirTo), 12f, grey))
             }
-            addView(text("수수료율 (%) — 로지 입금액이 없는 콜(콜마너 등) 수수료 자동 계산", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            addView(text("수수료율 (%)", 13f, grey).apply { setPadding(0, dp(10), 0, 0) })
             val rate = edit("20").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(commissionRate.toString()) }
             addView(rate)
             addView(button("저장", blue) {
@@ -2466,16 +2452,10 @@ class MainActivity : Activity() {
             })
             // 탁송 빨간 말풍선 기준
             addView(button("톨비 계산: " + if (hipass) "하이패스 요금" else "일반(현금) 요금", if (hipass) blue else innerBg) { hipass = !hipass; render() }.apply { textSize = 15f })
-            addView(text("기본은 일반 요금이에요. 하이패스 요금은 카카오내비 화면에 나오는 금액과 같고 조금 적을 수 있어요 (예: 일반 3,800원 / 하이패스 3,700원)", 12f, grey))
-            addView(text("탁송 콜: (요금 − 수수료 − 톨비) 시간당 이 금액 이상이면 말풍선을 빨간색으로", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
-            addView(row(listOf(0, 15000, 20000, 25000, 30000).map { v ->
-                val on = taksonRedHourly == v
-                smallButton(if (v == 0) "끔" else "${v / 10000.0}".removeSuffix(".0") + "만", if (on) blue else innerBg) {
-                    taksonRedHourly = v; render()
-                }.apply { textSize = 13f }
-            }))
+            addView(text("탁송 콜 빨간 말풍선 (시간당)", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
+            addView(pickBox(listOf(0, 15000, 20000, 25000, 30000), { taksonRedHourly }, { if (it == 0) "끔" else "${won(it)}원 이상" }) { taksonRedHourly = it })
             // 요금이 '수수료 빠진 금액(실제수익)'으로 나오는 앱 → 수수료 0원
-            addView(text("수수료가 이미 빠진 요금으로 나오는 앱 (수수료 0원으로 기록)", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
+            addView(text("수수료가 이미 빠진 요금으로 나오는 앱", 13f, grey).apply { setPadding(0, dp(14), 0, 0) })
             addView(row(listOf("카카오대리", "T맵대리", "콜마너", "I-Driver").map { app ->
                 val on = app in netApps
                 smallButton((if (on) "✓" else "") + app.removeSuffix("대리"), if (on) blue else innerBg) {
@@ -2505,10 +2485,9 @@ class MainActivity : Activity() {
             val all = Store.trips(this@MainActivity)
             addView(text("📒 운행일지 데이터", 16f, white, bold = true))
             addView(text("일지 ${all.count { it.confirmed }}건 · 일지에 안 넣은 자동운행기록 ${all.count { !it.confirmed }}건 · 휴지통 ${Store.trash(this@MainActivity).size}건", 14f, 0xFF7FB2FF.toInt()))
-            addView(text("운행일지가 바뀔 때마다 바뀌기 전 상태를 자동으로 백업해요 (30일 보관).", 12f, grey))
             addView(button("🗑 휴지통 (${Store.trash(this@MainActivity).size})", innerBg) { trashBack = Screen.SETTINGS; go(Screen.TRASH) })
             val pts = CallPoints.all(this@MainActivity)
-            addView(text("📍 콜 포인트 기록 ${pts.size}건 (대기위치 ${pts.count { it.recvArea.isNotEmpty() }}건) — 받은 콜 목록을 지워도 남아요", 13f, 0xFF7FB2FF.toInt()).apply { setPadding(0, dp(6), 0, 0) })
+            addView(text("📍 콜 포인트 기록 ${pts.size}건 (대기위치 ${pts.count { it.recvArea.isNotEmpty() }}건)", 13f, 0xFF7FB2FF.toInt()).apply { setPadding(0, dp(6), 0, 0) })
             addView(button("백업에서 되살리기", innerBg) {
                 val list = Store.backups(this@MainActivity)
                 if (list.isEmpty()) { toast("아직 백업이 없어요"); return@button }
@@ -2525,8 +2504,6 @@ class MainActivity : Activity() {
 
         root.addView(card().apply {
             addView(text("🛠 주소가 이상하거나 콜을 못 읽을 때", 16f, white, bold = true))
-            addView(text("마지막 읽기 결과: " + Store.status(this@MainActivity).ifEmpty { "(아직 없음)" }, 13f, 0xFF7FB2FF.toInt()))
-            addView(text("대리 앱 화면에서 읽은 글자(최근 80개)와 읽기 기록을 복사해서 보내주세요.", 13f, grey))
             val all = "[읽기 기록]\n" + Store.statusLog(this@MainActivity) + "\n\n" + Store.dumps(this@MainActivity).joinToString("\n\n") { (app, at, body) ->
                 "[$app ${SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date(at))}]\n$body"
             }
@@ -2614,22 +2591,20 @@ class MainActivity : Activity() {
             sb.append("   ${km((walkKm * 1250).toInt())} · ${hm.format(Date(now + t.sec * 1000L))} 도착")
             if (!t.walk) sb.append("  (🚶 걸어서 ${dur(Route.walkSec(walkKm))})")
             drive1?.let { sb.append("  (🚗 차로 ${dur(it.sec)})") }
-            if (!t.walk) sb.append("\n   ※ 🚌 시간은 거리로 계산한 대략값 · 정확한 건 [🚌 출발지로] 버튼")
             sb.append("\n")
         } else {
             big = if (here == null) "🚶 지금 위치를 몰라요" else "🚶 출발지 위치를 못 찾았어요"
-            sb.append(if (here == null) "   위치 권한·GPS를 확인해 주세요\n" else "   카카오 키를 넣으면 대부분 찾아요\n")
+            sb.append(if (here == null) "   위치 권한·GPS를 확인해 주세요\n" else "")
         }
         if (leg2 != null) {
             sb.append("🚗 출발지 → 도착지  ${km(leg2.meters)} · ${dur(leg2.sec)}")
             if (leg2.toll > 0) sb.append(" · 톨비 ${won(leg2.toll)}원")
             sb.append("\n🏁 도착지 도착 예정  ${hm.format(Date(now + (walkSec + leg2.sec) * 1000L))}")
-            sb.append(if (walkKm != null) " (출발지까지 이동 + 차로 이동)" else " (지금 출발지에서 출발 기준)")
+            if (walkKm == null) sb.append(" (지금 출발지에서 출발 기준)")
         } else {
             sb.append("🏁 ${if (o == null) "출발지" else "도착지"} 위치를 못 찾아 도착 예정 시간은 계산 못 했어요")
         }
-        sb.append(if (leg2?.estimated == false) "\n※ 차 시간은 카카오 실시간 교통 반영" else "\n※ 대략적인 시간이에요 (카카오 키를 넣으면 차 시간이 정확해져요)")
-        sb.append(" · 눌러서 다시 계산")
+        if (leg2?.estimated != false) sb.append("\n※ 대략적인 시간이에요")
         return big to sb.toString()
     }
 
@@ -2896,7 +2871,6 @@ class MainActivity : Activity() {
             background = rounded(innerBg, 16); clipToOutline = true
             addView(web, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }, LinearLayout.LayoutParams(MATCH_PARENT, h).apply { topMargin = dp(8) })
-        root.addView(text("핀을 누르면 글이 보여요. 글은 이 휴대폰에만 저장돼요 (다른 기사님에게는 안 보임).", 12f, grey).apply { setPadding(dp(4), dp(6), dp(4), 0) })
         // 아래 고정: 글쓰기
         footer.visibility = View.VISIBLE
         footer.setPadding(dp(12), dp(8), dp(12), dp(10))
@@ -2986,6 +2960,7 @@ class MainActivity : Activity() {
         }
         onPick = { demandPick = it; drawPick() }
 
+        var folded = ""   // 펼쳐 둔 목록 (반경·시간·요일)
         // 고르는 줄만 다시 그리고 지도는 그대로 둔다 (누를 때마다 지도를 새로 열면 느림)
         fun draw(fit: Boolean) {
             head.removeAllViews(); body.removeAllViews()
@@ -2996,9 +2971,6 @@ class MainActivity : Activity() {
                 seg("대리", !demandTakson, blue) { demandTakson = false }.apply { textSize = 17f },
                 seg("탁송", demandTakson, 0xFFE07B00.toInt()) { demandTakson = true }.apply { textSize = 17f },
             )))
-            fun <T> drop(label: String, all: Boolean, items: List<T>, name: (T) -> String, now: T, set: (T) -> Unit) = smallButton("$label  ▾", innerBg, if (all) grey else 0xFF7FB2FF.toInt()) {
-                android.app.AlertDialog.Builder(this).setSingleChoiceItems(items.map(name).toTypedArray(), items.indexOf(now)) { d, i -> d.dismiss(); set(items[i]); demandShown = 10; draw(true) }.show()
-            }.apply { textSize = 14f; minHeight = dp(42); minimumHeight = dp(42); background = rounded(innerBg, 12, line); setPadding(0, 0, 0, 0) }
             // 누구 콜로 볼지: 모임에 안 들어갔으면 [다 같이]가 모임 들어가기 화면으로 간다
             val who = listOf("내 콜만", if (group == null) "다 같이 (모임 들어가기)" else "다 같이 — ${group.name} ${group.members}명") + (if (group != null) listOf("모임 설정") else emptyList())
             // 내 위치를 모르면 반경을 못 재니 전체를 보여준다
@@ -3011,15 +2983,26 @@ class MainActivity : Activity() {
             fun inside(a: Demand.Area) = around == null || km(a)!! <= demandKm
             val best = Demand.best(pts, demandTakson, demandSlot, demandWeek, dayStartHour, reachKm, ::inside)
             val r = best.r
-            listOfNotNull(
-                drop(if (demandKm > 0) "반경 ${Demand.kmText(demandKm)}" else "거리 전체", demandKm == 0.0, listOf(1.0, 3.0, 5.0, 10.0, 20.0, 0.0), { if (it > 0) "내 위치에서 반경 ${Demand.kmText(it)}" else "전체 보기" }, demandKm) { demandKm = it },
-                if (!Share.ready) null else drop(if (demandTogether) "다 같이" else "내 콜만", !demandTogether, who, { it }, who[if (demandTogether) 1 else 0]) {
-                    val i = who.indexOf(it)
-                    if (i == 2 || (i == 1 && group == null)) root.post { go(Screen.SHARE) } else { demandTogether = i == 1; pts = load() }
-                },
-                drop(demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label + if (it == nowSlot) " (지금)" else "" }, demandSlot) { demandSlot = it; demandAuto = false },
-                drop(demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label + if (it == nowWeek) " (오늘)" else "" }, demandWeek) { demandWeek = it; demandAuto = false },
-            ).let { l -> l.chunked(if (l.size > 3) 2 else 3) }.forEach { head.addView(row(it)) }
+            // 단추 셋이 한 줄, 누르면 바로 아래로 목록이 펼쳐진다 (설정의 '하루가 바뀌는 시각'과 같은 방식). 한 번에 하나만 펼친다
+            val lists = LinkedHashMap<String, View>()
+            val picks = ArrayList<View>()
+            fun <T> fold(id: String, label: String, all: Boolean, items: List<T>, name: (T) -> String, sel: T, set: (T) -> Unit) {
+                val open = folded == id
+                val mark = android.text.SpannableString("$label " + if (open) "▲" else "▼").apply { setSpan(android.text.style.RelativeSizeSpan(0.7f), length - 1, length, 0) }
+                picks += smallButton("", innerBg, if (all) grey else 0xFF7FB2FF.toInt()) { folded = if (open) "" else id; draw(false) }.apply {
+                    text = mark; textSize = 14f; maxLines = 1; minHeight = dp(42); minimumHeight = dp(42); background = rounded(innerBg, 12, if (open) blue else line); setPadding(0, 0, 0, 0)
+                }
+                if (open) lists[id] = foldList(items, sel, name) { folded = ""; set(it); demandShown = 10; draw(true) }
+            }
+            fold("km", if (demandKm > 0) "반경 ${Demand.kmText(demandKm)}" else "거리 전체", demandKm == 0.0, listOf(1.0, 3.0, 5.0, 10.0, 20.0, 0.0), { if (it > 0) "반경 ${Demand.kmText(it)}" else "거리 전체" }, demandKm) { demandKm = it }
+            if (Share.ready) fold("who", if (demandTogether) "다 같이" else "내 콜만", !demandTogether, who, { it }, who[if (demandTogether) 1 else 0]) {
+                val i = who.indexOf(it)
+                if (i == 2 || (i == 1 && group == null)) root.post { go(Screen.SHARE) } else { demandTogether = i == 1; pts = load() }
+            }
+            fold("slot", demandSlot.label, demandSlot == Demand.Slot.ALL, Demand.Slot.values().toList(), { it.label + if (it == nowSlot) " (지금)" else "" }, demandSlot) { demandSlot = it; demandAuto = false }
+            fold("week", demandWeek.label, demandWeek == Demand.Week.ALL, Demand.Week.values().toList(), { it.label + if (it == nowWeek) " (오늘)" else "" }, demandWeek) { demandWeek = it; demandAuto = false }
+            picks.chunked(if (picks.size > 3) 2 else 3).forEach { head.addView(row(it)) }
+            lists.values.forEach { head.addView(it) }
 
             js(Demand.js(r, demandTakson, fit && around == null))
             js(if (around != null) "around(${around.lat},${around.lng},$demandKm,$fit);" else "around(0,0,0,false);")
@@ -3033,10 +3016,9 @@ class MainActivity : Activity() {
                 })
                 return
             }
-            val df = SimpleDateFormat("M.d", Locale.KOREA)
             val graded = r.graded.filter(::inside); val few = r.few.filter(::inside)
             body.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), 0, 0)
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), 0, dp(8))
                 addView(text(if (demandTakson) "탁송이 많이 나오는 동네" else "기다리기 좋은 동네", 16f, white, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 // 누를 때마다 등급순 ↔ 가까운순
                 if (graded.size > 1) addView(text(if (demandNear) "⇅ 가까운순" else "⇅ 등급순", 13f, if (demandNear) 0xFF7FB2FF.toInt() else grey, bold = true).apply {
@@ -3044,7 +3026,6 @@ class MainActivity : Activity() {
                     setOnClickListener { if (here == null && !demandNear) toast("내 위치를 아직 몰라요 (위치 권한·GPS 확인)") else { demandNear = !demandNear; demandShown = 10; draw(false) } }
                 })
             })
-            body.addView(text("${df.format(Date(r.from))} ~ ${df.format(Date(r.to))} · ${(graded + few).sumOf { it.n }}콜 · 동네 ${graded.size + few.size}곳" + (if (!demandTakson && reachKm > 0) " · 손님 ${Demand.kmText(reachKm)} 안" else "") + if (demandTogether && group != null) " · 기사 ${group.members}명" else "", 13f, grey).apply { setPadding(dp(4), dp(1), dp(4), dp(6)) })
             // 고른 요일·시간의 콜이 모자란 동네는 더 넓은 기록으로 등급을 매긴다 → 무엇으로 매겼는지 알려준다
             val wider = graded.count { !it.own }
             if (wider > 0) {
@@ -3068,16 +3049,13 @@ class MainActivity : Activity() {
                     addView(text("더 보기 (${graded.size - demandShown}곳)", 15f, 0xFF7FB2FF.toInt(), bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); setOnClickListener { demandShown += 20; draw(false) } })
                 }
             })
-            val notes = ArrayList<String>()
-            if (demandKm > 0 && here == null) notes += "내 위치를 아직 몰라서 전체를 보여줘요."
-            if (around != null && r.graded.size >= Demand.MIN_AREAS) notes += "등급은 반경 밖까지 등급 난 ${r.graded.size}곳을 모두 견준 거예요."
-            if (r.graded.size in 1 until Demand.MIN_AREAS) notes += "견줄 동네가 ${Demand.MIN_AREAS}곳은 있어야 등급이 나와요."
-            if (few.isNotEmpty()) notes += "콜이 적어 등급을 안 매긴 곳 ${few.size}곳은 지도에 작은 점으로 보여요."
-            if (r.noPlace > 0) notes += "위치를 모르는 콜 ${r.noPlace}개는 뺐어요."
-            if (r.far > 0) notes += "손님이 직선 ${Demand.kmText(reachKm)}보다 먼 콜 ${r.far}개는 뺐어요. 거리는 설정에서 바꿔요."
-            notes += if (!demandTakson) "등급 = 거기서 기다린 시간당 콜 수 × 평균 요금. 콜이 하나도 안 뜬 시간은 기록에 없어서 셈에 안 들어가요."
-                else "등급 = 콜 수 × 평균 요금. 위에서 10%는 S, 30%까지 A, 60%까지 B, 나머지는 C예요."
-            body.addView(text(notes.joinToString("\n"), 12f, grey).apply { setPadding(dp(4), 0, dp(4), 0); setLineSpacing(dp(3).toFloat(), 1f) })
+            // 셈법 설명 글은 두지 않는다 (기사님: "이런 설명은 안넣어도 될것 같은데"). 화면이 평소와 다르게 나올 때만 까닭을 한 줄
+            val why = when {
+                demandKm > 0 && here == null -> "내 위치를 아직 몰라서 전체를 보여줘요."
+                r.graded.size in 1 until Demand.MIN_AREAS -> "견줄 동네가 ${Demand.MIN_AREAS}곳은 있어야 등급이 나와요."
+                else -> null
+            }
+            if (why != null) body.addView(text(why, 12f, grey).apply { setPadding(dp(4), 0, dp(4), 0) })
         }
 
         root.addView(head)
@@ -3378,23 +3356,7 @@ class MainActivity : Activity() {
             fun label(m: String) = m + had.count { it.mode == m }.let { n -> if (n > 0) "  (${n}건)" else "" }
             tabs.addView(button(label(mode) + "  " + if (open) "▲" else "▼", innerBg) { open = !open; draw() }
                 .apply { background = rounded(innerBg, 12, line); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(18), 0, dp(18), 0) })
-            if (open) tabs.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(0xFF2A2A2E.toInt(), 12, line)
-                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
-                modes.forEachIndexed { k, m ->
-                    if (k > 0) addView(View(this@MainActivity).apply { setBackgroundColor(line) },
-                        LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { leftMargin = dp(14); rightMargin = dp(14) })
-                    addView(TextView(this@MainActivity).apply {
-                        text = label(m) + if (m == mode) "  ✓" else ""
-                        textSize = 16f; setTextColor(if (m == mode) blue else white)
-                        if (m == mode) setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(18), 0)
-                        minHeight = dp(42)
-                        setOnClickListener { mode = m; open = false; draw() }
-                    })
-                }
-            })
+            if (open) tabs.addView(foldList(modes, mode, ::label) { m -> mode = m; open = false; draw() })
             // 탭 아래: 금액 버튼 + 이 교통수단으로 넣은 내역
             panel.removeAllViews()
             panel.addView(row(presets[mode].orEmpty().map { n -> smallButton("+" + won(n), 0xFF1F3354.toInt(), blue) { add(n) } }))
