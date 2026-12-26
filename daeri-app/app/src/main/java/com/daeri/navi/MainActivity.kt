@@ -186,22 +186,24 @@ class MainActivity : Activity() {
         render()
     }
 
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private val redraw = Runnable {
+        if (!isFinishing && screen in setOf(Screen.HOME, Screen.CALLS, Screen.AUTO)) {
+            val y = scroll.scrollY; render(); scroll.post { scroll.scrollTo(0, y) }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
-        Store.onChange = null
+        Store.onChange = null; ui.removeCallbacks(redraw)
         stopWatch?.invoke(); stopWatch = null; liveHere = null
     }
 
     override fun onResume() {
         super.onResume()
         // 대리 앱 팝업이 이 화면 위에 떠서 새 콜이 들어오면, 보고 있는 목록을 바로 새로 그림 (보던 스크롤 그대로)
-        Store.onChange = {
-            runOnUiThread {
-                if (!isFinishing && screen in setOf(Screen.HOME, Screen.CALLS, Screen.AUTO)) {
-                    val y = scroll.scrollY; render(); scroll.post { scroll.scrollTo(0, y) }
-                }
-            }
-        }
+        // 말풍선이 먼저 뜨게 잠깐 뒤에, 잇달아 바뀌어도 한 번만
+        Store.onChange = { ui.removeCallbacks(redraw); ui.postDelayed(redraw, 200) }
         Store.cleanupJunk(this)
         if (!Loc.hasPerm(this) && !askedLocation) {
             askedLocation = true

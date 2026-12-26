@@ -34,22 +34,37 @@ object CallPoints {
     private fun file(ctx: Context) = File(ctx.filesDir, FILE)
     private fun prev(ctx: Context) = File(ctx.filesDir, "$FILE.prev")
 
+    /** 읽어 둔 것 (콜이 수천 개 쌓이면 콜 하나 넣을 때마다 파일을 통째로 다시 읽고 쓰느라 콜 읽기가 늦어졌음) */
+    private var mem: List<Point>? = null
+    private var memFile: File? = null
+    private var toSave = false
+
+    /** 받은 시각 순서 */
     fun all(ctx: Context): List<Point> = synchronized(lock) {
+        mem?.let { if (memFile == file(ctx)) return it else if (toSave) write() }   // 다른 곳 것을 읽기 전에 아직 안 쓴 것부터
         fun read(f: File): List<Point>? = runCatching {
             if (!f.exists()) return@runCatching emptyList<Point>()
             val a = JSONArray(f.readText())
-            (0 until a.length()).mapNotNull { i -> runCatching { from(a.getJSONObject(i)) }.getOrNull() }
+            // 들어 있는데 하나도 못 읽으면 깨진 파일 → 직전 파일에서 읽는다
+            (0 until a.length()).mapNotNull { i -> runCatching { from(a.getJSONObject(i)) }.getOrNull() }.also { check(a.length() == 0 || it.isNotEmpty()) }
         }.getOrNull()
-        read(file(ctx)) ?: read(prev(ctx)) ?: emptyList()
+        (read(file(ctx)) ?: read(prev(ctx)) ?: emptyList()).also { mem = it; memFile = file(ctx) }
     }
 
+    /** 기억한 것은 바로 바꾸고, 파일에는 뒤에서 쓴다 (쓰기 전에 또 바뀌면 마지막 것만 한 번) */
     private fun save(ctx: Context, list: List<Point>) = synchronized(lock) {
-        val f = file(ctx)
-        if (f.exists()) runCatching { f.copyTo(prev(ctx), overwrite = true) }
-        val a = JSONArray(); list.sortedBy { it.at }.forEach { a.put(to(it)) }
-        val tmp = File(ctx.filesDir, "$FILE.tmp")
-        tmp.writeText(a.toString())
-        if (!tmp.renameTo(f)) { f.writeText(a.toString()); tmp.delete() }
+        mem = list.sortedBy { it.at }; memFile = file(ctx)
+        if (!toSave) { toSave = true; Store.later { write() } }
+    }
+
+    private fun write() {
+        val (f, list) = synchronized(lock) { if (!toSave) return; toSave = false; (memFile ?: return) to (mem ?: return) }
+        if (f.exists()) runCatching { f.copyTo(File(f.parentFile, "$FILE.prev"), overwrite = true) }
+        val a = JSONArray(); for (x in list) a.put(json(x))
+        val text = a.toString()
+        val tmp = File(f.parentFile, "$FILE.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
     }
 
     /** 같은 콜(같은 출발·도착, 12시간 안)이면 빈 칸만 채우고, 아니면 새로 추가 */
@@ -108,7 +123,7 @@ object CallPoints {
         if (keep.size != list.size) save(ctx, keep)
     }
 
-    private fun to(p: Point) = JSONObject().apply {
+    private fun json(p: Point) = JSONObject().apply {
         put("key", p.key); put("at", p.at)
         put("rLat", p.recvLat); put("rLng", p.recvLng); put("rArea", p.recvArea)
         put("oLat", p.oLat); put("oLng", p.oLng); put("oArea", p.oArea)

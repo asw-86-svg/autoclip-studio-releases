@@ -147,7 +147,8 @@ class FlowTest {
         val before = Store.history(ctx).size
         svc.handleScreen(KAKAO, listOf("넘기기", "단독배정 확인", "프로 단독배정", "도보 1.7km / 약 28분", "구월동", "가방팔이소녀", "인천 서해구 청라동",
             "청라리치아노오피스텔", "약 27분 운행", "카드 | 확정", "실제수익", "24,000"))
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        // 말풍선이 먼저 뜨게 목록은 0.2초 뒤에 다시 그린다
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         assertEquals(before + 1, Store.history(ctx).size)
         assertTrue(title(), "(${before + 1})" in title())
     }
@@ -531,10 +532,11 @@ class FlowTest {
             "실제 \n 수익", "카드 | 확정 | 28,800", "추천가", "넘기기", "단독배정 수락")
         val noFare = full.filterNot { "28,800" in it }
         fun idleAll() {
-            for (n in listOf("scanThread", "calcThread")) {
-                val th = svc.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(svc) as android.os.HandlerThread
-                org.robolectric.Shadows.shadowOf(th.looper).idle()
-            }
+            fun field(n: String) = svc.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(svc)
+            org.robolectric.Shadows.shadowOf((field("scanThread") as android.os.HandlerThread).looper).idle()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val calc = field("calc") as java.util.concurrent.ThreadPoolExecutor   // 말풍선 계산이 끝날 때까지
+            while (calc.activeCount > 0) Thread.sleep(5)
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         svc.handleScreen(KAKAO, noFare); idleAll()

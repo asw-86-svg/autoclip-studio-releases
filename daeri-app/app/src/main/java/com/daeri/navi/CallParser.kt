@@ -55,7 +55,9 @@ data class CallInfo(
      * 같은 콜인지 알아보는 글자. I-Driver 는 출발 칸에 "(1,478M)" 처럼 나와의 거리를 적는데,
      * 내가 움직이면 숫자가 바뀌어 같은 콜이 다시 뜰 때마다 다른 콜로 쌓였다 → 거리 표시는 빼고 비교
      */
-    val key: String get() = "$originRaw|$destRaw".replace(KEY_DIST, "")
+    val key: String get() = keyMemo ?: "$originRaw|$destRaw".let { if ('(' in it) it.replace(KEY_DIST, "") else it }.also { keyMemo = it }
+    /** 한 번 셈한 이름표는 기억 (받은 콜 수천 개를 훑을 때마다 다시 셈하지 않게) */
+    private var keyMemo: String? = null
     /** 출발·도착이 같아도 둘 다 읽은 요금이 다르면 다른 콜 (기사님: 같은 길이라도 금액이 다르면 새로 수집) */
     fun fareDiffers(o: CallInfo): Boolean = CallParser.won(fare).let { a -> CallParser.won(o.fare).let { b -> a > 0 && b > 0 && a != b } }
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */

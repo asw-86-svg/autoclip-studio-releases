@@ -3,8 +3,6 @@ package com.daeri.navi
 import android.content.Context
 import com.daeri.navi.Store.kakaoKey
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.min
@@ -54,18 +52,14 @@ object Route {
     }
 
     private fun kakao(key: String, from: Geo.Pt, to: Geo.Pt, at: Long? = null, hipass: Boolean = false): Info? = runCatching {
-        val url = URL(
-            (if (at != null) futureUrl(from, to, at) else
+        val url = (if (at != null) futureUrl(from, to, at) else
             "https://apis-navi.kakaomobility.com/v1/directions?origin=${from.lng},${from.lat}" +
                 "&destination=${to.lng},${to.lat}&priority=RECOMMEND&summary=true") +
                 // 하이패스 요금 (수원→남양주: 일반 3,800원 / 하이패스 3,700원 — 카카오내비 화면과 같은 값)
-                if (hipass) "&car_hipass=true" else "",
-        )
-        val con = url.openConnection() as HttpURLConnection
-        con.setRequestProperty("Authorization", "KakaoAK $key")
-        con.connectTimeout = 5000; con.readTimeout = 5000
-        val body = con.inputStream.bufferedReader().use { it.readText() }
-        val r = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+                if (hipass) "&car_hipass=true" else ""
+        val res = Http.get(url, key, Http.ROUTE_MS)
+        if (res.code != 200) return null
+        val r = JSONObject(res.body).getJSONArray("routes").getJSONObject(0)
         if (r.optInt("result_code", -1) != 0) return null
         val sm = r.getJSONObject("summary")
         Info(sm.getInt("duration"), sm.getInt("distance"), sm.optJSONObject("fare")?.optInt("toll") ?: 0, false)

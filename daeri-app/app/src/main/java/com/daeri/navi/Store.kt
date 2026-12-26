@@ -20,20 +20,30 @@ object Store {
     /** 콜·기록이 바뀌면 불림 (화면을 보고 있는 동안 목록을 바로 새로 그리려고) */
     @Volatile var onChange: (() -> Unit)? = null
 
+    // ---------------- 뒤에서 저장 ----------------
+    /** 파일 쓰기만 하는 줄 — 콜이 많이 쌓여도 콜카드 읽기가 파일 저장을 기다리지 않게 (기사님: 콜 읽는 시간이 너무 느려) */
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "daeri-save").apply { isDaemon = true } }
+    internal fun later(job: () -> Unit) { saver.execute { runCatching(job) } }
+    /** 맡겨 둔 저장이 모두 끝날 때까지 기다린다 (시험용) */
+    internal fun flush() { saver.submit {}.get() }
+
     fun setCurrent(ctx: Context, c0: CallInfo?) {
-        if (c0 == null) { p(ctx).edit().remove("current").apply(); return }
+        if (c0 == null) { synchronized(histLock) { p(ctx).edit().remove("current").apply() }; return }
         // 받은 콜 목록: 개수 제한 없음 (목록삭제 전까지 전부 보관).
         // 시간순 고정 — 이미 있는 콜(목록에서 다시 열었거나 같은 콜을 또 읽음)은 제자리에서 내용만 바꾸고 처음 받은 시각 유지
         // 다시 읽은 화면에 요금 등이 안 보였으면 먼저 읽어 둔 값을 지우지 않는다
-        val hist = history(ctx)
-        val same = hist.indexOfFirst { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L && !it.fareDiffers(c0) }
-        val c = if (same >= 0) c0.filledFrom(hist[same]) else c0
-        p(ctx).edit().putString("current", toJson(c).toString()).apply()
-        val newHist = if (same >= 0) hist.toMutableList().also { it[same] = c.copy(capturedAt = hist[same].capturedAt) }
-                      else listOf(c) + hist
-        writeHistory(ctx, newHist.sortedByDescending { it.capturedAt })
-        // 새 콜이 들어올 때 오래된 콜 정리 (설정에서 켠 경우만)
-        if (same < 0) runCatching { pruneOldCalls(ctx) }
+        val c = synchronized(histLock) {
+            val hist = history(ctx)
+            val same = hist.indexOfFirst { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L && !it.fareDiffers(c0) }
+            val c = if (same >= 0) c0.filledFrom(hist[same]) else c0
+            p(ctx).edit().putString("current", toJson(c).toString()).apply()
+            val newHist = if (same >= 0) hist.toMutableList().also { it[same] = c.copy(capturedAt = hist[same].capturedAt) }
+                          else listOf(c) + hist
+            writeHistory(ctx, newHist.sortedByDescending { it.capturedAt })
+            // 새 콜이 들어올 때 오래된 콜 정리 (설정에서 켠 경우만)
+            if (same < 0) runCatching { pruneOldCalls(ctx) }
+            c
+        }
         if (c.accepted) recordAccepted(ctx, c)
         onChange?.invoke()
         // 콜 포인트 기록 (목록삭제와 상관없이 따로 쌓임)
@@ -56,6 +66,10 @@ object Store {
     }
 
     // 받은 콜 목록은 콜이 많이 쌓여도 느려지지 않게 별도 파일 + 메모리 캐시
+    /**
+     * 지금 콜·받은 콜 목록을 읽고 고쳐 쓰는 동안 잡는다 (화면 읽기·주소 찾기·말풍선 계산이 동시에 고쳐도 새 콜이 빠지지 않게).
+     * 잡는 순서는 늘 tripLock → histLock
+     */
     private val histLock = Any()
     @Volatile private var histCache: List<CallInfo>? = null
     private fun callsFile(ctx: Context) = java.io.File(ctx.filesDir, CALLS_FILE)
@@ -80,12 +94,18 @@ object Store {
 
     private fun writeHistory(ctx: Context, list: List<CallInfo>) = synchronized(histLock) {
         histCache = list
-        val arr = JSONArray().apply { list.forEach { put(toJson(it, trimNotes = true)) } }
-        runCatching {
-            val tmp = java.io.File(ctx.filesDir, "$CALLS_FILE.tmp")
-            tmp.writeText(arr.toString())
-            if (!tmp.renameTo(callsFile(ctx))) callsFile(ctx).writeText(arr.toString())
-        }
+        // 파일에는 뒤에서 쓴다. 쓰기 전에 또 바뀌면 마지막 것만 한 번
+        val first = histToSave == null
+        histToSave = callsFile(ctx) to list
+        if (first) later { saveHistory() }
+    }
+    private var histToSave: Pair<java.io.File, List<CallInfo>>? = null
+    private fun saveHistory() {
+        val (f, list) = synchronized(histLock) { histToSave.also { histToSave = null } } ?: return
+        val text = JSONArray().apply { list.forEach { put(toJson(it, trimNotes = true)) } }.toString()
+        val tmp = java.io.File(f.parentFile, "$CALLS_FILE.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) f.writeText(text)
     }
 
     fun clearHistory(ctx: Context) = writeHistory(ctx, emptyList())
@@ -353,43 +373,45 @@ object Store {
     private const val CANCEL_REASON = "배차취소·거부 감지"
 
     fun unrecordCall(ctx: Context, key: String) {
-        val (gone, keep) = trips(ctx).partition { it.callKey == key && System.currentTimeMillis() - it.time < 3600_000L }
-        moveToTrash(ctx, gone, CANCEL_REASON)
-        saveTrips(ctx, keep)
-        writeHistory(ctx, history(ctx).map { if (it.key == key) it.copy(accepted = false) else it })
-        current(ctx)?.let { if (it.key == key) p(ctx).edit().putString("current", toJson(it.copy(accepted = false)).toString()).apply() }
+        synchronized(tripLock) {
+            val (gone, keep) = trips(ctx).partition { it.callKey == key && System.currentTimeMillis() - it.time < 3600_000L }
+            moveToTrash(ctx, gone, CANCEL_REASON)
+            saveTrips(ctx, keep)
+        }
+        changeCall(ctx, key) { it.copy(accepted = false) }
+    }
+
+    /** 지금 콜과 받은 콜 목록에서 이 콜만 고친다. 받은 콜 목록이 바뀌었으면 true */
+    private fun changeCall(ctx: Context, key: String, change: (CallInfo) -> CallInfo): Boolean = synchronized(histLock) {
+        current(ctx)?.let { c -> if (c.key == key) { val n = change(c); if (n != c) p(ctx).edit().putString("current", toJson(n).toString()).apply() } }
+        val hist = history(ctx)
+        val next = hist.map { if (it.key == key) change(it) else it }
+        if (next == hist) false else { writeHistory(ctx, next); true }
     }
 
     /** 지금 콜의 경유지를 더 자세한 주소로 바꾼다 (자동운행기록의 같은 콜도) */
     fun updateVia(ctx: Context, key: String, via: String) {
-        current(ctx)?.let { if (it.key == key) p(ctx).edit().putString("current", toJson(it.copy(via = via)).toString()).apply() }
-        writeHistory(ctx, history(ctx).map { if (it.key == key) it.copy(via = via) else it })
-        val tr = trips(ctx)
-        if (tr.any { it.callKey == key && !it.confirmed }) saveTrips(ctx, tr.map { if (it.callKey == key && !it.confirmed) it.copy(via = via) else it })
+        changeCall(ctx, key) { it.copy(via = via) }
+        synchronized(tripLock) {
+            val tr = trips(ctx)
+            if (tr.any { it.callKey == key && !it.confirmed }) saveTrips(ctx, tr.map { if (it.callKey == key && !it.confirmed) it.copy(via = via) else it })
+        }
     }
 
     /** 꿀콜 표시 저장 (말풍선이 빨간색으로 뜬 탁송 콜) */
     fun setHoney(ctx: Context, key: String) {
         if (current(ctx)?.takeIf { it.key == key }?.noHoney == true || history(ctx).any { it.key == key && it.noHoney }) return
-        current(ctx)?.let { c -> if (c.key == key && !c.honey) p(ctx).edit().putString("current", toJson(c.copy(honey = true)).toString()).apply() }
-        val hist = history(ctx)
-        if (hist.any { it.key == key && !it.honey }) { writeHistory(ctx, hist.map { if (it.key == key) it.copy(honey = true) else it }); onChange?.invoke() }
+        if (changeCall(ctx, key) { it.copy(honey = true) }) onChange?.invoke()
     }
 
     /** 콜 받을 때 계산한 시간 글씨 저장 (지금 콜 + 받은 콜 목록). 이미 있으면 덮어쓰지 않음 */
     fun setTimesAtCall(ctx: Context, key: String, oInfo: String, dInfo: String) {
-        fun CallInfo.fill() = if (key == this.key) copy(oInfoAtCall = oInfoAtCall.ifEmpty { oInfo }, dInfoAtCall = dInfoAtCall.ifEmpty { dInfo }) else this
-        current(ctx)?.let { c -> val n = c.fill(); if (n != c) p(ctx).edit().putString("current", toJson(n).toString()).apply() }
-        val hist = history(ctx)
-        if (hist.any { it.key == key && (it.oInfoAtCall.isEmpty() || it.dInfoAtCall.isEmpty()) }) writeHistory(ctx, hist.map { it.fill() })
+        changeCall(ctx, key) { it.copy(oInfoAtCall = it.oInfoAtCall.ifEmpty { oInfo }, dInfoAtCall = it.dInfoAtCall.ifEmpty { dInfo }) }
     }
 
     /** 콜 받은 곳 저장: 지금 콜·받은 콜 목록·(이미 기록됐으면) 운행일지까지. 이미 있으면 덮어쓰지 않음 */
     fun setRecvLoc(ctx: Context, key: String, area: String, lat: Double, lng: Double) {
-        fun CallInfo.fill() = if (key == this.key && recvLat == 0.0) copy(recvArea = area, recvLat = lat, recvLng = lng) else this
-        current(ctx)?.let { c -> val n = c.fill(); if (n !== c) p(ctx).edit().putString("current", toJson(n).toString()).apply() }
-        val hist = history(ctx)
-        if (hist.any { it.key == key && it.recvLat == 0.0 }) writeHistory(ctx, hist.map { it.fill() })
+        changeCall(ctx, key) { if (it.recvLat == 0.0) it.copy(recvArea = area, recvLat = lat, recvLng = lng) else it }
         synchronized(tripLock) {
             val tr = trips(ctx)
             if (tr.any { it.callKey == key && it.recvLat == 0.0 })
@@ -449,7 +471,10 @@ object Store {
     /** 같은 주소·요금의 기록이 이 시간 안에 있으면 같은 콜로 본다 (장거리 탁송은 운행만 3~4시간 → 8시간) */
     private const val SAME_CALL_MS = 8 * 3600_000L
 
-    private fun recordAccepted(ctx: Context, c: CallInfo) = synchronized(tripLock) {
+    private fun recordAccepted(ctx: Context, c0: CallInfo) = synchronized(tripLock) {
+        // 콜 받은 곳은 뒤에서 찾아 채운다 — 그 사이 받은 콜 목록에 먼저 들어왔으면 그걸로
+        val c = if (c0.recvLat != 0.0) c0 else history(ctx).firstOrNull { it.key == c0.key && abs(it.capturedAt - c0.capturedAt) < 12 * 3600_000L }
+            ?.let { c0.copy(recvArea = it.recvArea, recvLat = it.recvLat, recvLng = it.recvLng) } ?: c0
         if (CallParser.won(c.fare) in 1 until MIN_FARE) { setStatus(ctx, "⛔ 기록 안 함 (요금 ${c.fare} 너무 낮음): ${c.originDisplay}"); return }
         // 요금도 없고 출발·도착이 주소 같지도 않으면 콜이 아닌 화면(메뉴·안내 글자)을 잘못 읽은 것 → 기록 안 함
         if (CallParser.won(c.fare) == 0 && !(CallParser.looksLikeAddress(c.originRaw) && CallParser.looksLikeAddress(c.destRaw))) {
@@ -521,6 +546,7 @@ object Store {
         val okNames = listOf("로지", "콜마너", "카카오", "대리", "탁송", "기사", "직접 입력", "공유", "붙여넣기", "배차정보", "콜 수락 화면", "드라이버", "드라이브", "커넥트", "Driver", "driver", "T맵", "TMAP", "tmap", "티맵")
         fun bad(src: String) = src.isBlank() || okNames.none { it in src } ||
             "anthropic" in src.lowercase() || "claude" in src.lowercase()
+        synchronized(histLock) {
         val hist = history(ctx)
         val keepHist = hist.filterNot { bad(it.source) || CallParser.isMenuText(it.originRaw) || CallParser.isMenuText(it.destRaw) }
         // 같은 콜이 여러 번 쌓인 것 합치기 (12시간 안, 같은 출발·도착): 처음 받은 것 하나만 남기고 빈 칸은 채움
@@ -530,6 +556,7 @@ object Store {
             if (i >= 0) merged[i] = merged[i].filledFrom(c).copy(accepted = merged[i].accepted || c.accepted) else merged += c
         }
         if (merged.size != hist.size) writeHistory(ctx, merged.sortedByDescending { it.capturedAt })
+        }
         // 콜 포인트(오래 모으는 자료)는 좁게: 출발·도착 둘 다 주소가 아니고 안내 글자가 섞인 것만
         runCatching { CallPoints.removeIf(ctx) { pt -> pt.key.split("|").let { k -> k.none { CallParser.looksLikeAddress(it) } && k.any { CallParser.isMenuText(it) } } } }
         // 운행일지는 자동 청소에서 지우지 않는다. 단, 일지에 안 넣은 자동 카드 중 요금이 5,000원 미만인
@@ -540,10 +567,12 @@ object Store {
             if (bogus.isNotEmpty()) { moveToTrash(ctx, bogus, "요금이 너무 낮아 잘못 잡힌 것으로 보임"); saveTrips(ctx, keep) }
         }
         current(ctx)?.let { if (bad(it.source)) p(ctx).edit().remove("current").apply() }
-        val dumps = runCatching { JSONArray(p(ctx).getString("dumps", "[]")) }.getOrDefault(JSONArray())
-        val keepDumps = JSONArray()
-        for (i in 0 until dumps.length()) dumps.getJSONObject(i).let { if (!bad(it.optString("app"))) keepDumps.put(it) }
-        p(ctx).edit().putString("dumps", keepDumps.toString()).apply()
+        synchronized(dumpLock) {
+            val dumps = runCatching { JSONArray(p(ctx).getString("dumps", "[]")) }.getOrDefault(JSONArray())
+            val keepDumps = JSONArray()
+            for (i in 0 until dumps.length()) dumps.getJSONObject(i).let { if (!bad(it.optString("app"))) keepDumps.put(it) }
+            p(ctx).edit().putString("dumps", keepDumps.toString()).apply()
+        }
     }
 
     /** 대리 앱 이름을 일지용 짧은 이름으로 */
@@ -756,7 +785,8 @@ object Store {
         set(v) = p(this).edit().putLong("workStart", v).apply()
 
     // ---------------- 읽은 화면 기록 (문제 해결용) ----------------
-    fun addDump(ctx: Context, app: String, texts: List<String>) {
+    private val dumpLock = Any()
+    fun addDump(ctx: Context, app: String, texts: List<String>): Unit = synchronized(dumpLock) {
         val body = texts.joinToString("\n") { "• " + it.replace("\n", " ⏎ ") }.take(3000)
         val arr = runCatching { JSONArray(p(ctx).getString("dumps", "[]")) }.getOrDefault(JSONArray())
         // 숫자만 바뀐 같은 화면(카카오 '남은시간 30분 35초' 대기 화면 등)은 한 번만 — 중요한 화면이 밀려나지 않게
@@ -776,7 +806,8 @@ object Store {
     }.getOrDefault(emptyList())
 
     /** 마지막 읽기 결과 (문제 해결용) */
-    fun setStatus(ctx: Context, msg0: String) {
+    private val statusLock = Any()
+    fun setStatus(ctx: Context, msg0: String): Unit = synchronized(statusLock) {
         val msg = if (msg0.firstOrNull()?.isDigit() == true) msg0 else java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date()) + " " + msg0
         // 지난 기록도 남긴다 (최근 50줄) — 콜이 왜 기록 안 됐는지 찾을 때 씀
         val old = p(ctx).getString("statusLog", "").orEmpty()

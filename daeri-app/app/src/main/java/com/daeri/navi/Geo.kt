@@ -21,14 +21,14 @@ object Geo {
     /** 카카오가 정상으로 답했는데 없던 검색어 — 휴대폰 기본 찾기 차례에서 카카오에 똑같은 걸 또 묻지 않게 */
     private val kakaoMisses = ConcurrentHashMap.newKeySet<String>()
 
-    // ---- 휴대폰 기본 위치 찾기: 안드로이드가 답이 없으면 한 번에 60초씩 기다린다 (후보마다 두 번씩 = 몇 분) → 4초만 기다린다 ----
-    private const val GEOCODER_WAIT_MS = 4_000L
+    // ---- 휴대폰 기본 위치 찾기: 안드로이드가 답이 없으면 한 번에 60초씩 기다린다 (후보마다 두 번씩 = 몇 분) → 2.5초만 기다린다 (보통 1초 안에 답함) ----
+    private const val GEOCODER_WAIT_MS = 2_500L
     private const val GEOCODER_REST_MS = 60_000L
     private val geocoderPool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "geocoder").apply { isDaemon = true } }
     /** 답이 없었으면 이때까지는 다시 묻지 않는다 */
     @Volatile private var geocoderRestUntil = 0L
 
-    /** [ask] 를 4초까지만 기다린다. 답이 없으면 null + 인터넷 오류로 표시(나중에 다시 찾게)하고 1분 동안 쉰다 */
+    /** [ask] 를 2.5초까지만 기다린다. 답이 없으면 null + 인터넷 오류로 표시(나중에 다시 찾게)하고 1분 동안 쉰다 */
     private fun <T> askGeocoder(ask: () -> T?): T? {
         if (System.currentTimeMillis() < geocoderRestUntil) { netErr.set(true); return null }
         val f = geocoderPool.submit(java.util.concurrent.Callable { ask() })
@@ -138,17 +138,38 @@ object Geo {
     }
     private val regionCache = ConcurrentHashMap<String, Region>()
 
+    /** 검색어 앞쪽의 동네 이름들 ("수원시 영통구 매탄동 GS25…" → 수원시, 영통구, 매탄동) — 글자 모양으로만 */
+    private fun leadOf(q: String): List<String> {
+        val toks = q.trim().split(Regex("""\s+"""))
+        val l = toks.withIndex().takeWhile { (i, t) -> t in PROVINCE_SHORT || Regex("""^[가-힣]{1,5}(시|군|구|읍|면|리)$""").matches(t) || Regex("""^[가-힣]{1,5}\d?(동|가)$""").matches(t) ||
+            (i == 0 || toks[i - 1] in PROVINCE_SHORT) && toks.size > i + 1 && Regex("""^[가-힣]{2}$""").matches(t) }.map { it.value }
+        // 동 다음에는 동·리가 또 오지 않는다 ("영통동 호텔발리", "율전동 국수파동" — 뒤엣것은 가게 이름). '…가'는 숫자가 있어야 동네 (종로6가)
+        val i = l.indexOfFirst { it != "안동" && Regex("""(동|\d가)$""").containsMatchIn(it) }
+        return (if (i >= 0) l.take(i + 1) else l).filterNot { it.endsWith("가") && !Regex("""\d가$""").containsMatchIn(it) }
+            .dropLastWhile { t -> Regex("""^[가-힣]{2}$""").matches(t) && !Regex("""(시|군|구|읍|면|동|리)$""").containsMatchIn(t) || t in PROVINCE_SHORT }
+    }
+
+    /**
+     * 곧 물어볼 것들을 한꺼번에 미리 묻는다 — 하나씩 차례로 물으면 물을 때마다 기다려서 말풍선 시간이 늦게 나온다 (기사님: 너무 느려).
+     * 받은 답은 [Http] 가 기억했다가 아래에서 그대로 쓴다. 찾는 순서·규칙·결과는 바뀌지 않는다
+     */
+    private fun askAhead(key: String, queries: List<String>, near: Pt?) {
+        val urls = LinkedHashSet<String>()
+        for (q in queries.take(2)) {
+            val lead = leadOf(q)
+            if (lead.isNotEmpty() && !regionCache.containsKey(lead.joinToString(" "))) urls += addressUrl(lead.joinToString(" "))
+            q.trim().split(Regex("""\s+""")).filter { Regex("""^[가-힣0-9]{2,}(동|읍|면|리)$""").matches(it) && !dongKnown(it) }.forEach { urls += addressUrl(it) }
+            if (hasAddrNumber(q)) urls += addressUrl(q)
+            else if (lead.isNotEmpty()) { urls += keywordUrl(q, 15, near); if (near == null || hasCity(q)) urls += keywordUrl(q, 15, null) }
+        }
+        if (urls.size > 1) urls.forEach { Http.ahead(it, key) }
+    }
+
     /** 후보들 앞쪽에 적힌 동네 가운데 가장 자세한 것 (동·리·읍·면 → 구·군 → 시). 없으면 null */
     internal fun regionOf(key: String, queries: List<String>): Region? {
         fun level(t: String) = when { Regex("""(동|리|가)$""").containsMatchIn(t) -> 4; Regex("""(읍|면)$""").containsMatchIn(t) -> 3; Regex("""(구|군)$""").containsMatchIn(t) -> 2; else -> 1 }
         val lead = queries.map { q ->
-            val toks = q.trim().split(Regex("""\s+"""))
-            val l = toks.withIndex().takeWhile { (i, t) -> t in PROVINCE_SHORT || Regex("""^[가-힣]{1,5}(시|군|구|읍|면|리)$""").matches(t) || Regex("""^[가-힣]{1,5}\d?(동|가)$""").matches(t) ||
-                (i == 0 || toks[i - 1] in PROVINCE_SHORT) && toks.size > i + 1 && Regex("""^[가-힣]{2}$""").matches(t) }.map { it.value }
-            // 동 다음에는 동·리가 또 오지 않는다 ("영통동 호텔발리", "율전동 국수파동" — 뒤엣것은 가게 이름). '…가'는 숫자가 있어야 동네 (종로6가)
-            val i = l.indexOfFirst { it != "안동" && Regex("""(동|\d가)$""").containsMatchIn(it) }
-            (if (i >= 0) l.take(i + 1) else l).filterNot { it.endsWith("가") && !Regex("""\d가$""").containsMatchIn(it) }
-                .dropLastWhile { t -> Regex("""^[가-힣]{2}$""").matches(t) && !Regex("""(시|군|구|읍|면|동|리)$""").containsMatchIn(t) || t in PROVINCE_SHORT }
+            leadOf(q)
                 // 가게 이름이 동네처럼 생긴 것은 뺀다 (카카오 주소 찾기로 확인)
                 .let { x -> if (x.isNotEmpty() && level(x.last()) >= 3 && realDong(key, x.last()) == false) x.dropLast(1) else x }
         }.filter { it.isNotEmpty() && it.last() !in PROVINCE_SHORT && it.last().length >= 2 && Regex("""(시|군|구|읍|면|동|리|가)$""").containsMatchIn(it.last()) }
@@ -168,20 +189,23 @@ object Geo {
         return null
     }
 
+    private fun keywordUrl(q: String, size: Int, near: Pt?) = "https://dapi.kakao.com/v2/local/search/keyword.json?size=$size" +
+        (if (near != null) "&x=${near.lng}&y=${near.lat}&radius=20000" else "") + "&query=" + URLEncoder.encode(q, "UTF-8")
+    private fun addressUrl(q: String) = "https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(q, "UTF-8")
+    /** 카카오 답의 결과 목록. 카카오 오류면 null, 인터넷이 안 되면 예외 */
+    private fun docsOf(url: String, key: String) = Http.get(url, key).takeIf { it.code == 200 }?.let { JSONObject(it.body).getJSONArray("documents") }
+
     /** 카카오 주소 찾기 결과 전부 (최대 30개). 인터넷·카카오 오류면 null */
     private fun addressDocs(key: String, q: String): List<JSONObject>? = runCatching {
         if (key.isEmpty()) return null
-        val con = URL("https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(q, "UTF-8")).openConnection() as HttpURLConnection
-        con.setRequestProperty("Authorization", "KakaoAK $key")
-        con.connectTimeout = 5000; con.readTimeout = 5000
-        if (con.responseCode != 200) return null
-        val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+        val docs = docsOf(addressUrl(q), key) ?: return null
         (0 until docs.length()).map { docs.getJSONObject(it) }
     }.getOrNull()
 
     /** [circle] = 이 원(가운데, km) 안에서만 찾기 — 콜카드의 운행 시간으로 봐서 핀이 말이 안 되게 멀 때 다시 찾는 용 */
     private fun resolveNet(ctx: Context, queries0: List<String>, allowArea: Boolean, near0: Pt? = null, circle: Pair<Pt, Double>? = null): Pt? {
         val key = ctx.kakaoKey.trim()
+        if (key.isNotEmpty()) askAhead(key, queries0, circle?.first ?: testNear ?: near0 ?: Loc.lastPt(ctx))
         val region = if (key.isNotEmpty()) regionOf(key, queries0) else null
         // 동네를 뺀 이름만 남은 후보("호텔발리 2")는 뒤로 — 동네가 붙은 후보를 다 해 본 다음에 (결과가 그 동네일 때만 씀)
         val queries = if (region == null) queries0 else queries0.sortedBy { if (regionOf(key, listOf(it)) == null && !hasAddrNumber(it)) 1 else 0 }
@@ -217,8 +241,9 @@ object Geo {
         //    (전에는 첫 후보를 카카오가 못 찾으면 바로 휴대폰 기본 찾기가 엉뚱한 곳을 잡았음)
         // 먼저 후보 전부를 '주소에 그 동네 이름이 있는 것'으로만 찾고, 하나도 없으면 바로 옆 동네까지
         // ("세류동 세류역 1번출구"가 옆 매교동 "…1번게이트"로 잡히지 않고 "세류동 세류역"으로)
-        if (key.isNotEmpty()) for (strict in if (region != null) listOf(true, false) else listOf(false)) for (q in queries.take(6)) {
+        if (key.isNotEmpty()) for (strict in if (region != null) listOf(true, false) else listOf(false)) for ((i, q) in queries.take(6).withIndex()) {
             if (specific && isAreaOnly(q)) continue
+            if (i > 0) askAhead(key, queries.drop(i), near)
             val ck = "$key|$q|" + (near?.let { "${(it.lat * 10).toInt()},${(it.lng * 10).toInt()}" } ?: "") + tag
             cache[ck]?.let { return it }
             if (ck in misses) continue
@@ -229,7 +254,8 @@ object Geo {
             val wide = !strict || near == null || queries.any { hasCity(it) }
             val pt = (if (hasAddrNumber(q)) kakao(key, "address", q, near, rule, region, memo) else null) ?: kakao(key, "keyword", q, near, rule, memo = memo) ?: (if (wide) kakao(key, "keyword", q, null, rule, memo = memo) else null)
                 // 콜카드에서 이름 끝이 잘려 온 것 ("평택비전에듀포레푸르" ← …푸르지오): 끝 글자를 조금씩 빼고 다시 (동네가 맞는 결과만)
-                ?: truncVariants(q).firstNotNullOfOrNull { v -> kakao(key, "keyword", v, near, rule, memo = memo) ?: if (wide) kakao(key, "keyword", v, null, rule, memo = memo) else null }?.copy(query = q)
+                ?: truncVariants(q).also { vs -> if (rule != null) vs.forEach { v -> Http.ahead(keywordUrl(v, 15, near), key); if (wide) Http.ahead(keywordUrl(v, 15, null), key) } }
+                    .firstNotNullOfOrNull { v -> kakao(key, "keyword", v, near, rule, memo = memo) ?: if (wide) kakao(key, "keyword", v, null, rule, memo = memo) else null }?.copy(query = q)
             if (pt != null) { cache[ck] = pt; return pt }
             if (!strict && netErr.get() != true) kakaoMisses += ck
         }
@@ -279,17 +305,13 @@ object Geo {
     private fun dp(ctx: Context) = ctx.getSharedPreferences("realdong", Context.MODE_PRIVATE)
 
     /** true = 우리나라에 있는 동네, false = 없는 이름(가게 이름 등), null = 확인 못 함(인터넷 등) */
+    private fun dongKnown(name: String) = realCache.containsKey(name) || appCtx?.let { dp(it).contains(name) } == true
     fun realDong(key: String, name: String): Boolean? {
         realCache[name]?.let { return it }
         appCtx?.let { c -> if (dp(c).contains(name)) return dp(c).getBoolean(name, true).also { realCache[name] = it } }
         if (key.isEmpty()) return null
         val r = runCatching {
-            val url = URL("https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(name, "UTF-8"))
-            val con = url.openConnection() as HttpURLConnection
-            con.setRequestProperty("Authorization", "KakaoAK $key")
-            con.connectTimeout = 5000; con.readTimeout = 5000
-            if (con.responseCode != 200) return null
-            val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+            val docs = docsOf(addressUrl(name), key) ?: return null
             (0 until docs.length()).map { docs.getJSONObject(it) }.any { d ->
                 val a = d.optJSONObject("address")
                 d.optString("address_name").split(" ").lastOrNull() == name ||
@@ -314,12 +336,7 @@ object Geo {
 
     /** 같은 이름의 동이 여러 도시에 있을 때 내 위치에서 가장 가까운 곳 (라벨에 '(대략)') */
     fun nearestDong(key: String, dong: String, near: Pt): Pt? = runCatching {
-        val url = URL("https://dapi.kakao.com/v2/local/search/address.json?size=30&query=" + URLEncoder.encode(dong, "UTF-8"))
-        val con = url.openConnection() as HttpURLConnection
-        con.setRequestProperty("Authorization", "KakaoAK $key")
-        con.connectTimeout = 5000; con.readTimeout = 5000
-        if (con.responseCode != 200) return null
-        val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+        val docs = docsOf(addressUrl(dong), key) ?: return null
         val pts = (0 until docs.length()).map { docs.getJSONObject(it) }
             .filter { d -> (" " + d.optString("address_name")).endsWith(" $dong") }
             .map { d -> Pt(d.getString("y").toDouble(), d.getString("x").toDouble(), d.optString("address_name") + " (대략)", dong) }
@@ -334,11 +351,7 @@ object Geo {
     fun busyPoint(key: String, region: String): Pt? = runCatching {
         val toks = region.trim().split(" ")
         if (toks.size < 2) return null
-        val con = URL("https://dapi.kakao.com/v2/local/search/keyword.json?size=15&query=" + URLEncoder.encode(region, "UTF-8")).openConnection() as HttpURLConnection
-        con.setRequestProperty("Authorization", "KakaoAK $key")
-        con.connectTimeout = 5000; con.readTimeout = 5000
-        if (con.responseCode != 200) return null
-        val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+        val docs = docsOf("https://dapi.kakao.com/v2/local/search/keyword.json?size=15&query=" + URLEncoder.encode(region, "UTF-8"), key) ?: return null
         val head = toks.dropLast(1).joinToString(" ")
         val inDong = (0 until docs.length()).map { docs.getJSONObject(it) }.filter { d ->
             val a = d.optString("address_name"); a.startsWith(head) && a.removePrefix(head).trim().split(" ").firstOrNull() == toks.last()
@@ -377,10 +390,7 @@ object Geo {
     fun areaName(ctx: Context, lat: Double, lng: Double): String {
         val key = ctx.kakaoKey.trim()
         if (key.isNotEmpty()) runCatching {
-            val con = URL("https://dapi.kakao.com/v2/local/geo/coord2regioncode.json?x=$lng&y=$lat").openConnection() as HttpURLConnection
-            con.setRequestProperty("Authorization", "KakaoAK $key")
-            con.connectTimeout = 5000; con.readTimeout = 5000
-            val docs = JSONObject(con.inputStream.bufferedReader().use { it.readText() }).getJSONArray("documents")
+            val docs = docsOf("https://dapi.kakao.com/v2/local/geo/coord2regioncode.json?x=$lng&y=$lat", key) ?: error("카카오 오류")
             // H = 행정동, B = 법정동 — 법정동(주소에 쓰는 이름) 우선
             val d = (0 until docs.length()).map { docs.getJSONObject(it) }.let { l -> l.firstOrNull { it.optString("region_type") == "B" } ?: l.firstOrNull() }
             if (d != null) return listOf("region_2depth_name", "region_3depth_name").map { d.optString(it) }.filter { it.isNotBlank() }.joinToString(" ")
@@ -485,22 +495,12 @@ object Geo {
 
     /** @param rule 이 조건(주소 글자, 위도, 경도)에 맞는 결과만. @param prefer 주소 찾기에서 여러 곳이면 이 동네를 먼저 */
     private fun kakao(key: String, kind: String, q: String, near: Pt? = null, rule: ((String, Double, Double) -> Boolean)? = null, prefer: Region? = null, memo: HashMap<String, String>? = null): Pt? = runCatching {
-        val nearQ = if (near != null && kind == "keyword") "&x=${near.lng}&y=${near.lat}&radius=20000" else ""
         val stem = if (kind == "keyword") regionStem(q) { realDong(key, it) } else null
-        val url = URL("https://dapi.kakao.com/v2/local/search/$kind.json?size=${if (kind == "address") 30 else if (rule != null) 15 else if (stem != null) 10 else if (near != null) 5 else 1}$nearQ&query=" + URLEncoder.encode(q, "UTF-8"))
-        val body = memo?.get(url.toString()) ?: run {
-            val con = url.openConnection() as HttpURLConnection
-            con.setRequestProperty("Authorization", "KakaoAK $key")
-            con.connectTimeout = 5000; con.readTimeout = 5000
-            val code = con.responseCode
-            if (code != 200) {
-                val err = runCatching { con.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
-                lastError = kakaoError(code, err)
-                netErr.set(true)
-                return null
-            }
-            con.inputStream.bufferedReader().use { it.readText() }
-        }.also { memo?.put(url.toString(), it) }
+        val url = if (kind == "address") addressUrl(q) else keywordUrl(q, if (rule != null) 15 else if (stem != null) 10 else if (near != null) 5 else 1, near)
+        val body = memo?.get(url) ?: Http.get(url, key).let { r ->
+            if (r.code != 200) { lastError = kakaoError(r.code, r.body); netErr.set(true); return null }
+            r.body
+        }.also { memo?.put(url, it) }
         val docs = JSONObject(body).getJSONArray("documents")
         // 검색어에 적힌 동네와 주소가 맞는 결과만 (없으면 못 찾음 — 엉뚱한 도시로 안내하지 않게)
         fun la(d: JSONObject) = d.getString("y").toDouble()

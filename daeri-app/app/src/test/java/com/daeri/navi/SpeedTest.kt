@@ -1,0 +1,203 @@
+package com.daeri.navi
+
+import com.daeri.navi.Store.detectPaused
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.net.URLDecoder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 기사님: "콜 읽는 시간이 너무 느려" — 앞 콜 주소를 인터넷으로 찾는 몇 초 동안 다음 콜카드를 못 읽던 것.
+ * 인터넷이 느리거나 멈춰도 콜카드 읽기·저장·말풍선이 기다리지 않는지 확인한다 (가짜 카카오로)
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SpeedTest {
+    private val ctx get() = RuntimeEnvironment.getApplication()
+    private val LOGI = "com.logi.daeri"
+    private lateinit var svc: CallReaderService
+    private val lm get() = shadowOf(ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+
+    @Before fun setUp() {
+        shadowOf(ctx.packageManager).installPackage(android.content.pm.PackageInfo().apply {
+            packageName = LOGI; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = LOGI; nonLocalizedLabel = "로지" }
+        })
+        shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        lm.setProviderEnabled("gps", true)
+        ctx.detectPaused = false
+        Store.clearHistory(ctx); Http.forget()
+        made = Robolectric.buildService(CallReaderService::class.java).create(); svc = made.get()
+    }
+    private lateinit var made: org.robolectric.android.controller.ServiceController<CallReaderService>
+
+    @After fun tearDown() {   // 이 시험의 뒤쪽 일이 다음 시험에 섞이지 않게 다 끝내고 닫는다
+        Http.fake = { kakao(it) }
+        until { field<java.util.concurrent.ThreadPoolExecutor>("calc").activeCount == 0 }
+        val find = field<android.os.HandlerThread>("findThread")
+        made.destroy(); find.join(5_000)
+        Http.fake = null; Http.forget(); Store.flush()
+    }
+
+    private fun here(ageMin: Long = 0) = lm.setLastKnownLocation("gps", android.location.Location("gps").apply {
+        latitude = 37.2636; longitude = 127.0286; time = System.currentTimeMillis() - ageMin * 60_000
+    })
+    private fun card(o: String, d: String, fare: String) = listOf("출발지", o, "도착지", d, "요금", fare)
+    private fun <T> field(n: String): T = @Suppress("UNCHECKED_CAST") (svc.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(svc) as T)
+    private fun main() = shadowOf(android.os.Looper.getMainLooper()).idle()
+    private fun lines() = field<List<String>>("timeLines")
+    private fun until(sec: Int = 10, ok: () -> Boolean): Boolean {
+        val end = System.nanoTime() + sec * 1_000_000_000L
+        while (System.nanoTime() < end) { main(); if (ok()) return true; Thread.sleep(5) }
+        return false
+    }
+
+    /** 가짜 카카오: 물어본 이름의 "수원시 영통구 (동)" 한 곳을 준다 */
+    private fun kakao(url: String): Http.Res {
+        val q = URLDecoder.decode(url.substringAfter("query=", ""), "UTF-8")
+        val dong = q.split(" ").firstOrNull { it.endsWith("동") } ?: "매탄동"
+        val at = "\"x\":\"127.0${40 + dong.hashCode().mod(9)}\",\"y\":\"37.26\""
+        return Http.Res(200, when {
+            "directions" in url -> """{"routes":[{"result_code":0,"summary":{"duration":1200,"distance":9000,"fare":{"toll":0}}}]}"""
+            "coord2" in url -> """{"documents":[{"region_type":"B","region_2depth_name":"수원시 영통구","region_3depth_name":"매탄동"}]}"""
+            else -> """{"documents":[{"address_name":"경기 수원시 영통구 $dong","place_name":"$q",$at,"address":{"address_name":"경기 수원시 영통구 $dong","region_3depth_name":"$dong"}}]}"""
+        })
+    }
+
+    /** 앞 콜 주소 찾기가 멈춰 있어도 다음 콜카드는 바로 읽는다 */
+    @Test fun nextCardIsReadWhileLookupHangs() {
+        here()
+        val hang = CountDownLatch(1); val asked = AtomicInteger()
+        Http.fake = { u -> asked.incrementAndGet(); hang.await(20, TimeUnit.SECONDS); kakao(u) }
+        val bg = field<android.os.Handler>("bg")
+        try {
+            bg.post { svc.handleScreen(LOGI, card("매탄동 가나식당", "영통동 다라빌딩", "20,000"), "w") }
+            assertTrue(until { asked.get() > 0 })          // 앞 콜 주소를 묻는 중 (답이 안 옴)
+            val read = CountDownLatch(1)
+            bg.post { svc.handleScreen(LOGI, card("망포동 마바노래방", "신동 사아아파트", "30,000"), "w"); read.countDown() }
+            assertTrue("다음 콜카드가 앞 콜 주소 찾기를 기다림", read.await(3, TimeUnit.SECONDS))
+            assertTrue(Store.current(ctx)!!.originRaw.contains("마바노래방"))
+            assertEquals(2, Store.history(ctx).size)
+            // 말풍선도 새 콜로 떠 있다
+            assertTrue(until(3) { field<CallInfo?>("bubbleCall")?.originRaw?.contains("마바노래방") == true })
+        } finally { hang.countDown() }
+        assertTrue(until { lines().any { "출 → 도 🚗20분" in it } })
+        assertTrue(until { Store.history(ctx).all { it.recvArea.isNotEmpty() } })   // 콜 받은 곳은 뒤에서 채워진다
+    }
+
+    /** 출발지까지 시간은 길찾기를 기다리지 않고 먼저 보여 준다. 길찾기 답이 오면 채운다 */
+    @Test fun firstLineShownBeforeRoute() {
+        here()
+        val route = CountDownLatch(1)
+        Http.fake = { u -> if ("directions" in u) route.await(20, TimeUnit.SECONDS); kakao(u) }
+        field<android.os.Handler>("bg").post { svc.handleScreen(LOGI, card("원천동 가나식당", "이의동 다라빌딩", "20,000"), "w") }
+        try {
+            assertTrue(lines().toString(), until { lines().size == 2 && "분" in lines()[0] && lines()[1] == "출 → 도 …" })
+        } finally { route.countDown() }
+        assertTrue(until { lines().getOrNull(1) == "출 → 도 🚗20분" })
+    }
+
+    /** 내 위치를 새로 잡는 동안(최대 8초) 기다리지 않는다: 도착지까지 시간은 나오고 출발지 줄만 '잡는 중' → 잡히면 채운다 */
+    @Test fun routeShownWhileLocating() {
+        Http.fake = { kakao(it) }
+        field<android.os.Handler>("bg").post { svc.handleScreen(LOGI, card("하동 가나식당", "인계동 다라빌딩", "20,000"), "w") }
+        assertTrue(lines().toString(), until { lines() == listOf("출 - 위치 잡는 중…", "출 → 도 🚗20분") })
+        // 끝내 못 잡으면 '모름'
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(9))
+        assertTrue(lines().toString(), until { lines().firstOrNull() == "출 - 내 위치 모름" })
+    }
+
+    /** 조금 전(5분) 위치가 있으면 그걸로 먼저 보여 준다 */
+    @Test fun oldLocationUsedWhileLocating() {
+        here(5)
+        Http.fake = { kakao(it) }
+        field<android.os.Handler>("bg").post { svc.handleScreen(LOGI, card("우만동 가나식당", "지동 다라빌딩", "20,000"), "w") }
+        assertTrue(lines().toString(), until { lines().size == 2 && lines()[0].startsWith("출 - ") && "분" in lines()[0] && "🚗20분" in lines()[1] })
+    }
+
+    /** 파일 저장이 밀려 있어도 콜 저장은 바로 끝나고, 나중에 파일에도 모두 들어간다 */
+    @Test fun savingDoesNotWaitForFile() {
+        Http.fake = { kakao(it) }
+        val hold = CountDownLatch(1)
+        Store.later { hold.await(20, TimeUnit.SECONDS) }
+        val done = CountDownLatch(1)
+        Thread {
+            repeat(30) { i -> Store.setCurrent(ctx, CallInfo("로지", "매탄동 가게$i", "영통동 집$i", listOf("매탄동 가게$i"), listOf("영통동 집$i"), "2$i,000", pkg = LOGI)) }
+            done.countDown()
+        }.start()
+        try { assertTrue(done.await(5, TimeUnit.SECONDS)) } finally { hold.countDown() }
+        assertEquals(30, Store.history(ctx).size); assertEquals(30, CallPoints.all(ctx).size)
+        reopen()
+        assertEquals(30, Store.history(ctx).size)
+        assertEquals((0 until 30).map { "매탄동 가게$it|영통동 집$it" }.toSet(), CallPoints.all(ctx).map { it.key }.toSet())
+    }
+
+    /** 앱을 껐다 켠 것처럼: 기억한 것을 버리고 파일에서 다시 읽게 */
+    private fun reopen() {
+        Store.flush()
+        Store.javaClass.getDeclaredField("histCache").apply { isAccessible = true }.set(Store, null)
+        CallPoints.javaClass.getDeclaredField("mem").apply { isAccessible = true }.set(CallPoints, null)
+    }
+
+    /** 콜 포인트 파일이 깨져 있으면(들어 있는데 하나도 못 읽음) 직전 파일에서 읽는다 */
+    @Test fun brokenPointsFileFallsBack() {
+        fun add(i: Int) { CallPoints.upsert(ctx, CallInfo("로지", "매탄동 가게$i", "영통동 집$i", listOf("매탄동 가게$i"), listOf("영통동 집$i"), "20,000", pkg = LOGI)); Store.flush() }
+        add(1); add(2); add(3)
+        val f = java.io.File(ctx.filesDir, "callpoints.json")
+        assertEquals(3, org.json.JSONArray(f.readText()).length())
+        reopen(); assertEquals(3, CallPoints.all(ctx).size)
+        f.writeText("[\"(깨짐, Point(…))\"]")
+        reopen(); assertEquals(2, CallPoints.all(ctx).size)
+    }
+
+    /** 새 콜이 들어오는 동안 주소 찾기·꿀콜 표시가 앞 콜을 고쳐도 콜이 빠지지 않는다 */
+    @Test fun nothingLostWhenSavedTogether() {
+        Http.fake = { kakao(it) }
+        val n = 150
+        val calls = (0 until n).map { i -> CallInfo("로지", "매탄동 가게$i", "영통동 집$i", listOf("매탄동 가게$i"), listOf("영통동 집$i"), "20,000", pkg = LOGI, accepted = i % 10 == 0, capturedAt = System.currentTimeMillis() - i * 1000L) }
+        val added = java.util.concurrent.LinkedBlockingQueue<CallInfo>(); val added2 = java.util.concurrent.LinkedBlockingQueue<CallInfo>()
+        val ts = listOf(
+            Thread { calls.forEach { Store.setCurrent(ctx, it); added += it; added2 += it } },
+            Thread { repeat(n) { val c = added.take(); Store.setRecvLoc(ctx, c.key, "매탄동", 37.26, 127.04); Store.setTimesAtCall(ctx, c.key, "도보 1km(약5분)", "약 9분 운행 · 3km") } },
+            Thread { repeat(n) { val c = added2.take(); Store.setHoney(ctx, c.key); Store.updateVia(ctx, c.key, "인계동") } },
+        )
+        ts.forEach { it.start() }; ts.forEach { it.join(60_000) }
+        assertFalse(ts.any { it.isAlive })
+        reopen()
+        val h = Store.history(ctx)
+        assertEquals(n, h.size)
+        assertTrue(h.all { it.recvArea == "매탄동" && it.honey && it.via == "인계동" && it.dInfoAtCall.isNotEmpty() })
+        assertEquals(calls.last().key, Store.current(ctx)!!.key)
+        val t = Store.trips(ctx)
+        assertEquals(n / 10, t.size)
+        assertTrue(t.toString(), t.all { it.recvLat == 37.26 })   // 자동운행기록에도 콜 받은 곳
+    }
+
+    /** 같은 것을 동시에 물으면 한 번만 묻는다. 오류는 기억하지 않는다 */
+    @Test fun sameQuestionAskedOnce() {
+        val n = AtomicInteger()
+        Http.fake = { n.incrementAndGet(); Thread.sleep(150); Http.Res(200, "답") }
+        val got = java.util.Collections.synchronizedList(ArrayList<String>())
+        val ts = (1..6).map { Thread { got += Http.get("http://x/a", "k").body } }
+        ts.forEach { it.start() }; ts.forEach { it.join(5000) }
+        assertEquals(List(6) { "답" }, got.toList()); assertEquals(1, n.get())
+        Http.get("http://x/a", "k"); assertEquals(1, n.get())
+        Http.get("http://x/a", "다른 키"); assertEquals(2, n.get())
+        n.set(0); Http.fake = { if (n.incrementAndGet() == 1) Http.Res(500, "") else Http.Res(200, "됨") }
+        assertEquals(500, Http.get("http://x/b", "k").code); assertEquals("됨", Http.get("http://x/b", "k").body)
+        n.set(0); Http.fake = { if (n.incrementAndGet() == 1) throw java.io.IOException("끊김") else Http.Res(200, "됨") }
+        assertTrue(runCatching { Http.get("http://x/c", "k") }.exceptionOrNull() is java.io.IOException)
+        assertEquals("됨", Http.get("http://x/c", "k").body)
+    }
+}

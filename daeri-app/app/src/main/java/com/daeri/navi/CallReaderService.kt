@@ -125,15 +125,30 @@ class CallReaderService : AccessibilityService() {
             "com.samsung.android.honeyboard", "com.google.android.inputmethod.korean",
             "com.google.android.inputmethod.latin", "com.samsung.android.app.aodservice",
         )
+        private val SKIP_WINDOWS = setOf(
+            android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD,
+            android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.accessibility.AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
+        )
     }
 
     private val handler = Handler(Looper.getMainLooper())
     // 화면 읽기는 뒤쪽 전용 스레드에서 (콜단지·대리앱 화면이 버벅이지 않게)
     private val scanThread = android.os.HandlerThread("daeri-scan").apply { start() }
     private val bg = Handler(scanThread.looper)
-    /** 말풍선 시간 계산 전용 (화면 읽기·주소 찾기 줄 뒤에서 기다리지 않게 따로) */
-    private val calcThread = android.os.HandlerThread("daeri-bubble").apply { start() }
-    private val calc = Handler(calcThread.looper)
+    /**
+     * 읽은 콜의 주소·동네 이름을 인터넷으로 찾아 저장하는 줄. 화면 읽기(bg)와 반드시 따로 —
+     * 같은 줄에 있으면 앞 콜 주소를 찾는 몇 초 동안 다음 콜카드를 못 읽는다 (기사님: 콜 읽는 시간이 너무 느려)
+     */
+    private val findThread = android.os.HandlerThread("daeri-find").apply { start() }
+    private val find = Handler(findThread.looper)
+    /** 말풍선 시간 계산 전용. 여러 줄이라 앞 콜 계산이 안 끝나도 새 콜은 바로 시작하고, 출발지·도착지를 동시에 찾는다 */
+    private val calc = java.util.concurrent.ThreadPoolExecutor(0, Int.MAX_VALUE, 20L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.SynchronousQueue<Runnable>()) { r ->
+        Thread(r, "daeri-bubble").apply { isDaemon = true }
+    }
+    /** 이번 읽기를 부른 화면 변화가 일어난 때 (콜카드가 뜨고 읽을 때까지 걸린 시간을 읽기 기록에 남기려고) */
+    @Volatile private var seenAt = 0L
+    private var scanFrom = 0L
     @Volatile private var pendingAt = 0L
     /**
      * 이벤트로 읽을 때는 바뀐 창만 읽는다 (분할 화면: 한쪽 앱의 1초마다 바뀌는 '남은시간' 때문에 양쪽 창을 매번 통째로 읽느라
@@ -143,6 +158,7 @@ class CallReaderService : AccessibilityService() {
     @Volatile private var dirtyAll = true
     private val scanTask = Runnable {
         pendingAt = 0L
+        scanFrom = seenAt; seenAt = 0L
         val only: Set<Int>? = if (dirtyAll) null else HashSet(dirtyWins)
         dirtyAll = false; dirtyWins.clear()
         scan(only)
@@ -156,7 +172,7 @@ class CallReaderService : AccessibilityService() {
     @Volatile private var polling = false
     private val pollTask = object : Runnable {
         override fun run() {
-            if (!detectPaused) { polling = true; runCatching { scan() }; polling = false }
+            if (!detectPaused) { polling = true; scanFrom = android.os.SystemClock.uptimeMillis(); runCatching { scan() }; polling = false }
             bg.postDelayed(this, POLL_MS)
         }
     }
@@ -165,13 +181,15 @@ class CallReaderService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         bg.removeCallbacks(pollTask); bg.postDelayed(pollTask, POLL_MS)
+        // 저장해 둔 콜을 미리 읽어 둔다 (첫 콜카드가 파일 읽기를 기다리지 않게)
+        Store.later { Store.history(this); CallPoints.all(this) }
         // 앱을 다시 켰을 때 지난 콜로 빈 '출/도' 말풍선을 띄우지 않는다 (새 콜이 오면 뜸)
     }
 
     override fun onDestroy() {
         hideBubble()
         bg.removeCallbacks(pollTask)
-        scanThread.quitSafely(); calcThread.quitSafely()
+        scanThread.quitSafely(); findThread.quitSafely(); calc.shutdown()
         instance = null
         super.onDestroy()
     }
@@ -183,10 +201,12 @@ class CallReaderService : AccessibilityService() {
         val type = event.eventType
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val pkg = event.packageName?.toString()
-        // '대리 앱 볼 때만' 모드: 화면에 떠 있는 앱 창이 바뀌면 말풍선 보이기/숨기기
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            updateForeground()
-        }
+        readFor(event, type, pkg)
+        // '대리 앱 볼 때만' 모드: 화면에 떠 있는 앱 창이 바뀌면 말풍선 보이기/숨기기 (콜카드 읽기를 먼저 맡긴 다음에)
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) updateForeground()
+    }
+
+    private fun readFor(event: AccessibilityEvent, type: Int, pkg: String?) {
         if (pkg != null && (pkg == packageName || pkg in IGNORE_PKGS || !isCallApp(pkg))) return
         // 기사님이 대리 앱에서 [수락]/[즉시배차]를 누르면 → 지금 콜을 자동운행기록에
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
@@ -202,6 +222,7 @@ class CallReaderService : AccessibilityService() {
             schedule(450L)
             return
         }
+        if (seenAt == 0L) seenAt = event.eventTime
         // 대리 앱이 알림으로만 콜을 알려줄 때 (화면이 홈이어도)
         if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             if (pkg != null) readNotification(event, pkg)
@@ -344,7 +365,8 @@ class CallReaderService : AccessibilityService() {
         // 지금 화면 + 다른 앱 위에 떠 있는 팝업 창까지 모두 읽는다
         val roots = LinkedHashMap<Int, AccessibilityNodeInfo>()
         runCatching { rootInActiveWindow?.let { roots[it.windowId] = it } }
-        runCatching { windows.forEach { w -> w.root?.let { r -> roots.putIfAbsent(r.windowId, r) } } }
+        // 안 읽을 창(바뀌지 않은 창·키보드·콜단지 말풍선·분할선)은 내용을 가져오지도 않는다 (창마다 시간이 걸림)
+        runCatching { windows.forEach { w -> if (w.id !in roots && (only == null || w.id in only) && w.type !in SKIP_WINDOWS) w.root?.let { r -> roots.putIfAbsent(r.windowId, r) } } }
         for (root in roots.values) {
             if (only != null && root.windowId !in only) continue
             val pkg = root.packageName?.toString().orEmpty()
@@ -428,7 +450,7 @@ class CallReaderService : AccessibilityService() {
             // 같은 창에 숫자만 바뀐 같은 화면이면 읽기 기록 파일을 다시 열지 않는다 (분할 화면에서 매번 열고 저장하느라 느려지던 것)
             val dump = texts + screenImages.map { if ('#' in it) "〔칸〕 $it" else "〔그림〕 $it" }
             val shape = dump.joinToString("\n").replace(Regex("""\d+"""), "#")
-            if (lastDumpShape.put(win, shape) != shape) Store.addDump(this, appName(pkg), dump)
+            if (lastDumpShape.put(win, shape) != shape) Store.later { Store.addDump(this, appName(pkg), dump) }
             screenImages = emptyList()
             // "취소 되었습니다", "오더거부 성공" → 방금 자동배차로 넣은 기록 빼기
             val n = joined.replace(Regex("""\s+"""), "")
@@ -530,10 +552,11 @@ class CallReaderService : AccessibilityService() {
                 status("↩ 배정 완료 화면을 읽어 보니 다른 콜이라 짐작으로 넣은 기록을 뺐어요: ${cur.originDisplay}")
             }
             Store.setCurrent(this, call)
-            saveRecvLoc(call)
-            status("✅ ${appName(pkg)} 콜 읽음: ${call.originDisplay} → ${call.destDisplay}")
             if (bubbleFor(pkg)) handler.post { showBubble(); pulse(); expandedUntil = System.currentTimeMillis() + 10_000; bubbleEta(call); keepBubble() }
             else honeyOnly(call)
+            saveRecvLoc(call)
+            val took = if (scanFrom > 0) android.os.SystemClock.uptimeMillis() - scanFrom else 0
+            status("✅ ${appName(pkg)} 콜 읽음: ${call.originDisplay} → ${call.destDisplay}" + if (took in 1..60_000) " (${sec1(took)}초)" else "")
             return true
         }
     }
@@ -543,7 +566,7 @@ class CallReaderService : AccessibilityService() {
 
     private fun saveRecvLoc(call: CallInfo) {
         // 콜 상세를 열면 바로 핀이 찍히도록 출발·도착 위치를 미리 찾아 둔다 (찾은 위치는 저장됨)
-        bg.post {
+        find.post {
             val o0 = runCatching { Geo.resolvePair(this, call.originQueries, call.destQueries, Loc.lastPt(this), call.directMin, allowArea = false).first }.getOrNull()
             // 로지 "탑동434-1/톨포>도이치오토월드>" 처럼 안내 글 없이 '>' 로만 붙은 곳: 출발지에서 500m 넘게 떨어져 있으면 경유지
             if (call.via.isEmpty() && o0 != null) runCatching {
@@ -561,7 +584,7 @@ class CallReaderService : AccessibilityService() {
         }
         Loc.current(this) { here ->
             if (here == null) return@current
-            bg.post {
+            find.post {
                 val area = runCatching { Geo.areaName(this, here.lat, here.lng) }.getOrDefault("")
                 Store.setRecvLoc(this, call.key, area, here.lat, here.lng)
                 // 콜 포인트: 받은 곳 + 출발지(손님 위치) 동네
@@ -652,15 +675,45 @@ class CallReaderService : AccessibilityService() {
         if (expandedUntil > System.currentTimeMillis()) {
             handler.postDelayed({ renderBubble() }, expandedUntil - System.currentTimeMillis() + 50)
         }
-        // 콜카드에 도보 시간이 있으면 내 위치를 기다릴 필요가 없다 (위치 잡는 데 몇 초 걸릴 수 있음)
-        val start: ((Geo.Pt?) -> Unit) -> Unit = { f -> if (call.walkMin > 0) f(Loc.lastPt(this)) else Loc.current(this) { f(it) } }
-        start { here ->
-            calc.post {
+        linesDone = false
+        val asked = android.os.SystemClock.uptimeMillis()
+        // 콜카드에 도보 시간이 있으면 내 위치를 기다릴 필요가 없다
+        if (call.walkMin > 0) { calcLines(call, Loc.lastPt(this), asked); return }
+        // 위치를 새로 잡는 데 몇 초 걸릴 수 있다 (최대 8초) → 기다리지 말고 조금 전 위치로 먼저 보여 주고, 새 위치가 다르면 고친다
+        var waiting = true; var first: Geo.Pt? = null; var early = false
+        Loc.current(this) { here ->
+            waiting = false
+            val moved = here != null && first?.let { Route.straightKm(it, here) > 0.15 } != false
+            if (!early || moved || first == null) calcLines(call, here, asked)
+        }
+        if (waiting) { early = true; first = Loc.lastPt(this, 10); calcLines(call, first, asked, waitLoc = first == null) }
+    }
+
+    /** 말풍선 계산 번호: 늦게 끝난 옛 계산이 새 계산 글자를 덮지 않게 */
+    private var calcNo = 0
+    private var shownNo = 0
+    /** 지금 콜의 시간이 다 채워졌는지 (먼저 나온 줄만 보여 주는 중이면 false) */
+    private var linesDone = false
+
+    /** 말풍선 글자 계산 (뒤에서). 출발지까지 시간이 먼저 나오면 그 줄부터 보여 준다. waitLoc = 내 위치를 잡는 중 */
+    private fun calcLines(call: CallInfo, here: Geo.Pt?, asked: Long, waitLoc: Boolean = false) {
+        val no = ++calcNo
+        fun show(lines: List<String>, red: Boolean?, last: Boolean) = handler.post {
+            if (no < shownNo || bubbleCall?.key != call.key || Store.current(this)?.key != call.key || (!last && linesDone)) return@post
+            shownNo = no; timeLines = lines; if (red != null) bubbleRed = red; if (last) linesDone = true
+            renderBubble()
+        }
+        // 접근성을 끄는 순간이면 계산 줄이 닫혀 있다 → 그냥 그만둔다
+        runCatching { calc.execute {
+            runCatching {
                 val lines = ArrayList<String>()
                 val saved = (Store.current(this)?.takeIf { it.key == call.key } ?: Store.history(this).firstOrNull { it.key == call.key })
                 // 콜 받은 자리(대기위치)를 알면 거기서, 모르면 지금 위치에서
                 val from = if (saved != null && saved.recvLat != 0.0) Geo.Pt(saved.recvLat, saved.recvLng, "", "") else here
                 val savedDriveSec = Route.atCallMin(saved?.dInfoAtCall) * 60
+                val byCard = call.driveMin > 0 && !call.isTakson   // 운행 시간이 콜카드에 있어 길찾기가 필요 없음
+                // 도착지는 출발지를 찾는 동안 같이 찾아 둔다
+                val dest = if (byCard || call.directMin > 0) null else java.util.concurrent.FutureTask { Geo.resolve(this, call.destQueries, allowArea = true) }.also { calc.execute(it) }
                 // 1줄: 출발지까지 — 콜카드에 "도보 1.0km / 약 16분"이 있으면 그대로
                 val o = if (call.walkMin > 0) null else if (call.directMin > 0) Geo.resolvePair(this, call.originQueries, call.destQueries, from, call.directMin).first else Geo.resolve(this, call.originQueries, allowArea = true)
                 when {
@@ -675,6 +728,7 @@ class CallReaderService : AccessibilityService() {
                         lines += "출 - " + (if (t.walk) "🚶${min}분" else "🚌약${min}분") + if (o.label.endsWith("(대략)")) "(대략)" else ""
                     }
                     o == null -> lines += "출 - 위치 못 찾음"
+                    waitLoc -> lines += "출 - 위치 잡는 중…"
                     else -> lines += "출 - 내 위치 모름"
                 }
                 // 경유지가 있으면 둘째 줄에 크게 (로지는 출발지 칸에 '>'로 붙어 있어 보기 어려움)
@@ -684,13 +738,14 @@ class CallReaderService : AccessibilityService() {
                     lines += "🗓 예약 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA).format(java.util.Date(at))
                 }
                 // 2줄: 출발→도착 — 콜카드에 "약 18분 운행"이 있으면 그대로
+                if (!byCard) show(lines + "출 → 도 …", null, last = false)
                 var route: Route.Info? = null
                 // 예약 콜이면 예약 시각의 예상 교통으로
                 val resvAt = CallParser.reservedAt(call.notes, call.capturedAt)
-                if (call.driveMin > 0 && !call.isTakson) lines += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
+                if (byCard) lines += "출 → 도 🚗${shortDur(call.driveMin * 60)}"
                 else {
                     val o2 = o ?: Geo.resolve(this, call.originQueries, allowArea = true)
-                    val d = Geo.resolve(this, call.destQueries, allowArea = true)
+                    val d = dest?.get() ?: Geo.resolve(this, call.destQueries, allowArea = true)
                     // 경유지가 있으면 경유지를 거쳐서 (로지 '경유지가 있는 오더')
                     route = if (o2 != null && d != null) Route.driveVia(this, o2, Route.resolveVias(this, call.via), d, resvAt, call.roundTrip) else null
                     val sec = if (call.driveMin > 0) call.driveMin * 60 else if (savedDriveSec > 0) savedDriveSec else route?.sec ?: 0
@@ -725,12 +780,14 @@ class CallReaderService : AccessibilityService() {
                     }
                 }
                 if (lines.any { "못 찾음" in it }) status("📍 위치 못 찾음 (출발 ${call.originQueries.firstOrNull()} / 도착 ${call.destQueries.firstOrNull()}) ${Geo.lastError}")
-                handler.post {
-                    if (Store.current(this)?.key == call.key) { timeLines = lines; bubbleRed = red; renderBubble() }
-                }
-            }
-        }
+                show(lines, red, last = true)
+                val took = android.os.SystemClock.uptimeMillis() - asked
+                if (took >= 2_000) status("⏱ 말풍선 시간 계산에 ${sec1(took)}초 걸림: ${call.originDisplay}")
+            }.onFailure { status("⚠️ 말풍선 계산 오류: ${it.javaClass.simpleName} ${it.message.orEmpty().take(80)}") }
+        } }
     }
+
+    private fun sec1(ms: Long) = String.format(java.util.Locale.KOREA, "%.1f", ms / 1000.0)
 
     /** 대리 꿀콜 판단 + 저장. 분당 순익 = (요금 − 수수료) ÷ 운행 분 (카카오·T맵은 수수료 0) */
     private fun daeriHoney(call: CallInfo, sec: Int): Boolean {
@@ -747,7 +804,8 @@ class CallReaderService : AccessibilityService() {
 
     /** 말풍선을 안 띄우는 콜(카카오 말풍선 끔)도 꿀콜 표시는 계산한다 */
     private fun honeyOnly(call: CallInfo) {
-        bg.post {
+        // 콜카드에 운행 시간이 있으면 바로, 없으면 주소를 인터넷으로 찾아야 하니 화면 읽기와 다른 줄에서
+        (if (call.driveMin > 0) bg else find).post {
             runCatching {
                 if (call.isTakson) return@runCatching   // 탁송은 톨비 계산이 필요 — 말풍선을 띄울 때만
                 var sec = call.driveMin * 60
