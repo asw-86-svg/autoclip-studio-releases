@@ -100,8 +100,10 @@ class DemandTest {
         val l = listOf(pt("수원시 가동", at(4, 23)), pt("수원시 가동", at(5, 1)), pt("수원시 가동", at(5, 14)))
         assertEquals(2, Demand.of(l, false, week = Demand.Week.FRI).total)
         assertEquals(1, Demand.of(l, false, week = Demand.Week.SAT).total)
-        assertEquals(2, Demand.of(l, false, slot = Demand.Slot.NIGHT).total)
-        assertEquals(1, Demand.of(l, false, slot = Demand.Slot.DAY).total)
+        // 두 시간 단위 (기사님: "두시간 단위로 했으면 좋겠어"): 하루가 빠짐없이 겹치지 않게 나뉜다
+        assertEquals(listOf(1, 1, 1, 0), listOf(Demand.Slot.H22, Demand.Slot.H0, Demand.Slot.H14, Demand.Slot.H20).map { Demand.of(l, false, slot = it).total })
+        assertEquals(listOf("하루 전체", "6~8시", "8~10시"), Demand.Slot.values().take(3).map { it.label }); assertEquals("22~24시", Demand.Slot.H22.label); assertEquals("0~2시", Demand.Slot.H0.label)
+        (0..23).forEach { h -> assertEquals(1, Demand.Slot.values().count { it != Demand.Slot.ALL && it.has(h) }) }
         assertEquals("22~24시", Demand.peak(listOf(22, 22, 23, 23, 23, 9)))
         assertEquals("", Demand.peak(listOf(22, 23)))
     }
@@ -254,36 +256,37 @@ class DemandTest {
     /** 들어가면 지금 요일·시간이 골라져 있다 (기사님: "현재 요일 시간 맞춰서"). 새벽은 전날 요일로 */
     @Test fun slotAndWeekFollowNow() {
         fun now(d: Int, h: Int) { Demand.clock = { at(d, h, 30) } }
-        now(26, 17); assertEquals(Demand.Slot.DAY to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
-        now(26, 18); assertEquals(Demand.Slot.EVE, Demand.nowSlot())
-        now(27, 1); assertEquals(Demand.Slot.NIGHT to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))   // 토요일 밤 1시 반
-        now(27, 3); assertEquals(Demand.Slot.DAWN to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
-        now(27, 7); assertEquals(Demand.Slot.DAY to Demand.Week.SUN, Demand.nowSlot() to Demand.nowWeek(6))
-        now(23, 22); assertEquals(Demand.Slot.NIGHT to Demand.Week.MON_THU, Demand.nowSlot() to Demand.nowWeek(6))
+        now(26, 17); assertEquals(Demand.Slot.H16 to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
+        now(26, 18); assertEquals(Demand.Slot.H18, Demand.nowSlot()); now(26, 19); assertEquals(Demand.Slot.H18, Demand.nowSlot()); now(26, 20); assertEquals("20~22시", Demand.nowSlot().label)
+        (0..23).forEach { h -> now(26, h); assertTrue(Demand.nowSlot().has(h)) }
+        now(27, 1); assertEquals(Demand.Slot.H0 to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))   // 토요일 밤 1시 반
+        now(27, 3); assertEquals(Demand.Slot.H2 to Demand.Week.SAT, Demand.nowSlot() to Demand.nowWeek(6))
+        now(27, 7); assertEquals(Demand.Slot.H6 to Demand.Week.SUN, Demand.nowSlot() to Demand.nowWeek(6))
+        now(23, 22); assertEquals(Demand.Slot.H22 to Demand.Week.MON_THU, Demand.nowSlot() to Demand.nowWeek(6))
         // 화면: 고른 칸에 그대로 나온다
         val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true, times = 8).second)
-        assertTrue("$t", t.any { it.startsWith("밤 22~02시") } && t.any { it.startsWith("월~목") } && t.none { "매긴 등급이에요" in it })
+        assertTrue("$t", t.any { it.startsWith("22~24시") } && t.any { it.startsWith("월~목") } && t.none { "매긴 등급이에요" in it })
     }
     /** 콜이 모자라면 더 넓은 기록으로 등급을 매기되, 버튼은 지금 요일·시간 그대로 (기사님: "이건 왜 안바껴?") */
     @Test fun autoWidensWhenFewCalls() {
         val dongs = listOf("가나동", "다라동", "마바동", "사아동", "자차동")
         fun calls(days: List<Int>, h: Int) = dongs.flatMap { d -> days.flatMap { day -> List(2) { pt("수원시 x동", at(day, h, it * 20), wait = "수원시 $d") } } }
-        fun auto(l: List<CallPoints.Point>) = Demand.best(l, false, Demand.Slot.EVE, Demand.Week.SAT, 6, 0.0) { true }.let { it.slot to it.week }   // 토요일 저녁
-        assertEquals(Demand.Slot.EVE to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 19)))
-        assertEquals(Demand.Slot.EVE to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 19)))
+        fun auto(l: List<CallPoints.Point>) = Demand.best(l, false, Demand.Slot.H18, Demand.Week.SAT, 6, 0.0) { true }.let { it.slot to it.week }   // 토요일 저녁
+        assertEquals(Demand.Slot.H18 to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 19)))
+        assertEquals(Demand.Slot.H18 to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 19)))
         assertEquals(Demand.Slot.ALL to Demand.Week.SAT, auto(calls(listOf(5, 12, 19), 23) + calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(calls(listOf(7, 8, 9), 23)))
         assertEquals(Demand.Slot.ALL to Demand.Week.ALL, auto(emptyList()))
         // 토요일 저녁 콜이 충분한 동네는 모자란 동네와 섞여 있어도 그 콜로 매긴다 (기사님 화면: 50콜이나 있는데 모든 요일로 매김)
         val sat = List(9) { pt("수원시 x동", at(listOf(5, 12, 19)[it / 3], 19, it % 3 * 10), 30000, wait = "수원시 가나동") }   // 3시간 9콜 × 3만원
-        val r = Demand.best(calls(listOf(7, 8, 9), 19) + sat, false, Demand.Slot.EVE, Demand.Week.SAT, 6, 0.0) { true }.r
+        val r = Demand.best(calls(listOf(7, 8, 9), 19) + sat, false, Demand.Slot.H18, Demand.Week.SAT, 6, 0.0) { true }.r
         assertEquals("가나동", r.graded[0].short); assertEquals('S', r.graded[0].grade); assertEquals(9, r.graded[0].n); assertEquals(3.0, r.graded[0].perHour, 1e-9)
         assertEquals(listOf(true, false, false, false, false), r.graded.map { it.own })
         // 화면에도 한 줄로
         Demand.clock = { at(26, 10) }   // 토요일 낮: 대리 콜이 거의 없다
         val t = texts(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", ""), auto = true).second)
-        assertTrue("$t", t.any { it.startsWith("낮 06~18시") } && t.any { it.startsWith("토요일  ") } && t.none { it.startsWith("하루 전체") || it.startsWith("모든 요일  ") })
-        assertTrue("$t", t.any { it.startsWith("토요일 낮 콜이 모자라서 모든 요일·시간으로 매긴 등급") })
+        assertTrue("$t", t.any { it.startsWith("10~12시") } && t.any { it.startsWith("토요일  ") } && t.none { it.startsWith("하루 전체") || it.startsWith("모든 요일  ") })
+        assertTrue("$t", t.any { it.startsWith("콜이 모자라서 모든 요일·시간으로 매긴 등급") })
     }
     /** 반경 안에 등급 난 곳이 없으면 가장 가까운 세 곳, 내 위치를 모르면 전체 */
     @Test fun nothingNearShowsClosest() {

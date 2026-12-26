@@ -3045,9 +3045,12 @@ class MainActivity : Activity() {
             // 고른 요일·시간의 콜이 모자란 동네는 더 넓은 기록으로 등급을 매긴다 → 무엇으로 매겼는지 알려준다
             val wider = graded.count { !it.own }
             if (wider > 0) {
-                val used = when { best.slot != Demand.Slot.ALL -> "모든 요일 ${Demand.whenText(best.slot, best.week)}으로"; best.week != Demand.Week.ALL -> "${best.week.label} 하루 전체로"; else -> "모든 요일·시간으로" }
-                val now = Demand.whenText(demandSlot, demandWeek)
-                body.addView(text(if (wider == graded.size) "$now 콜이 모자라서 $used 매긴 등급이에요." else "$now 콜이 모자란 ${wider}곳은 $used 매겼어요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+                val (what, used) = when {
+                    best.slot != demandSlot && best.week != demandWeek -> "" to "모든 요일·시간으로"
+                    best.slot != demandSlot -> "${demandSlot.label} " to "하루 전체로"
+                    else -> "${demandWeek.label} " to "모든 요일로"
+                }
+                body.addView(text(what + if (wider == graded.size) "콜이 모자라서 $used 매긴 등급이에요." else "콜이 모자란 ${wider}곳은 $used 매겼어요.", 13f, 0xFFF5A623.toInt()).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
             }
             // 반경 안에 등급 난 곳이 없으면 가장 가까운 곳 셋을 대신 보여준다
             val none = graded.isEmpty() && r.graded.isNotEmpty()

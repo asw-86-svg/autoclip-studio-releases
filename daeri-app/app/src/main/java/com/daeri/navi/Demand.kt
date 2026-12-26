@@ -17,10 +17,11 @@ import kotlin.math.ceil
  *  - 탁송: 어느 동네에서 탁송이 많이 나오나 (출발지)
  */
 object Demand {
-    /** 시간대: 시작 시각(포함) ~ 끝 시각(미포함), 자정을 넘길 수 있음 */
-    enum class Slot(val label: String, val from: Int, val to: Int) {
-        ALL("하루 전체", 0, 24), DAY("낮 06~18시", 6, 18), EVE("저녁 18~22시", 18, 22), NIGHT("밤 22~02시", 22, 2), DAWN("새벽 02~06시", 2, 6);
-        fun has(h: Int) = this == ALL || if (from < to) h in from until to else h >= from || h < to
+    /** 두 시간 단위 (기사님: "두시간 단위로 했으면 좋겠어"). 하루가 시작하는 아침 6시부터 */
+    enum class Slot(val from: Int) {
+        ALL(-1), H6(6), H8(8), H10(10), H12(12), H14(14), H16(16), H18(18), H20(20), H22(22), H0(0), H2(2), H4(4);
+        val label: String get() = if (this == ALL) "하루 전체" else "$from~${from + 2}시"
+        fun has(h: Int) = this == ALL || h == from || h == from + 1
     }
     /** 요일 (자정 넘긴 새벽은 전날로 — 하루가 바뀌는 시각 기준) */
     enum class Week(val label: String, val days: Set<Int>) {
@@ -63,9 +64,6 @@ object Demand {
         val l = wide.graded.map { a -> mine[a.name]?.let { m -> m.copy(grade = gradeAt(wide.graded.count { it.name != a.name && score(it) > score(m) }, k), fit = a.fit) } ?: a.copy(own = false) }
         return wide.copy(graded = if (mine.isEmpty()) l else l.sortedWith(compareBy<Area> { "SABC".indexOf(it.grade ?: 'C') }.thenByDescending { score(it) }), few = wide.few.map { it.copy(own = false) })
     }
-
-    /** "토요일 낮", "낮", "토요일", "모든 요일·시간" */
-    fun whenText(slot: Slot, week: Week): String = listOfNotNull(week.takeIf { it != Week.ALL }?.label, slot.takeIf { it != Slot.ALL }?.label?.substringBefore(" ")).joinToString(" ").ifEmpty { "모든 요일·시간" }
 
     /** @param grade 'S','A','B','C' 또는 자료가 모자라면 null  @param perHour 대리: 그 동네에 있던 한 시간에 갈 만한 콜 몇 번  @param km 대리: 손님까지 보통 몇 km (모르면 0)  @param own 고른 요일·시간의 콜로 매긴 등급인지 (false = 더 넓은 기록으로) */
     data class Area(val name: String, val lat: Double, val lng: Double, val n: Int, val avg: Int, val perHour: Double, val peak: String, val grade: Char?, val fit: Boolean = false, val km: Double = 0.0, val own: Boolean = true) {
@@ -128,7 +126,7 @@ object Demand {
             val f = l.filter { it.fare > 0 }.map { it.fare }
             val hours = stay[name] ?: 1
             val far = if (wait) l.mapNotNull(::km) else emptyList()
-            Triple(Area(name, at.first, at.second, l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, peak(l.map { hour(it.at) }), null, km = if (far.isEmpty()) 0.0 else mid(far)), hours, l)
+            Triple(Area(name, at.first, at.second, l.size, if (f.isEmpty()) 0 else f.sum() / f.size, l.size.toDouble() / hours, if (slot == Slot.ALL) peak(l.map { hour(it.at) }) else "", null, km = if (far.isEmpty()) 0.0 else mid(far)), hours, l)
         }
         fun score(a: Area) = (if (wait) a.perHour else a.n.toDouble()) * (if (a.avg > 0) a.avg else mean).coerceAtLeast(1)
         val (enough, few) = areas.partition { (a, h, _) -> if (wait) a.n >= MIN_WAIT_CALLS && h >= MIN_WAIT_HOURS else a.n >= MIN_CALLS }
