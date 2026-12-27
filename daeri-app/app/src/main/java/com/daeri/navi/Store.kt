@@ -123,7 +123,7 @@ object Store {
 
     // ---------------- 운행일지 ----------------
     /**
-     * 운행일지 한 건. 수입 = 요금 + 경유비 + 팁, 지출 = 수수료 + 보험료 + 톨비(transport 칸)
+     * 운행일지 한 건. 수입 = 요금 + 경유비 + 팁, 지출 = 수수료 + 보험료 + 톨비(transport 칸) + 교통비(ride 칸) + 원천징수
      */
     data class Trip(
         val id: Long, val time: Long,
@@ -154,6 +154,8 @@ object Store {
         val startAt: Long = 0L, val endAt: Long = 0L,
         /** 카카오 법인 콜 (표시만) */
         val corp: Boolean = false,
+        /** 이 콜 때문에 쓴 교통비 (손님에게 가는 택시·킥보드 등). 홈의 '오늘 교통비'(하루 단위)와는 따로 */
+        val ride: Int = 0,
     ) {
         /** 실제 운행 시간(분). 시작·종료를 둘 다 알 때만, 아니면 0 */
         val driveMin get() = if (startAt > 0 && endAt > startAt) ((endAt - startAt + 30_000) / 60_000).toInt() else 0
@@ -161,7 +163,7 @@ object Store {
         val pickupMin get() = if (startAt > time) (startAt / 60_000 - time / 60_000).toInt() else 0
         val isTakson get() = kind == "탁송"
         val income get() = fare + viaFee + tip
-        val expense get() = commission + insurance + transport + tax
+        val expense get() = commission + insurance + transport + ride + tax
         val net get() = income - expense
         val title get() = listOf(origin, dest).filter { it.isNotBlank() }.joinToString(" → ")
     }
@@ -188,7 +190,7 @@ object Store {
                     o.optBoolean("ok", true), o.optString("pkg"), o.optString("kind"),
                     o.optString("recvArea"), o.optDouble("recvLat", 0.0), o.optDouble("recvLng", 0.0),
                     o.optString("solo"), o.optBoolean("rec"), o.optBoolean("partner"), o.optBoolean("home"), o.optBoolean("tcall"), o.optInt("tax"),
-                    o.optLong("startAt"), o.optLong("endAt"), o.optBoolean("corp"),
+                    o.optLong("startAt"), o.optLong("endAt"), o.optBoolean("corp"), o.optInt("ride"),
                 ) else {
                     // 예전 형식(수입/지출/제목)에서 옮기기
                     val title = o.optString("title")
@@ -213,6 +215,7 @@ object Store {
         if (t.corp) put("corp", true)
         if (t.homeCall) put("home", true)
         if (t.tax > 0) put("tax", t.tax)
+        if (t.ride > 0) put("ride", t.ride)
         if (t.startAt > 0) put("startAt", t.startAt)
         if (t.endAt > 0) put("endAt", t.endAt)
         if (t.recvArea.isNotEmpty() || t.recvLat != 0.0) { put("recvArea", t.recvArea); put("recvLat", t.recvLat); put("recvLng", t.recvLng) }

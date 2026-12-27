@@ -348,4 +348,66 @@ class SummaryTest {
         assertEquals(2_477, dayShare(76_800, 1, 31)); assertEquals(2_490, dayShare(76_800, 31, 31)); assertEquals(2_560, dayShare(76_800, 30, 30))
         assertEquals(0, dayShare(0, 3, 30))
     }
+
+    // ---- 콜마다 교통비 (기사님: 일지 수정 화면 "여기에 교통비 넣어줘") ----
+
+    private fun editTrip(id: Long, name: String): MainActivity {
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "edit").putExtra("trip", id)).setup().get()
+        lay(act, name); return act
+    }
+    private fun lay(act: MainActivity, name: String? = null, w: Int = 968, h: Int = 2155) {
+        val v = act.window.decorView
+        repeat(2) {
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+            all(v).filterIsInstance<android.widget.ScrollView>().forEach { it.scrollTo(0, it.getChildAt(0).height) }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        if (name != null && System.getenv("SCREENSHOTS") == "1") {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(Canvas(bmp))
+            File("build/screens").apply { mkdirs() }.let { File(it, "$name.png") }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+    /** 이름이 [label] 인 줄의 칸과 버튼들 */
+    private fun line(act: MainActivity, label: String): List<TextView> {
+        val l = all(act.window.decorView).filterIsInstance<TextView>().single { it.text.toString() == label }
+        return all(l.parent as View).filterIsInstance<TextView>().filter { it !== l }
+    }
+    private fun totals(act: MainActivity) = all(act.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.let { t -> t.drop(t.indexOf("정산") + 1).take(6) }
+    private fun tap(act: MainActivity, s: String) = all(act.window.decorView).filterIsInstance<TextView>().last { it.text.toString() == s }.performClick()
+
+    @Test @Config(qualifiers = "w369dp-h821dp-420dpi") fun rideCostPerCall() {
+        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 0; ctx.dayFixed = 0 }
+        val now = System.currentTimeMillis()
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = now, origin = "본오동 가나식당", dest = "수원시 인계동 다라아파트", program = "카카오대리", fare = 32_800, kind = "대리", recvArea = "안산시 상록구 본오동", corp = true, startAt = now, endAt = now + 30 * 60_000))
+        Store.upsertTrip(ctx, Store.Trip(id = 2L, time = now - 1000, origin = "매탄동", dest = "우만동", program = "카카오대리", fare = 20_000, kind = "대리"))
+        // 교통비 칸은 톨비 바로 아래, 처음에는 비어 있다
+        var act = editTrip(1L, "edit_ride_before")
+        val labels = all(act.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
+        assertEquals(listOf("수수료", "보험료", "톨비", "교통비", "원천징수"), labels.filter { it in setOf("수수료", "보험료", "톨비", "교통비", "원천징수") })
+        assertEquals(listOf("수입", "32,800", "지출", "0", "순익", "32,800"), totals(act))
+        // 누를 때마다 더해지고 정산에 바로 반영
+        line(act, "교통비").single { it.text.toString() == "+5000" }.performClick(); line(act, "교통비").single { it.text.toString() == "+1000" }.performClick()
+        assertEquals("6000", line(act, "교통비").first().text.toString())
+        assertEquals(listOf("수입", "32,800", "지출", "6,000", "순익", "26,800"), totals(act))
+        lay(act, "edit_ride")
+        val x = IntArray(2); line(act, "교통비").forEach { b -> b.getLocationInWindow(x); assertTrue("칸이 화면 밖", x[0] >= 0 && x[0] + b.width <= 968 && b.width > 0) }
+        tap(act, "저장")
+        fun t(id: Long) = Store.trips(ctx).single { it.id == id }
+        assertEquals(6_000, t(1).ride); assertEquals(26_800, t(1).net); assertEquals(0, t(1).transport)
+        assertTrue("다른 기록이 지워짐", t(1).corp && t(1).startAt == now && t(1).recvArea.isNotEmpty()); assertEquals(20_000, t(2).net)
+        // 다시 열어 다른 칸만 고쳐도 그대로 남는다
+        act = editTrip(1L, "edit_ride_again"); assertEquals("6000", line(act, "교통비").first().text.toString())
+        line(act, "팁").single { it.text.toString() == "+1000" }.performClick(); tap(act, "저장")
+        assertEquals(6_000, t(1).ride); assertEquals(27_800, t(1).net)
+        // 상세보기에는 하루 교통비와 헷갈리지 않게 따로
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(now))
+        Store.addTransit(ctx, day, 1_650, "버스")
+        open("log", "log_ride", 968, 2155)
+        val r = rows(detail(last!!, "log_ride_detail"))
+        assertTrue(r.toString(), r.containsAll(listOf("수입" to "53,800", "콜 교통비" to "-6,000", "콜 순익" to "47,800", "교통비" to "-1,650", "순익" to "46,150")))
+        // 예전 기록에는 교통비가 없다 = 0원. 0원으로 고치면 줄도 사라진다
+        assertEquals(0, t(2).ride)
+        act = editTrip(1L, "edit_ride_again"); line(act, "교통비").first().text = ""; tap(act, "저장")
+        assertEquals(0, t(1).ride); assertEquals(33_800, t(1).net)
+    }
 }

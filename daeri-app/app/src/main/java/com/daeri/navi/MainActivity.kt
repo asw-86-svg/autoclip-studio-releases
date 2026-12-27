@@ -2085,6 +2085,7 @@ class MainActivity : Activity() {
         val commission = numEdit(t?.commission).apply { setTextColor(red) }
         val insurance = numEdit(t?.insurance)
         val transport = numEdit(t?.transport)
+        val ride = numEdit(t?.ride)
         val tax = numEdit(t?.tax)
         var transportMode = t?.transportMode.orEmpty()
         // 톨비 [자동계산]: 위에 적힌 출발·경유·도착 주소로 길을 찾아 톨비를 넣는다
@@ -2117,6 +2118,7 @@ class MainActivity : Activity() {
             addView(formRow("수수료", row(listOf(commission, smallButton("0원", innerBg) { put(commission, 0) }), weights = listOf(2.6f, 1f))))
             addView(formRow("보험료", row(listOf(insurance, smallButton("1000", innerBg) { put(insurance, 1000) }, smallButton("5000", innerBg) { put(insurance, 5000) }), weights = listOf(1.6f, 1f, 1f))))
             addView(formRow("톨비", row(listOf(transport, modeBtn), weights = listOf(1.6f, 1.2f))))
+            addView(formRow("교통비", row(listOf(ride, smallButton("+1000", 0xFF1F3354.toInt(), blue) { add(ride, 1000) }, smallButton("+5000", 0xFF1F3354.toInt(), blue) { add(ride, 5000) }), weights = listOf(1.6f, 1f, 1f))))
             // 원천징수: (요금 + 경유비 − 수수료) 의 3.3% — 업체가 세금을 떼고 줄 때
             addView(formRow("원천징수", row(listOf(tax, smallButton("3.3%", innerBg) {
                 fun n(e: EditText) = e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
@@ -2136,7 +2138,7 @@ class MainActivity : Activity() {
         fun v(e: EditText) = e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
         fun recalc() {
             val i = v(fare) + v(viaFee) + v(tip)
-            val o = v(commission) + v(insurance) + v(transport) + v(tax)
+            val o = v(commission) + v(insurance) + v(transport) + v(ride) + v(tax)
             inTv.text = won(i); outTv.text = won(o); netTv.text = won(i - o)
         }
         // 요금을 바꾸면 수수료 자동 계산 (수수료를 직접 고치기 전까지)
@@ -2147,7 +2149,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) { recalc() }
         }
-        listOf(viaFee, tip, insurance, transport, tax).forEach { it.addTextChangedListener(watcher) }
+        listOf(viaFee, tip, insurance, transport, ride, tax).forEach { it.addTextChangedListener(watcher) }
         commission.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2175,7 +2177,7 @@ class MainActivity : Activity() {
                 origin = origin.text.toString().trim(), via = via.text.toString().trim(), dest = dest.text.toString().trim(),
                 program = program.text.toString().trim(),
                 fare = v(fare), viaFee = v(viaFee), tip = v(tip),
-                commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode, tax = v(tax),
+                commission = v(commission), insurance = v(insurance), transport = v(transport), transportMode = transportMode, ride = v(ride), tax = v(tax),
                 memo = memo.text.toString().trim(), callKey = t?.callKey.orEmpty(),
                 confirmed = true, pkg = t?.pkg.orEmpty(), kind = kind,
                 recvArea = t?.recvArea.orEmpty(), recvLat = t?.recvLat ?: 0.0, recvLng = t?.recvLng ?: 0.0, solo = t?.solo.orEmpty(), rec = t?.rec ?: false, partner = t?.partner ?: false, homeCall = t?.homeCall ?: false, tcall = t?.tcall ?: false, startAt = t?.startAt ?: 0L, endAt = t?.endAt ?: 0L, corp = t?.corp ?: false,
@@ -3526,7 +3528,7 @@ class MainActivity : Activity() {
         }
         // 수입 − 콜마다 드는 돈 = 콜 순익, 콜 순익 − 고정비·교통비·식비 = 순익
         item("수입", won(list.sumOf { it.income }), blue)
-        listOf("톨비" to list.sumOf { it.transport }, "수수료" to list.sumOf { it.commission }, "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax })
+        listOf("톨비" to list.sumOf { it.transport }, "콜 교통비" to list.sumOf { it.ride }, "수수료" to list.sumOf { it.commission }, "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax })
             .filter { it.second > 0 }.forEach { (n, v) -> item(n, "-" + won(v), red) }
         if (list.isNotEmpty() && fixed.isNotEmpty()) { rule(6); item("콜 순익", won(list.sumOf { it.net }), white, labelColor = white, bold = true) }
         fixed.forEach { (n, v) -> item(n, "-" + won(v), red) }
