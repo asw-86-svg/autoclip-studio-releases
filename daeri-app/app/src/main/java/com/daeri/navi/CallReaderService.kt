@@ -34,6 +34,8 @@ class CallReaderService : AccessibilityService() {
     companion object {
         /** 이벤트 없이도 화면을 다시 읽는 간격 */
         const val POLL_MS = 500L
+        /** 버튼 없는 카드를 '잡은 콜'로 믿기까지 지켜보는 시간 */
+        const val SURE_MS = 250L
         /** 글자 한 자를 동그라미 안에 그린다 (말풍선의 노란 '제' 표시) */
         class CircleTag(private val bg: Int, private val fg: Int) : android.text.style.ReplacementSpan() {
             private fun size(p: android.graphics.Paint) = (p.descent() - p.ascent()) * 0.95f
@@ -125,6 +127,13 @@ class CallReaderService : AccessibilityService() {
             "com.samsung.android.honeyboard", "com.google.android.inputmethod.korean",
             "com.google.android.inputmethod.latin", "com.samsung.android.app.aodservice",
         )
+        /** 분석 준비용 가짜 콜카드 (앱마다 한 장, 실제 손님 아님) */
+        private val WARM_CARDS = listOf(
+            "카카오T 대리" to listOf("프로 단독배정", "출발", "가나동 준비아파트", "도착", "경기 수원시 준비로 1-2", "약 26분 운행", "실제 \n 수익", "카드 | 확정 | 27,200", "넘기기", "단독배정 수락"),
+            "로지" to listOf("상세배차정보", "출발지", "탁송)수원준비로1-3", "도착지", "분당준비센터/홍길동", "요금", "25,000", "적요", "준비"),
+            "콜마너" to listOf("출발지", "수원시 팔달구 가나동 준비노래방", "도착지", "용인시 기흥구 가나동", "요금", "현금45K(+3K)", "수락", "거부"),
+            "T맵대리" to listOf("출발", "가나동 준비호텔 2", "도착", "경기 용인시 수지구 준비로 3", "도보 13분", "약 26분 운행", "31,000원", "콜 수락하기"),
+        )
         private val SKIP_WINDOWS = setOf(
             android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD,
             android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
@@ -134,7 +143,8 @@ class CallReaderService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     // 화면 읽기는 뒤쪽 전용 스레드에서 (콜단지·대리앱 화면이 버벅이지 않게)
-    private val scanThread = android.os.HandlerThread("daeri-scan").apply { start() }
+    // 지도 앱 등이 같이 바빠도 밀리지 않게 우선순위를 올린다 (기사님: "콜 읽는 속도를 최대한 빠르게")
+    private val scanThread = android.os.HandlerThread("daeri-scan", android.os.Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val bg = Handler(scanThread.looper)
     /**
      * 읽은 콜의 주소·동네 이름을 인터넷으로 찾아 저장하는 줄. 화면 읽기(bg)와 반드시 따로 —
@@ -156,12 +166,30 @@ class CallReaderService : AccessibilityService() {
      */
     private val dirtyWins = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
     @Volatile private var dirtyAll = true
-    private val scanTask = Runnable {
-        pendingAt = 0L
-        scanFrom = seenAt; seenAt = 0L
-        val only: Set<Int>? = if (dirtyAll) null else HashSet(dirtyWins)
-        dirtyAll = false; dirtyWins.clear()
-        scan(only)
+    /** 방금 새로 뜬 창 — 다른 창보다 먼저 읽는다 */
+    @Volatile private var firstWin = -1
+    /** 다른 화면을 읽는 중에 새 창이 떴다 → 읽던 것을 그만두고 새 창부터 (그만둔 화면은 바로 이어서 다시 읽음) */
+    @Volatile private var cutIn = false
+    @Volatile private var readingWin = -1
+    private var mayStop = true
+    /** 마지막 읽기가 끝난 때와 걸린 시간 */
+    private var scanEnd = 0L
+    private var scanCost = 0L
+    private val plan = Any()
+    private val scanTask = object : Runnable {
+        override fun run() {
+            val only: Set<Int>? = synchronized(plan) {
+                // 첫 변화는 바로 읽고, 변화가 이어질 때만 앞 읽기 뒤에 조금 쉰다 (가벼운 콜카드는 짧게, 긴 목록은 읽은 시간만큼 —
+                // 글자를 가져오는 동안 대리 앱이 멈칫하므로 쉬지 않고 읽으면 [수락] 버튼이 버벅인다)
+                val ready = scanEnd + if (dirtyAll) 30L else scanCost.coerceIn(60L, 150L)
+                if (android.os.SystemClock.uptimeMillis() < ready) { pendingAt = ready; bg.postAtTime(this, ready); return }
+                pendingAt = 0L
+                scanFrom = seenAt; seenAt = 0L
+                val wins = HashSet(dirtyWins); dirtyWins.removeAll(wins)
+                (if (dirtyAll) null else wins).also { dirtyAll = false }
+            }
+            scan(only)
+        }
     }
 
     /**
@@ -182,8 +210,16 @@ class CallReaderService : AccessibilityService() {
         instance = this
         bg.removeCallbacks(pollTask); bg.postDelayed(pollTask, POLL_MS)
         // 저장해 둔 콜을 미리 읽어 둔다 (첫 콜카드가 파일 읽기를 기다리지 않게)
-        Store.later { Store.history(this); CallPoints.all(this) }
+        Store.later { Store.history(this); CallPoints.all(this); warmUp() }
         // 앱을 다시 켰을 때 지난 콜로 빈 '출/도' 말풍선을 띄우지 않는다 (새 콜이 오면 뜸)
+    }
+
+    /** 글자 분석을 미리 몇 번 해 둔다: 켜고 나서 첫 콜만 유난히 느린 것(처음 쓰는 코드 준비)을 없애려고. 저장·표시는 하지 않음 */
+    private fun warmUp() = repeat(3) {
+        for ((app, t) in WARM_CARDS) {
+            CallParser.looksLikeCall(t.joinToString("\n")); CallParser.parseViaDetail(t); CallParser.parseRideDetail(t)
+            CallParser.parse(t, app, allowFreeText = false)?.let { CallParser.looksLikeAddress(it.originRaw); it.key; it.originQueries; it.destQueries }
+        }
     }
 
     override fun onDestroy() {
@@ -231,13 +267,18 @@ class CallReaderService : AccessibilityService() {
             schedule(0L)
             return
         }
-        // 새 화면·팝업이 뜨면 바로(기다림 없이), 화면 안 내용이 바뀌는 건 모아서 0.15초에 한 번
+        // 새 화면·팝업이든 화면 안 내용이든 바로 읽는다. 변화가 계속 이어질 때 쉬는 시간은 scanTask 에서
         val windowChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        if (windowChange || event.windowId < 0) dirtyAll = true else dirtyWins += event.windowId
-        schedule(if (windowChange) 0L else 150L)
+        val opened = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || windowChange && Build.VERSION.SDK_INT >= 28 && event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_ADDED != 0
+        synchronized(plan) {
+            if (windowChange || event.windowId < 0) dirtyAll = true else dirtyWins += event.windowId
+            // 지금 읽고 있는 바로 그 창이면 그만두지 않는다 (한 창이 뜰 때 알림이 두 번 온다)
+            if (opened && event.windowId >= 0) { firstWin = event.windowId; if (event.windowId != readingWin) cutIn = true }
+        }
+        schedule(0L)
     }
 
-    private fun schedule(delay: Long) {
+    private fun schedule(delay: Long): Unit = synchronized(plan) {
         val at = android.os.SystemClock.uptimeMillis() + delay
         val p = pendingAt
         if (p != 0L && p <= at) return // 이미 더 빨리 읽기로 예약됨
@@ -358,25 +399,44 @@ class CallReaderService : AccessibilityService() {
 
     /** 뒤쪽 스레드에서 실행 */
     private fun scan(only: Set<Int>? = null) {
-        try { scanInner(only) } catch (e: Throwable) { status("⚠️ 읽기 오류: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}") }
+        val t = android.os.SystemClock.uptimeMillis()
+        cutIn = false
+        var whole = true
+        try { whole = scanInner(only) } catch (e: Throwable) { status("⚠️ 읽기 오류: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}") }
+        // 그만둔 바로 다음 읽기는 끝까지 간다 (새 창이 계속 떠도 아무것도 못 읽는 일이 없게)
+        mayStop = whole; readingWin = -1
+        // 0.5초 안전망 읽기는 세지 않는다 (바로 뒤에 뜬 콜이 기다리지 않게)
+        if (!polling) { scanEnd = android.os.SystemClock.uptimeMillis(); scanCost = scanEnd - t }
+        if (!whole) { synchronized(plan) { dirtyAll = true; scanEnd = 0L }; schedule(0L) }
     }
 
-    private fun scanInner(only: Set<Int>? = null) {
-        // 지금 화면 + 다른 앱 위에 떠 있는 팝업 창까지 모두 읽는다
-        val roots = LinkedHashMap<Int, AccessibilityNodeInfo>()
-        runCatching { rootInActiveWindow?.let { roots[it.windowId] = it } }
+    /** false = 새 창이 떠서 중간에 그만둠 */
+    private fun scanInner(only: Set<Int>? = null): Boolean {
+        // 지금 화면 + 다른 앱 위에 떠 있는 팝업 창까지 모두 읽는다. 방금 뜬 창 → 지금 화면 → 나머지 순서로, 창 하나씩 읽고 바로 처리
         // 안 읽을 창(바뀌지 않은 창·키보드·콜단지 말풍선·분할선)은 내용을 가져오지도 않는다 (창마다 시간이 걸림)
-        runCatching { windows.forEach { w -> if (w.id !in roots && (only == null || w.id in only) && w.type !in SKIP_WINDOWS) w.root?.let { r -> roots.putIfAbsent(r.windowId, r) } } }
-        for (root in roots.values) {
+        val list = runCatching { windows.filter { (only == null || it.id in only) && it.type !in SKIP_WINDOWS } }.getOrDefault(emptyList())
+        val new = list.firstOrNull { it.id == firstWin }?.also { firstWin = -1 }
+        val done = HashSet<Int>()
+        val roots = sequence {
+            new?.let { w -> yield(runCatching { w.root }.getOrNull()) }
+            if (only == null || list.size < only.size) yield(runCatching { rootInActiveWindow }.getOrNull())
+            for (w in list) if (w.id !in done) yield(runCatching { w.root }.getOrNull())
+        }
+        for (root in roots) {
+            if (cutIn && mayStop) return false
+            if (root == null || !done.add(root.windowId)) continue
             if (only != null && root.windowId !in only) continue
             val pkg = root.packageName?.toString().orEmpty()
             if (pkg.isEmpty() || pkg == packageName || pkg in IGNORE_PKGS) continue
             if (!isCallApp(pkg)) continue
+            val readFrom = android.os.SystemClock.uptimeMillis(); readingWin = root.windowId
             val texts = ArrayList<String>()
             val imgs = ArrayList<String>()
             imageSink = imgs
-            runCatching { collect(root, texts, 0, intArrayOf(0)) }
+            runCatching { collect(root, texts, 0, intArrayOf(0), scanning = true) }
             imageSink = null
+            if (cutIn && mayStop) return false
+            readMs = android.os.SystemClock.uptimeMillis() - readFrom
             if (texts.isEmpty()) continue
             screenImages = imgs.distinct().take(60)
             // 그림으로 된 탁송 표시(콜마너 초록 '탁'): 그림 이름에 tak·consign 이 있으면 '탁' 글자로 넣어 준다
@@ -385,12 +445,34 @@ class CallReaderService : AccessibilityService() {
             if ("callmaner" in pkg.lowercase() && imgs.any { isPickMark(it) }) texts += "픽"
             // 한 창에서 콜을 읽었다고 멈추지 않고 나머지 창도 읽는다.
             // (분할 화면에 대리 앱 두 개를 띄우면, 위쪽 앱에 떠 있는 콜 때문에 아래쪽 앱의 새 콜카드를 못 읽던 것 — 기사님: 콜카드 씹힘)
-            handleScreen(pkg, texts, "$pkg#${root.windowId}")
+            handleScreen(pkg, texts, "$pkg#${root.windowId}", live = true)
         }
+        return true
     }
+    /** 이번 창의 글자를 가져오는 데 걸린 시간 (읽기 기록에 남기려고) */
+    private var readMs = 0L
 
     /** 앱(창)마다 마지막으로 본 콜 — 다른 창에 계속 떠 있는 예전 카드가 '지금 콜'을 계속 뺏어 가지 않게 */
     private val lastKeyByPkg = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** 창마다: 버튼이 안 보여 '잡은 콜'로 읽힌 카드와 처음 본 때 */
+    private val takenSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    /**
+     * 방금 뜬 카드는 [수락]·[거부] 버튼이 아직 안 그려졌을 수 있다 → 잠시 뒤에 다시 봐도 버튼이 없을 때만 '잡은 콜'.
+     * (바로 읽으면서 안 잡은 콜이 자동운행기록에 들어가지 않게. 말풍선·목록은 기다리지 않음)
+     */
+    private fun sureTaken(win: String, c: CallInfo): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        val seen = takenSeen[win]
+        if (seen?.first == c.key) return now - seen.second >= SURE_MS
+        if (Store.history(this).any { it.accepted && it.key == c.key && c.capturedAt - it.capturedAt < 12 * 3600_000L }) return true   // 이미 잡은 콜
+        takenSeen[win] = c.key to now
+        bg.postDelayed({ synchronized(plan) { dirtyAll = true }; schedule(0L) }, SURE_MS)
+        return false
+    }
+    /** 창마다 마지막으로 새로 들어온 콜 */
+    private val lastNew = java.util.concurrent.ConcurrentHashMap<String, CallInfo>()
+    /** 덜 그려진 카드에서 읽어 뺀 콜 (뒤에서 위치를 찾아 다시 넣지 않게) */
+    private val halves = java.util.concurrent.CopyOnWriteArrayList<CallInfo>()
     private val lastDumpShape = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val REJECT_WORDS = setOf("거부", "거절", "배차취소", "취소", "넘기기")
@@ -442,7 +524,8 @@ class CallReaderService : AccessibilityService() {
 
     /** 대리 앱 화면 한 장의 글자를 처리. true = 이번 읽기는 여기서 끝 */
     /** win = 읽은 창 이름 (같은 앱의 목록 창과 카드 창을 따로 기억하려고). 모르면 앱 이름 */
-    internal fun handleScreen(pkg: String, texts: List<String>, win: String = pkg): Boolean {
+    /** live = 폰 화면에서 방금 읽은 글자 (카드가 아직 덜 그려졌을 수 있음) */
+    internal fun handleScreen(pkg: String, texts: List<String>, win: String = pkg, live: Boolean = false): Boolean {
         run {
             val joined = texts.joinToString("\n")
             val looks = CallParser.looksLikeCall(joined)
@@ -480,6 +563,11 @@ class CallReaderService : AccessibilityService() {
             // 콜마너 '픽' 콜 카드는 수집하지 않는다 (기사님: 픽이라고 되어 있으면 수집하지 마)
             if (isPickCard(pkg, texts)) {
                 if (lastPickStatus.put(win, n) != n) status("⛔ 콜마너 픽 콜이라 수집 안 함")
+                // '픽' 표시가 늦게 그려져 방금 콜로 넣었으면 뺀다
+                lastNew.remove(win)?.takeIf { !it.accepted && System.currentTimeMillis() - it.capturedAt < 2000L && CallParser.norm(it.originRaw) in n && CallParser.norm(it.destRaw) in n }?.let { c ->
+                    halves += c; Store.dropHalf(this, c)
+                    handler.post { if (bubbleCall === c) resetBubble.run() }
+                }
                 return false
             }
             val parsed = CallParser.parse(texts, appName(pkg), allowFreeText = false)?.copy(pkg = pkg)
@@ -498,7 +586,9 @@ class CallReaderService : AccessibilityService() {
             // 로지는 상세배차정보 화면이 뜨면 그때 배정
             // 카카오는 진짜 배정 화면(고객과 통화·도착알림·배정취소·운행 중/완료 버튼)일 때만 '잡은 콜' (콜 카드가 덜 읽혀 수락 버튼이 안 보여도 기록되지 않게)
             val kakaoNotAssigned = "kakao" in pkg.lowercase() && listOf("고객과통화", "고객과메시지", "도착알림", "배정취소", "운행종료", "운행완료").none { it in n }
-            val call = if (parsed.autoDispatch || kakaoNotAssigned) parsed.copy(accepted = false) else parsed
+            val taken = parsed.accepted && !parsed.autoDispatch && !kakaoNotAssigned
+            if (!taken) takenSeen.remove(win)
+            val call = if (taken && (!live || "kakao" in pkg.lowercase() || sureTaken(win, parsed))) parsed else parsed.copy(accepted = false)
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)
@@ -521,12 +611,15 @@ class CallReaderService : AccessibilityService() {
             if (sameAsCur) {
                 // 같은 콜: 처음 읽을 때 화면이 덜 그려져 요금 등을 못 읽었으면 이번에 읽은 것으로 빈 칸만 채운다
                 val now = Store.current(this) ?: cur!!
-                val filled = now.filledFrom(call)
+                val filled = now.filledFrom(call).let { f ->
+                    // 카드가 다 그려지기 전에 읽어 적요가 짧게 들어갔으면(탁송 표시 등이 빠짐) 방금 읽은 긴 것으로
+                    if (call.capturedAt - now.capturedAt in 0..2000L && call.notes.length > now.notes.length) f.copy(notes = call.notes) else f
+                }
                 if (filled != now) {
                     Store.setCurrent(this, filled)
                     if (now.fare.isEmpty() && filled.fare.isNotEmpty()) status("💰 ${call.source} 요금 읽음: ${filled.fare}")
                     // 처음 읽을 때 요금·운행 시간을 못 읽어 꿀콜 계산이 0원으로 됐으면 다시 계산 (기사님: 꿀인데 파란 말풍선)
-                    if ((now.fare.isEmpty() && filled.fare.isNotEmpty()) || (now.driveMin == 0 && filled.driveMin > 0) || (now.walkMin == 0 && filled.walkMin > 0)) {
+                    if ((now.fare.isEmpty() && filled.fare.isNotEmpty()) || (now.driveMin == 0 && filled.driveMin > 0) || (now.walkMin == 0 && filled.walkMin > 0) || now.isTakson != filled.isTakson) {
                         val again = Store.current(this) ?: filled
                         if (bubbleFor(pkg)) handler.post { if (bubbleCall?.key == again.key) bubbleEta(again) } else honeyOnly(again)
                     }
@@ -551,12 +644,14 @@ class CallReaderService : AccessibilityService() {
                 Store.unrecordCall(this, cur.key); guessedKey = null
                 status("↩ 배정 완료 화면을 읽어 보니 다른 콜이라 짐작으로 넣은 기록을 뺐어요: ${cur.originDisplay}")
             }
+            // 카드가 덜 그려졌을 때 먼저 읽은 것이면 빼고, 다 그려진 이 콜로 바꾼다 (바로 읽으니 같은 콜이 두 번 들어가지 않게)
+            lastNew.put(win, call)?.takeIf { call.completes(it) }?.let { halves += it; Store.dropHalf(this, it) }
             Store.setCurrent(this, call)
             if (bubbleFor(pkg)) handler.post { showBubble(); pulse(); expandedUntil = System.currentTimeMillis() + 10_000; bubbleEta(call); keepBubble() }
             else honeyOnly(call)
             saveRecvLoc(call)
             val took = if (scanFrom > 0) android.os.SystemClock.uptimeMillis() - scanFrom else 0
-            status("✅ ${appName(pkg)} 콜 읽음: ${call.originDisplay} → ${call.destDisplay}" + if (took in 1..60_000) " (${sec1(took)}초)" else "")
+            status("✅ ${appName(pkg)} 콜 읽음: ${call.originDisplay} → ${call.destDisplay}" + if (took in 1..60_000) " (${sec2(took)}초, 화면 ${sec2(readMs)}초)" else "")
             return true
         }
     }
@@ -599,12 +694,13 @@ class CallReaderService : AccessibilityService() {
                     if (oInfo.isNotEmpty() || dInfo.isNotEmpty()) Store.setTimesAtCall(this, call.key, oInfo, dInfo)
                 }
                 val oArea = o?.let { runCatching { Geo.areaName(this, it.lat, it.lng) }.getOrDefault("") }.orEmpty()
-                runCatching {
+                if (halves.none { it === call }) runCatching {
                     CallPoints.upsert(this, call) { p ->
                         p.copy(recvLat = here.lat, recvLng = here.lng, recvArea = p.recvArea.ifEmpty { area },
                             oLat = o?.lat ?: p.oLat, oLng = o?.lng ?: p.oLng, oArea = oArea.ifEmpty { p.oArea }, rough = o?.label?.endsWith("(대략)") ?: p.rough)
                     }
                 }
+                if (halves.any { it === call }) Store.dropHalf(this, call)
             }
         }
     }
@@ -787,6 +883,7 @@ class CallReaderService : AccessibilityService() {
         } }
     }
 
+    private fun sec2(ms: Long) = String.format(java.util.Locale.KOREA, "%.2f", ms / 1000.0)
     private fun sec1(ms: Long) = String.format(java.util.Locale.KOREA, "%.1f", ms / 1000.0)
 
     /** 대리 꿀콜 판단 + 저장. 분당 순익 = (요금 − 수수료) ÷ 운행 분 (카카오·T맵은 수수료 0) */
@@ -848,8 +945,8 @@ class CallReaderService : AccessibilityService() {
             x == "픽" || x == "픽콜" || (x.startsWith("픽") && !x.startsWith("픽업") && CallParser.looksLikeAddress(t.trim().removePrefix("픽").trim()))
         }
 
-    private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int, count: IntArray) {
-        if (node == null || depth > 60 || count[0] > 900) return
+    private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int, count: IntArray, scanning: Boolean = false) {
+        if (node == null || depth > 60 || count[0] > 900 || scanning && cutIn && mayStop) return
         count[0]++
         val t = node.text?.toString()?.takeIf { it.isNotBlank() }
             ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
@@ -863,7 +960,7 @@ class CallReaderService : AccessibilityService() {
                 else if (node.childCount == 0) imageSink?.add("$id#$cls")
             }
         }
-        for (i in 0 until node.childCount) collect(node.getChild(i), out, depth + 1, count)
+        for (i in 0 until node.childCount) collect(node.getChild(i), out, depth + 1, count, scanning)
     }
 
     private fun appName(pkg: String): String = when {
@@ -888,19 +985,24 @@ class CallReaderService : AccessibilityService() {
      * 화면 분할이면 둘 중 하나라도 대리 앱이면 보인다.
      */
     private fun updateForeground() {
-        bg.post {
+        // 창 변화가 몰려 와도 한 번만, 콜카드 읽기가 끝난 다음에 (창마다 내용을 물어보느라 읽기를 막지 않게)
+        if (fgAsked) return
+        fgAsked = true
+        bg.postDelayed({
+            fgAsked = false
             val appPkgs = runCatching {
                 windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
                     .mapNotNull { it.root?.packageName?.toString() }
-            }.getOrNull() ?: return@post
-            if (appPkgs.isEmpty()) return@post
+            }.getOrNull() ?: return@postDelayed
+            if (appPkgs.isEmpty()) return@postDelayed
             val call = appPkgs.any { it != packageName && it !in SYSTEM_PKGS && isCallApp(it) }
             if (call != fgIsCallApp) {
                 fgIsCallApp = call
                 handler.post { applyBubbleMode() }
             }
-        }
+        }, 100L)
     }
+    @Volatile private var fgAsked = false
 
     /** 지금 화면에 떠 있는 앱이 대리 앱인지 */
     @Volatile private var fgIsCallApp = true

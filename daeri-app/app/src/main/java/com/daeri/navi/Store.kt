@@ -109,6 +109,16 @@ object Store {
         if (!tmp.renameTo(f)) f.writeText(text)
     }
 
+    /** 콜카드가 덜 그려졌을 때 읽어 둔 콜을 받은 콜 목록·콜 포인트에서 뺀다 (바로 뒤에 다 그려진 콜을 넣음). 잡은 콜은 안 뺀다 */
+    fun dropHalf(ctx: Context, c: CallInfo) {
+        synchronized(histLock) {
+            val hist = history(ctx)
+            val keep = hist.filterNot { it.key == c.key && it.capturedAt == c.capturedAt && !it.accepted }
+            if (keep.size != hist.size) writeHistory(ctx, keep)
+        }
+        CallPoints.removeIf(ctx) { it.key == c.key && it.at == c.capturedAt && !it.accepted }
+    }
+
     fun clearHistory(ctx: Context) = writeHistory(ctx, emptyList())
 
     // ---------------- 운행일지 ----------------

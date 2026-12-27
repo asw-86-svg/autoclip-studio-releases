@@ -114,14 +114,15 @@ class FlowTest {
         assertEquals(1, trips().size)
     }
 
-    /** 화면이 바뀌었다는 알림이 왔을 때 읽을 채비를 하는지 (seenAt = 읽으려고 적어 둔 시각) */
+    /** 화면이 바뀌었다는 알림이 왔을 때 정말 읽는지 (scanEnd = 마지막 읽기가 끝난 때) */
     private fun noticed(pkg: String): Boolean {
-        val f = svc.javaClass.getDeclaredField("seenAt").apply { isAccessible = true }
-        f.set(svc, 0L)
+        val f = svc.javaClass.getDeclaredField("scanEnd").apply { isAccessible = true }
+        f.set(svc, -1000L)
         val e = android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         e.packageName = pkg; e.eventTime = 777L
         svc.onAccessibilityEvent(e)
-        return (f.get(svc) as Long) != 0L
+        repeat(400) { if ((f.get(svc) as Long) >= 0L) return true; Thread.sleep(5) }
+        return false
     }
 
     /** 출근을 누르든 안 누르든 콜 화면이 바뀌면 읽는다 (기사님: "그냥 출근을 누르던 말던 콜 울리면 수집") */
@@ -131,7 +132,6 @@ class FlowTest {
         assertTrue("퇴근이라고 안 읽음", noticed(LOGI))
         // 0.5초 안전망도 퇴근 중에 돈다
         val from = svc.javaClass.getDeclaredField("scanFrom").apply { isAccessible = true }
-        android.os.SystemClock.setCurrentTimeMillis(5_000L)
         from.set(svc, 0L)
         (svc.javaClass.getDeclaredField("pollTask").apply { isAccessible = true }.get(svc) as Runnable).run()
         assertTrue("퇴근이라고 안전망이 쉼", (from.get(svc) as Long) > 0L)

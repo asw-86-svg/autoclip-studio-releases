@@ -23,8 +23,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * 인터넷이 느리거나 멈춰도 콜카드 읽기·저장·말풍선이 기다리지 않는지 확인한다 (가짜 카카오로)
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [SpeedTest.SameRoot::class])
 class SpeedTest {
+    /** 가짜 창이 내용을 복사하지 않고 그대로 넘기게 (복사하면 아래 Node 의 글자가 사라짐) */
+    @org.robolectric.annotation.Implements(android.view.accessibility.AccessibilityWindowInfo::class)
+    class SameRoot : org.robolectric.shadows.ShadowAccessibilityWindowInfo() {
+        private var root: android.view.accessibility.AccessibilityNodeInfo? = null
+        override fun setRoot(r: android.view.accessibility.AccessibilityNodeInfo?) { root = r }
+        @org.robolectric.annotation.Implementation override fun getRoot() = root
+    }
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val LOGI = "com.logi.daeri"
     private lateinit var svc: CallReaderService
@@ -201,5 +208,163 @@ class SpeedTest {
         n.set(0); Http.fake = { if (n.incrementAndGet() == 1) throw java.io.IOException("끊김") else Http.Res(200, "됨") }
         assertTrue(runCatching { Http.get("http://x/c", "k") }.exceptionOrNull() is java.io.IOException)
         assertEquals("됨", Http.get("http://x/c", "k").body)
+    }
+
+    // ---- 콜카드가 뜨고 읽을 때까지 기다림 없애기 (기사님: "콜 읽는 속도를 최대한 빠르게 읽어야 되는거야") ----
+
+    /** 가짜 화면 칸. onRead = 이 칸의 글자를 가져갈 때 */
+    private class Node(private val win: Int, private val t: String?, private val kids: List<Node> = emptyList(), private val pkg: String = "com.logi.daeri", private val onRead: () -> Unit = {}) : android.view.accessibility.AccessibilityNodeInfo() {
+        override fun getText(): CharSequence? { onRead(); return t }
+        override fun getContentDescription(): CharSequence? = null
+        override fun getChildCount() = kids.size
+        override fun getChild(i: Int) = kids[i]
+        override fun getPackageName(): CharSequence = pkg
+        override fun getWindowId() = win
+        override fun isVisibleToUser() = true
+    }
+    private val shown = java.util.concurrent.CopyOnWriteArrayList<android.view.accessibility.AccessibilityWindowInfo>()
+    private fun open(id: Int, texts: List<String>, onRead: (Int) -> Unit = {}) {
+        val w = android.view.accessibility.AccessibilityWindowInfo.obtain()
+        shadowOf(w).apply { setId(id); setType(android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION); setRoot(Node(id, null, texts.mapIndexed { i, t -> Node(id, t) { onRead(i) } })) }
+        shown.add(0, w); shadowOf(svc).setWindows(shown.toList())
+    }
+    private fun event(type: Int, win: Int) {
+        val e = android.view.accessibility.AccessibilityEvent.obtain(type).apply { packageName = LOGI; eventTime = android.os.SystemClock.uptimeMillis() }
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(android.view.accessibility.AccessibilityRecord::class.java, e, "setWindowId", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Int::class.java, win))
+        svc.onAccessibilityEvent(e)
+    }
+    private val CONTENT = android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+    private val OPENED = android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+    private fun calls() = Store.history(ctx).map { it.originRaw }
+
+    /** 안드로이드가 화면 변화를 늦춰 알리지 않게 (100이면 모든 알림이 0.1초 늦게 옴) */
+    @Test fun systemDoesNotHoldEvents() {
+        val x = java.io.File("src/main/res/xml").listFiles()!!.map { it.readText() }.single { "<accessibility-service" in it }
+        assertTrue("android:notificationTimeout=\"0\"" in x)
+    }
+
+    /** 화면 안 내용만 바뀌어도 바로 읽는다 (시험 시계를 1도 움직이지 않는다 — 예전에는 0.15초 뒤) */
+    @Test fun contentChangeIsReadAtOnce() {
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000"))
+        val t = android.os.SystemClock.uptimeMillis()
+        event(CONTENT, 1)
+        repeat(1000) { if (calls().isEmpty()) Thread.sleep(5) }   // 화면 일(말풍선)은 돌리지 않는다: 시험 시계가 움직여서
+        assertEquals(1, calls().size)
+        assertEquals("기다렸다 읽음", t, android.os.SystemClock.uptimeMillis())
+    }
+
+    /** 변화가 쏟아져도 쉬지 않고 읽지는 않는다 (대리 앱이 버벅이지 않게): 잠깐 쉬었다가 마지막 모습을 꼭 읽는다 */
+    @Test fun burstIsPacedButLastOneIsRead() {
+        val reads = AtomicInteger()
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000")) { if (it == 0) reads.incrementAndGet() }
+        event(CONTENT, 1); assertTrue(until(5) { reads.get() == 1 && calls().size == 1 })
+        shown.clear(); open(1, card("원천동 마바노래방", "우만동 사아빌라", "30,000")) { if (it == 0) reads.incrementAndGet() }
+        repeat(20) { event(CONTENT, 1) }; Thread.sleep(150)
+        assertEquals("쉬지 않고 또 읽음", 1, reads.get())
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(160, TimeUnit.MILLISECONDS)
+        assertTrue(until(5) { calls().size == 2 })
+        Thread.sleep(100); assertEquals("한 번이면 되는데 여러 번 읽음", 2, reads.get())
+    }
+
+    /** 새로 뜬 콜 창을 뒤에 깔린 다른 창보다 먼저 읽는다 */
+    @Test fun newWindowIsReadFirst() {
+        open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000"))
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000"))   // 맨 위에 있는 다른 창
+        event(OPENED, 2)
+        assertTrue(until(5) { calls().size == 2 })
+        assertTrue(calls().toString(), calls().last().contains("마바노래방"))   // 목록은 나중에 읽은 것이 위
+    }
+
+    /** 긴 목록을 읽는 중에 콜 창이 뜨면 목록은 그만두고 콜 창부터 읽는다. 그만둔 목록도 바로 이어서 다시 읽는다 */
+    @Test fun popupCutsInWhileReadingLongList() {
+        val order = java.util.Collections.synchronizedList(ArrayList<String>())
+        var popped = false
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000") + (1..300).map { "안내 $it" }) { i ->
+            order += "목록$i"
+            if (i == 10 && !popped) { popped = true; open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000")) { order += "콜$it" }; event(OPENED, 2) }
+        }
+        event(CONTENT, 1)
+        assertTrue(until(5) { calls().size == 2 })
+        assertTrue("목록을 끝까지 읽고 나서야 콜을 읽음: ${order.indexOf("콜0")}", order.indexOf("콜0") in 1..15)
+        assertTrue("그만둔 목록을 다시 안 읽음", order.indexOf("목록305") > order.indexOf("콜0"))
+    }
+
+    /** 콜 창이 뜰 때 같은 창 알림이 두 번 와도 읽던 것을 버리지 않는다 */
+    @Test fun sameWindowNoticeDoesNotRestart() {
+        val first = AtomicInteger()
+        open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000")) { if (it == 0) first.incrementAndGet(); if (it == 3 && first.get() == 1) event(OPENED, 2) }
+        event(OPENED, 2)
+        repeat(1000) { if (calls().isEmpty()) Thread.sleep(5) }
+        assertEquals(1, calls().size); assertEquals("처음부터 다시 읽음", 1, first.get())
+    }
+
+    /** 0.5초 안전망이 막 읽고 난 뒤에 바뀐 화면도 기다리지 않고 읽는다 */
+    @Test fun changeRightAfterPollIsReadAtOnce() {
+        (svc.javaClass.getDeclaredField("pollTask").apply { isAccessible = true }.get(svc) as Runnable).run()
+        contentChangeIsReadAtOnce()
+    }
+
+    private fun pass(ms: Long) { shadowOf(android.os.Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS); Thread.sleep(60) }
+    private fun swap(id: Int, texts: List<String>) { shown.clear(); open(id, texts); event(CONTENT, id) }
+
+    /** [수락]·[거부] 버튼이 아직 안 그려진 카드를 읽어도 안 잡은 콜이 자동운행기록에 들어가지 않는다 (목록에는 바로 들어감) */
+    @Test fun buttonsDrawnLateIsNotTaken() {
+        val c = card("매탄동 가나식당", "인계동 다라아파트", "20,000")
+        open(3, c); event(OPENED, 3)
+        assertTrue(until(5) { calls().size == 1 }); assertTrue("버튼도 안 그려졌는데 잡은 콜로 기록", Store.trips(ctx).isEmpty())
+        pass(80); swap(3, c + listOf("수락", "거부")); repeat(8) { pass(100) }
+        assertEquals(1, calls().size); assertTrue("안 잡은 콜이 기록됨", Store.trips(ctx).isEmpty())
+        // 진짜로 잡혀 버튼이 사라지면 기록한다 (한 번만)
+        swap(3, c + "상세배차정보"); assertTrue(until(5) { pass(60); Store.trips(ctx).size == 1 })
+        repeat(5) { pass(100); event(CONTENT, 3) }
+        assertEquals(1, Store.trips(ctx).size); assertEquals(1, calls().size)
+    }
+
+    /** 처음부터 배정된 화면이면 화면이 더 바뀌지 않아도 0.25초 뒤 스스로 다시 보고 기록한다 */
+    @Test fun assignedScreenIsRecordedByItself() {
+        open(3, listOf("상세배차정보") + card("매탄동 가나식당", "인계동 다라아파트", "20,000")); event(OPENED, 3)
+        assertTrue(until(5) { calls().size == 1 }); assertTrue(Store.trips(ctx).isEmpty())
+        assertTrue("배정된 콜이 기록 안 됨", until(5) { pass(40); Store.trips(ctx).size == 1 })   // 시계만 흐른다 (화면 변화 없음)
+    }
+
+    /** 콜마너 '픽' 표시가 늦게 그려져도 결국 목록에 남지 않는다 */
+    @Test fun pickMarkDrawnLate() {
+        val cm = "com.callmaner.driver"; val c = card("매탄동 가나식당", "인계동 다라아파트", "20,000") + listOf("수락", "거부")
+        svc.handleScreen(cm, c, "p"); assertEquals(1, calls().size)
+        svc.handleScreen(cm, c + "픽", "p"); assertTrue(calls().toString(), calls().isEmpty())
+    }
+
+    /** 창이 계속 새로 떠도 두 번 연달아 그만두지는 않는다 → 언젠가는 꼭 읽는다 */
+    @Test fun constantPopupsDoNotStopReading() {
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000")) { if (it == 1) event(OPENED, 9) }
+        event(CONTENT, 1)
+        assertTrue(until(5) { shadowOf(android.os.Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS); calls().size == 1 })
+        shown.clear(); shadowOf(svc).setWindows(emptyList())
+    }
+
+    /** 카드가 덜 그려졌을 때 읽어도 같은 콜이 두 번 남지 않는다 */
+    @Test fun halfDrawnCardIsReplaced() {
+        fun offer(o: String, d: String, fare: String) = svc.handleScreen(LOGI, card(o, d, fare) + listOf("수락", "거부"), "w")
+        offer("매탄동 가나", "인계동 다라아파트", "20,000")
+        assertEquals("덜 그려진 카드가 콜로 안 읽혀 시험이 안 됨", listOf("매탄동 가나"), calls())
+        offer("매탄동 가나식당", "인계동 다라아파트 101동", "20,000"); main(); Store.flush()
+        assertEquals(listOf("매탄동 가나식당"), calls())
+        val find = field<android.os.HandlerThread>("findThread"); until(3) { shadowOf(find.looper).isIdle }
+        assertEquals(1, CallPoints.all(ctx).size)
+        // 요금이 다르면 다른 콜, 다른 곳이면 다른 콜
+        offer("매탄동 가나식당 2호점", "인계동 다라아파트 101동", "35,000")
+        offer("원천동 마바노래방", "우만동 사아빌라", "35,000")
+        assertEquals(3, calls().size)
+        // 잡은 콜, 2초 지난 콜은 건드리지 않는다
+        val a = CallInfo(source = "로지", originRaw = "매탄동", destRaw = "인계동", originQueries = emptyList(), destQueries = emptyList(), capturedAt = 10_000); val b = a.copy(originRaw = "매탄동 가나식당", capturedAt = 10_500)
+        assertTrue(b.completes(a)); assertFalse(b.completes(a.copy(accepted = true))); assertFalse(b.copy(capturedAt = 13_000).completes(a)); assertFalse(a.completes(b))
+    }
+
+    /** 첫 콜이 느리지 않게 미리 해 두는 분석은 아무것도 남기지 않는다 */
+    @Test fun warmUpLeavesNothing() {
+        svc.javaClass.getDeclaredMethod("warmUp").apply { isAccessible = true }.invoke(svc)
+        assertTrue(calls().isEmpty() && CallPoints.all(ctx).isEmpty() && Store.trips(ctx).isEmpty())
+        @Suppress("UNCHECKED_CAST") val cards = CallReaderService::class.java.getDeclaredField("WARM_CARDS").apply { isAccessible = true }.get(null) as List<Pair<String, List<String>>>
+        for ((app, t) in cards) assertTrue("$app 준비용 카드를 못 읽음", CallParser.parse(t, app, allowFreeText = false)?.let { it.originRaw.isNotBlank() && it.destRaw.isNotBlank() } == true)
     }
 }

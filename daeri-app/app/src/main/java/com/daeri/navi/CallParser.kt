@@ -60,6 +60,9 @@ data class CallInfo(
     private var keyMemo: String? = null
     /** 출발·도착이 같아도 둘 다 읽은 요금이 다르면 다른 콜 (기사님: 같은 길이라도 금액이 다르면 새로 수집) */
     fun fareDiffers(o: CallInfo): Boolean = CallParser.won(fare).let { a -> CallParser.won(o.fare).let { b -> a > 0 && b > 0 && a != b } }
+    /** 방금(2초 안) 읽은 [o] 가 이 콜의 덜 그려진 모습인지: 주소가 둘 다 그대로 이어지고 요금이 다르지 않다 */
+    fun completes(o: CallInfo): Boolean = !accepted && !o.accepted && key != o.key && capturedAt - o.capturedAt in 0..2000L && !fareDiffers(o) &&
+        CallParser.norm(originRaw).startsWith(CallParser.norm(o.originRaw)) && CallParser.norm(destRaw).startsWith(CallParser.norm(o.destRaw))
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
     /**
      * 왕복 콜: 콜카드에 '왕복'이 적혀 있으면 그 금액에 도착지까지 갔다가 출발지로 돌아오는 것 (기사님 설명).
