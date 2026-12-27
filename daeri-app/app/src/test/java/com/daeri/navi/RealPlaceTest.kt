@@ -230,4 +230,18 @@ class RealPlaceTest {
         val (o3, _) = Geo.checkPair(app, listOf("없는가게이름ㅋㅋ"), dq, wrong, d, near, 6)
         assertTrue("$o3", o3 == null)
     }
+
+    /** 기사님 읽기 기록(12월 27일): 동네 이름 뒤 아파트 이름 속 '동' 에서 잘라 읽던 것 — "신동 백서해그랑블", "꿈마을동 아아파트", "현대동 궁아파트" */
+    @Test fun dongInsideApartmentName() {
+        assumeTrue(System.getenv("NET") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        val near = Geo.Pt(37.4770, 126.9880, "", "")   // 사당역
+        val bad = ArrayList<String>()
+        for ((raw, want) in listOf("용인시 기흥구 중동 신동백서해그랑블2차아파트" to "서해그랑블", "경기 안양 동안구 평촌동 꿈마을동아아파트" to "동아", "반포동 반포 현대동궁아파트 전기차충전소" to "동궁")) {
+            val p = Geo.resolve(app, CallParser.candidates(raw), allowArea = true, near = near)
+            println("INNER $raw → $p / ${p?.let { region(it.lat, it.lng) }}")
+            if (p == null || want !in p.toString().replace(" ", "")) bad += "$raw → $p"
+        }
+        assertTrue("엉뚱한 곳:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
 }

@@ -796,4 +796,14 @@ class CallParserTest {
         assertTrue(Route.sameDistance("도보 400m(약6분)", 0.3))
         assertTrue(Route.sameDistance("🚌 약 235분 · 73.1km", null))
     }
+
+    /** 동네 이름 뒤 아파트 이름 속 '동'에서 띄우지 않는다. 동네 이름과 가게가 붙어 온 것은 예전처럼 띄운다 */
+    @Test fun dongInsideApartmentName() {
+        fun dest(d: String) = CallParser.parse(listOf("출발", "매탄동 가나식당", "도착", d, "약 20분 운행", "카드 | 확정 | 20,000", "넘기기", "수락"), "카카오T 대리", allowFreeText = false)!!.destDisplay
+        assertEquals("용인시 기흥구 중동 신동백서해그랑블2차아파트", dest("용인시 기흥구 중동 신동백서해그랑블2차아파트"))
+        assertEquals("경기 안양 동안구 평촌동 꿈마을동아아파트", dest("경기 안양 동안구 평촌동 꿈마을동아아파트"))
+        assertEquals("반포동 반포 현대동궁아파트 전기차충전소", dest("반포동 반포 현대동궁아파트 전기차충전소"))
+        assertEquals("옥수동 한남하이츠아파트", dest("옥수동한남하이츠아파트"))
+        assertEquals("화성시 봉담읍 신동 가나식당", dest("화성시봉담읍 신동가나식당"))
+    }
 }

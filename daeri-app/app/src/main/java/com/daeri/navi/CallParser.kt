@@ -942,11 +942,16 @@ object CallParser {
         s = s.replace(Regex("""(?<=[가-힣0-9])\.(?=[가-힣])"""), " ")
         s = s.replace(Regex("""(?<=[가-힣])\.(?=[0-9])"""), " ")   // "천안.3공단1로96"
         s = s.replace(Regex("""\s+"""), " ").trim()
-        return Regex("""[가-힣]+""").replace(s) { splitGlued(it.value) }
+        return Regex("""[가-힣]+""").replace(s) { m ->
+            // 앞에 동네 이름이 이미 있으면 이 '동'은 아파트 이름의 일부 ("중동 신동백서해그랑블", "평촌동 꿈마을동아아파트")
+            val dong = DONG_WORD.findAll(s.substring(0, m.range.first)).lastOrNull()?.value
+            splitGlued(m.value, dong)
+        }
     }
+    private val DONG_WORD = Regex("""(?<![가-힣0-9])[가-힣]{1,4}\d?동(?![가-힣0-9])""")
 
     /** "화성시만세구" → "화성시 만세구", "화성장안면" → "화성 장안면", "옥수동한남하이츠" → "옥수동 한남하이츠" */
-    private fun splitGlued(t: String): String {
+    private fun splitGlued(t: String, dong: String? = null): String {
         Regex("""^([가-힣]{1,4}[시군])([가-힣]{1,4}[구읍면])$""").find(t)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}" }
         Regex("""^([가-힣]{2})([가-힣]{1,2}[읍면])$""").find(t)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}" }
         // "장군면봉안리토바우안심한우마을" → "장군면 봉안리 토바우안심한우마을" (면·읍 + 리 + 가게 이름이 붙어 있음)
@@ -954,7 +959,7 @@ object CallParser {
             return listOf(it.groupValues[1], it.groupValues[2], it.groupValues[3]).filter { g -> g.isNotEmpty() }.joinToString(" ")
         }
         Regex("""^([가-힣]{1,3}동)([가-힣A-Za-z][가-힣A-Za-z0-9]+)$""").find(t)?.let {
-            if (!it.groupValues[1].endsWith("자동")) return "${it.groupValues[1]} ${it.groupValues[2]}"
+            if (!it.groupValues[1].endsWith("자동") && (dong == null || dong == it.groupValues[1])) return "${it.groupValues[1]} ${it.groupValues[2]}"
         }
         return t
     }

@@ -29,8 +29,10 @@ class SpeedTest {
     @org.robolectric.annotation.Implements(android.view.accessibility.AccessibilityWindowInfo::class)
     class SameRoot : org.robolectric.shadows.ShadowAccessibilityWindowInfo() {
         private var root: android.view.accessibility.AccessibilityNodeInfo? = null
+        /** 이 창의 앱이 대답을 늦게 할 때 (안드로이드는 5초까지 기다린다) */
+        var onRoot: () -> Unit = {}
         override fun setRoot(r: android.view.accessibility.AccessibilityNodeInfo?) { root = r }
-        @org.robolectric.annotation.Implementation override fun getRoot() = root
+        @org.robolectric.annotation.Implementation override fun getRoot(): android.view.accessibility.AccessibilityNodeInfo? { onRoot(); return root }
     }
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val LOGI = "com.logi.daeri"
@@ -47,6 +49,7 @@ class SpeedTest {
         android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.java).invoke(null, 0f)
         ctx.detectPaused = false
         Store.clearHistory(ctx); Http.forget()
+        CallReaderService.patienceMs = 3_000   // 순서를 보는 시험이 느린 컴퓨터에서 흔들리지 않게. 멈춘 앱 시험만 실제 값(80)으로
         made = Robolectric.buildService(CallReaderService::class.java).create(); svc = made.get()
     }
     private lateinit var made: org.robolectric.android.controller.ServiceController<CallReaderService>
@@ -56,7 +59,7 @@ class SpeedTest {
         until { field<java.util.concurrent.ThreadPoolExecutor>("calc").activeCount == 0 }
         val find = field<android.os.HandlerThread>("findThread")
         made.destroy(); find.join(5_000)
-        settle(); Http.fake = null; Http.forget()
+        settle(); Http.fake = null; Http.forget(); CallReaderService.patienceMs = 80
     }
 
     private fun here(ageMin: Long = 0) = lm.setLastKnownLocation("gps", android.location.Location("gps").apply {
@@ -223,8 +226,9 @@ class SpeedTest {
         override fun isVisibleToUser() = true
     }
     private val shown = java.util.concurrent.CopyOnWriteArrayList<android.view.accessibility.AccessibilityWindowInfo>()
-    private fun open(id: Int, texts: List<String>, onRead: (Int) -> Unit = {}) {
+    private fun open(id: Int, texts: List<String>, onRoot: () -> Unit = {}, onRead: (Int) -> Unit = {}) {
         val w = android.view.accessibility.AccessibilityWindowInfo.obtain()
+        org.robolectric.shadow.api.Shadow.extract<SameRoot>(w).onRoot = onRoot
         shadowOf(w).apply { setId(id); setType(android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION); setRoot(Node(id, null, texts.mapIndexed { i, t -> Node(id, t) { onRead(i) } })) }
         shown.add(0, w); shadowOf(svc).setWindows(shown.toList())
     }
@@ -366,5 +370,96 @@ class SpeedTest {
         assertTrue(calls().isEmpty() && CallPoints.all(ctx).isEmpty() && Store.trips(ctx).isEmpty())
         @Suppress("UNCHECKED_CAST") val cards = CallReaderService::class.java.getDeclaredField("WARM_CARDS").apply { isAccessible = true }.get(null) as List<Pair<String, List<String>>>
         for ((app, t) in cards) assertTrue("$app 준비용 카드를 못 읽음", CallParser.parse(t, app, allowFreeText = false)?.let { it.originRaw.isNotBlank() && it.destRaw.isNotBlank() } == true)
+    }
+
+    // ---- 한 앱이 대답을 안 해도 다른 앱의 콜은 바로 (기사님 기록: T맵이 앞에 있을 때 뜬 카카오 콜이 1.5~3.5초) ----
+
+    /** 앞에 있던 앱이 멈춰 있어도 그 위에 뜬 콜카드는 바로 읽는다. 멈췄던 앱도 풀리면 읽는다 */
+    @Test fun stuckAppDoesNotHoldNewCard() {
+        CallReaderService.patienceMs = 80
+        val hold = CountDownLatch(1); val stuck = CountDownLatch(1)
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000"), onRoot = { stuck.countDown(); hold.await(20, TimeUnit.SECONDS) })
+        event(CONTENT, 1); assertTrue(stuck.await(5, TimeUnit.SECONDS))
+        try {
+            open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000")); event(OPENED, 2)
+            assertTrue("멈춘 앱을 기다리느라 새 콜을 못 읽음", until(2) { calls().size == 1 }); assertTrue(calls().single().contains("마바노래방"))
+        } finally { hold.countDown() }
+        assertTrue("멈췄던 앱을 다시 안 읽음", until(5) { calls().size == 2 })
+    }
+
+    /** 글자를 가져오다 멈춰도, 알림이 한 번만 와도 마찬가지. 멈춘 앱에 자꾸 다시 묻지 않는다 */
+    @Test fun stuckWindowInSameScanIsSkipped() {
+        CallReaderService.patienceMs = 80
+        val hold = CountDownLatch(1); val asked = AtomicInteger()
+        open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000"))
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000")) { if (it == 0) { asked.incrementAndGet(); hold.await(20, TimeUnit.SECONDS) } }   // 맨 위 = 먼저 읽는 창
+        event(OPENED, 7)   // 어느 창인지 모르는 변화 → 전부 읽기
+        try {
+            assertTrue("멈춘 앱을 기다리느라 뒤 창의 콜을 못 읽음", until(2) { calls().size == 1 })
+            repeat(6) { pass(100); event(CONTENT, 1); (svc.javaClass.getDeclaredField("pollTask").apply { isAccessible = true }.get(svc) as Runnable).let { p -> field<android.os.Handler>("bg").post(p) } }
+            assertEquals("대답 없는 앱에 자꾸 다시 물음", 1, asked.get())
+        } finally { hold.countDown() }
+        assertTrue(until(5) { pass(20); calls().size == 2 })
+    }
+
+    /** 말풍선을 보일지 정하느라 앱 이름을 물어보는 것도 콜 읽기를 막지 않는다 */
+    @Test fun askingWhichAppIsShownDoesNotHoldReading() {
+        val hold = CountDownLatch(1)
+        open(5, listOf("지도"), onRoot = { hold.await(20, TimeUnit.SECONDS) })
+        event(OPENED, 5); pass(150)
+        try {
+            open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000")); event(OPENED, 2)
+            assertTrue(until(2) { calls().size == 1 })
+        } finally { hold.countDown() }
+    }
+
+    /** 새 콜이 뜨면 기다리던 대답을 그 자리에서 제쳐 둔다 (80밀리초도 기다리지 않음) */
+    @Test fun newCardWakesWaiting() {
+        val hold = CountDownLatch(1); val stuck = CountDownLatch(1)   // 참을성 3초인데도 바로
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000"), onRoot = { stuck.countDown(); hold.await(20, TimeUnit.SECONDS) })
+        event(CONTENT, 1); assertTrue(stuck.await(5, TimeUnit.SECONDS))
+        try {
+            val t = System.nanoTime()
+            open(2, card("원천동 마바노래방", "우만동 사아빌라", "30,000")); event(OPENED, 2)
+            assertTrue(until(2) { calls().size == 1 }); assertTrue("새 창이 떠도 앞 창을 계속 기다림", System.nanoTime() - t < 1_500_000_000L)
+        } finally { hold.countDown() }
+    }
+
+    /** 오래 걸린 콜은 어디서 늦었는지, 어느 앱이 대답을 안 했는지 읽기 기록에 남는다. 빠른 콜에는 안 붙는다 */
+    @Test fun slowReadIsExplained() {
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000")); event(OPENED, 1)
+        assertTrue(until(5) { calls().size == 1 }); assertFalse(Store.statusLog(ctx), "🐢" in Store.statusLog(ctx))
+        CallReaderService.patienceMs = 80
+        val from = android.os.SystemClock.uptimeMillis(); val asked = CountDownLatch(1); val go = CountDownLatch(1)
+        shown.clear(); open(1, card("원천동 마바노래방", "우만동 사아빌라", "30,000"), onRoot = { asked.countDown(); go.await(20, TimeUnit.SECONDS) }); event(CONTENT, 1)
+        pass(200); assertTrue(asked.await(5, TimeUnit.SECONDS))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(1300, TimeUnit.MILLISECONDS); go.countDown()
+        assertTrue(until(5) { calls().size == 2 && "🐢" in Store.statusLog(ctx) })
+        val line = Store.statusLog(ctx).lines().first { "🐢" in it }
+        assertTrue(line, Regex("창 (1\\.\\d\\d)").containsMatchIn(line)); assertTrue(android.os.SystemClock.uptimeMillis() - from >= 1300)
+    }
+
+    /** 버튼 이름을 물어보는 동안에도 새 콜 소식을 받는다. 이름을 알게 되면 [수락]은 그대로 기록된다 */
+    @Test fun askingButtonNameDoesNotHoldNotices() {
+        svc.handleScreen(LOGI, card("매탄동 가나식당", "인계동 다라아파트", "20,000") + listOf("수락", "거부"), "w"); assertTrue(Store.trips(ctx).isEmpty())
+        val hold = CountDownLatch(1); val asked = CountDownLatch(1)
+        svc.buttonOf = { Node(1, "수락") { asked.countDown(); hold.await(5, TimeUnit.SECONDS) } }
+        try {
+            val t = System.nanoTime()
+            svc.onAccessibilityEvent(android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED).apply { packageName = LOGI })
+            assertTrue("버튼 이름을 기다리느라 알림 받는 줄이 멈춤", System.nanoTime() - t < 2_000_000_000L)
+            assertTrue("버튼에 묻지 않음", asked.await(5, TimeUnit.SECONDS))
+        } finally { hold.countDown() }
+        assertTrue("누른 [수락]이 기록 안 됨", until(5) { Store.trips(ctx).size == 1 })
+    }
+
+    /** 먹통이 된 앱은 6초 뒤 그만두고, 풀리면 처음부터 다시 읽는다 (반쪽만 읽은 글자는 쓰지 않음) */
+    @Test fun deadAppIsGivenUpAndAskedAgain() {
+        CallReaderService.patienceMs = 80
+        val go = CountDownLatch(1); val asked = CountDownLatch(1); val first = AtomicInteger()
+        open(1, card("매탄동 가나식당", "인계동 다라아파트", "20,000")) { if (it == 0) first.incrementAndGet(); if (it == 2 && first.get() == 1) { asked.countDown(); go.await(20, TimeUnit.SECONDS) } }
+        event(CONTENT, 1); assertTrue(asked.await(5, TimeUnit.SECONDS)); Thread.sleep(150)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS); assertTrue(calls().isEmpty()); go.countDown()
+        assertTrue(until(5) { pass(20); calls().size == 1 }); assertTrue("처음부터 다시 안 읽음", first.get() >= 2)
     }
 }

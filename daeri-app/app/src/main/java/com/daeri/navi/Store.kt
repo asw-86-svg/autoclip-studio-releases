@@ -799,7 +799,7 @@ object Store {
 
     // ---------------- 읽은 화면 기록 (문제 해결용) ----------------
     private val dumpLock = Any()
-    fun addDump(ctx: Context, app: String, texts: List<String>): Unit = synchronized(dumpLock) {
+    fun addDump(ctx: Context, app: String, texts: List<String>, at: Long = System.currentTimeMillis()): Unit = synchronized(dumpLock) {
         val body = texts.joinToString("\n") { "• " + it.replace("\n", " ⏎ ") }.take(3000)
         val arr = runCatching { JSONArray(p(ctx).getString("dumps", "[]")) }.getOrDefault(JSONArray())
         // 숫자만 바뀐 같은 화면(카카오 '남은시간 30분 35초' 대기 화면 등)은 한 번만 — 중요한 화면이 밀려나지 않게
@@ -808,7 +808,7 @@ object Store {
             val o = arr.getJSONObject(i)
             if (o.optString("app") == app && shape(o.optString("body")) == shape(body)) return
         }
-        val out = JSONArray().put(JSONObject().put("app", app).put("at", System.currentTimeMillis()).put("body", body))
+        val out = JSONArray().put(JSONObject().put("app", app).put("at", at).put("body", body))
         for (i in 0 until minOf(arr.length(), MAX_DUMPS - 1)) out.put(arr.getJSONObject(i))
         p(ctx).edit().putString("dumps", out.toString()).apply()
     }
