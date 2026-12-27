@@ -767,7 +767,7 @@ object Store {
     }
 
     var Context.detectPaused: Boolean
-        // 출근 누르기 전까지는 콜을 읽지 않는다 (기본 = 퇴근 상태)
+        // 퇴근 상태인지 (기본 = 퇴근). 콜은 퇴근 중에도 늘 모으고(기사님: "출근을 누르던 말던 콜 울리면 수집"), 말풍선·진동·근무 시간만 출근 중에
         get() = p(this).getBoolean("paused", true)
         set(v) = p(this).edit().putBoolean("paused", v).apply()
 

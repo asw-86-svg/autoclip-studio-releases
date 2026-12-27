@@ -213,7 +213,7 @@ class SummaryTest {
         assertEquals(listOf("수입" to "30,000", "수수료" to "-1,000", "순익" to "29,000"), rows(detail(last!!)).take(3))
     }
 
-    /** 퇴근 리포트도 같은 창을 쓴다: [계속 운행]은 닫기만, [퇴근]을 눌러야 콜 읽기가 꺼진다 */
+    /** 퇴근 리포트도 같은 창을 쓴다: [계속 운행]은 닫기만, [퇴근]을 눌러야 퇴근 상태가 된다 */
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun clockOutReport() {
         with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000; ctx.detectPaused = false }
         Store.upsertTrip(ctx, Store.Trip(id = 1L, time = System.currentTimeMillis(), origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 30_000))

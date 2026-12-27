@@ -114,10 +114,46 @@ class FlowTest {
         assertEquals(1, trips().size)
     }
 
-    @Test fun pausedReadsNothing() {
+    /** 화면이 바뀌었다는 알림이 왔을 때 읽을 채비를 하는지 (seenAt = 읽으려고 적어 둔 시각) */
+    private fun noticed(pkg: String): Boolean {
+        val f = svc.javaClass.getDeclaredField("seenAt").apply { isAccessible = true }
+        f.set(svc, 0L)
+        val e = android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        e.packageName = pkg; e.eventTime = 777L
+        svc.onAccessibilityEvent(e)
+        return (f.get(svc) as Long) != 0L
+    }
+
+    /** 출근을 누르든 안 누르든 콜 화면이 바뀌면 읽는다 (기사님: "그냥 출근을 누르던 말던 콜 울리면 수집") */
+    @Test fun readsWhetherClockedInOrNot() {
+        assertTrue(noticed(LOGI))
         ctx.detectPaused = true
-        // 퇴근 상태: 서비스가 이벤트를 무시 (handleScreen 은 이벤트 뒤에서만 불림) — 여기선 상태값만 확인
-        assertTrue(ctx.detectPaused)
+        assertTrue("퇴근이라고 안 읽음", noticed(LOGI))
+        // 0.5초 안전망도 퇴근 중에 돈다
+        val from = svc.javaClass.getDeclaredField("scanFrom").apply { isAccessible = true }
+        android.os.SystemClock.setCurrentTimeMillis(5_000L)
+        from.set(svc, 0L)
+        (svc.javaClass.getDeclaredField("pollTask").apply { isAccessible = true }.get(svc) as Runnable).run()
+        assertTrue("퇴근이라고 안전망이 쉼", (from.get(svc) as Long) > 0L)
+    }
+
+    /** 퇴근 중에 모으면: 목록·콜 포인트에는 쌓이고, 말풍선·진동·근무 시간은 없다. 잡은 콜은 자동운행기록에 */
+    @Test fun offDutyCollectsQuietly() = with(Store) {
+        ctx.detectPaused = true; ctx.kakaoBubble = true; ctx.bubbleVibrate = true
+        val vib = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator)
+        fun main() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        svc.handleScreen(KAKAO, soloCard); main(); Store.flush()
+        assertEquals(1, Store.history(ctx).size); assertEquals(1, CallPoints.all(ctx).size)
+        assertNull("퇴근인데 말풍선", svc.javaClass.getDeclaredField("bubble").apply { isAccessible = true }.get(svc))
+        assertFalse("퇴근인데 진동", vib.isVibrating); assertEquals(0L, vib.milliseconds)
+        assertEquals(0L, ctx.workStart); assertTrue(ctx.detectPaused)
+        svc.handleClick(KAKAO, listOf("단독배정 수락")); svc.handleScreen(KAKAO, assigned)
+        val t = trips().single(); assertEquals(27200, t.fare); assertFalse("일지에 바로 들어감", t.confirmed)
+        // 출근하면 다음 새 콜부터 예전처럼 말풍선·진동
+        ctx.detectPaused = false
+        svc.handleScreen(LOGI, listOf("상세배차정보", "출발지", "탁송)수원오목천로121-3", "도착지", "분당현대글로비스/톨포", "요금", "25,000")); main()
+        assertNotNull("출근 중 말풍선", svc.javaClass.getDeclaredField("bubble").apply { isAccessible = true }.get(svc))
+        assertTrue("출근 중 진동", vib.milliseconds > 0L)
     }
 
     /** T맵 대리 콜카드 (기사님 화면 사진 기준) → [콜 수락하기] → 자동운행기록 1건, 수수료 0원(실수익) */

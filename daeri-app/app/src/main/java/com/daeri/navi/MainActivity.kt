@@ -371,7 +371,7 @@ class MainActivity : Activity() {
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
                     addView(text("오늘의 운행", 14f, grey, bold = true))
-                    addView(text(if (working) "오늘도 꿀콜만 담아 가요!" else "출근 누르면 콜을 읽어 드려요", 15f, white, bold = true))
+                    addView(text(if (working) "오늘도 꿀콜만 담아 가요!" else if (serviceEnabled()) "콜은 알아서 모으고 있어요" else "접근성을 켜면 콜을 모아 드려요", 15f, white, bold = true))
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             })
             if (working) {
@@ -428,7 +428,7 @@ class MainActivity : Activity() {
                 })
             } else {
                 addView(row(listOf(pillButton("출 근", blue, white) { clockIn(today) })))
-                addView(text("⚪ 퇴근 · 자동 읽기 꺼짐", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
+                addView(text("⚪ 퇴근", 13f, grey).apply { setPadding(0, dp(8), 0, 0) })
             }
         })
 
@@ -550,7 +550,7 @@ class MainActivity : Activity() {
         Store.addWorkDay(this, today)
         detectPaused = false
         CallReaderService.instance?.applyBubbleMode()
-        askGoal(today) { toast("출근! 콜 화면을 자동으로 읽어요") }
+        askGoal(today) { toast("출근! 오늘도 안전운행 하세요") }
     }
 
     /** 휴식 시작 / 끝 (콜은 휴식 중에도 계속 읽음 — 근무 시간 계산에서만 뺌) */

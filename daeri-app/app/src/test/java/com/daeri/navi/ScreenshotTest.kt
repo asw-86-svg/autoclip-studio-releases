@@ -177,6 +177,16 @@ class ScreenshotTest {
         shot("home_food", "home", 2600)
     }
 
+    /** 퇴근 상태 홈: 접근성 켜짐 / 꺼짐 (콜은 출근과 상관없이 모은다) */
+    @Test fun homeOffDuty() {
+        assumeTrue(System.getenv("SCREENSHOTS") == "1")
+        val app = RuntimeEnvironment.getApplication()
+        with(Store) { app.detectPaused = true }
+        shot("off_home0", "home")
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${app.packageName}/.CallReaderService")
+        shot("off_home1", "home")
+    }
+
     /** 설정: 고정비 카드의 식비 넣기 켜기·끄기 */
     @Test fun settingsFood() {
         assumeTrue(System.getenv("SCREENSHOTS") == "1")

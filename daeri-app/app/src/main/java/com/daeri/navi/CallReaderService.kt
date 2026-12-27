@@ -172,7 +172,7 @@ class CallReaderService : AccessibilityService() {
     @Volatile private var polling = false
     private val pollTask = object : Runnable {
         override fun run() {
-            if (!detectPaused) { polling = true; scanFrom = android.os.SystemClock.uptimeMillis(); runCatching { scan() }; polling = false }
+            polling = true; scanFrom = android.os.SystemClock.uptimeMillis(); runCatching { scan() }; polling = false
             bg.postDelayed(this, POLL_MS)
         }
     }
@@ -197,7 +197,7 @@ class CallReaderService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || detectPaused) return
+        if (event == null) return
         val type = event.eventType
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val pkg = event.packageName?.toString()
@@ -1015,7 +1015,7 @@ class CallReaderService : AccessibilityService() {
         bubble?.animate()?.scaleX(1.3f)?.scaleY(1.3f)?.setDuration(180)?.withEndAction {
             bubble?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(180)?.start()
         }?.start()
-        if (bubbleVibrate) runCatching {
+        if (bubbleVibrate && !detectPaused) runCatching {
             @Suppress("DEPRECATION")
             val vib = getSystemService(VIBRATOR_SERVICE) as Vibrator
             if (Build.VERSION.SDK_INT >= 26) vib.vibrate(VibrationEffect.createOneShot(80, 120))
