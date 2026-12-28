@@ -445,4 +445,51 @@ class SummaryTest {
     @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun dayCardsInner() = checkDayCards("day_card_inner", 1856, 1940)
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun dayCardsSmall() = checkDayCards("day_card_320", 640, 1280, shrink = true)
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun dayCardsBigFont() { bigFont(); checkDayCards("day_card_big", 968, 2155, shrink = true) }
+
+    /** 기사님(12/29): 출발지 도착지 정보 화면 "여기도 대기 위치 빼줘" — 빈 자리는 지도가 쓴다. 받은 곳 기록은 그대로 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun callScreenWithoutWaitingPlace() {
+        Http.fake = { throw java.io.IOException("시험에서는 인터넷을 안 쓴다") }
+        try {
+            fun mapHeight(area: String, name: String): Int {
+                Store.setCurrent(ctx, CallInfo("카카오T 대리", "사당동 가나원룸텔", "서울 동작구 다라로4길 5", listOf("사당동 가나원룸텔"), listOf("서울 동작구 다라로4길 5"), "22,400",
+                    pkg = "com.kakao.driver", solo = "프로 단독배정", via = "봉천동", recvArea = area, recvLat = 37.4766, recvLng = 126.9816, walkMin = 5, walkKm = 0.31, driveMin = 17, pay = "카드"))
+                val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "call")).setup().get()
+                lay(act, name)
+                val v = act.window.decorView
+                val t = all(v).filterIsInstance<TextView>().map { it.text.toString() }
+                assertTrue(t.toString(), t.none { "대기위치" in it } && t.any { "경유: 봉천동" in it } && t.any { "22,400" in it })
+                return (all(v).filterIsInstance<android.webkit.WebView>().single().parent as View).height
+            }
+            val without = mapHeight("", "call_nowait0"); Store.clearHistory(ctx); val with = mapHeight("동작구 사당동", "call_nowait")
+            println("지도 높이 $with / $without")
+            assertEquals(without, with); assertTrue(with > 0)
+            assertEquals("동작구 사당동", Store.current(ctx)!!.recvArea)
+        } finally { Http.fake = null }
+    }
+
+    /** 기사님(12/29): 받은 콜 목록·자동운행기록·운행일지 검색·일지 수정에서도 대기위치 "거기도 빼". 저장된 값은 수정해도 그대로 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun noWaitingPlaceOnOtherScreens() {
+        Http.fake = { throw java.io.IOException("시험에서는 인터넷을 안 쓴다") }
+        try {
+            val now = System.currentTimeMillis()
+            Store.setCurrent(ctx, CallInfo("카카오T 대리", "사당동 가나원룸텔", "서울 동작구 다라로4길 5", listOf("사당동 가나원룸텔"), listOf("서울 동작구 다라로4길 5"), "22,400",
+                pkg = "com.kakao.driver", via = "봉천동", recvArea = "동작구 사당동", recvLat = 37.4766, recvLng = 126.9816))
+            fun trip(id: Long, ok: Boolean) = Store.upsertTrip(ctx, Store.Trip(id = id, time = now - id, origin = "사당동 가나원룸텔", dest = "서울 동작구 다라로4길 5", via = "봉천동", program = "카카오대리", kind = "대리",
+                fare = 22_400, pkg = "com.kakao.driver", recvArea = "동작구 사당동", recvLat = 37.4766, recvLng = 126.9816, confirmed = ok))
+            trip(1, true); trip(2, false)
+            for ((screen, name) in listOf("calls" to "nowait_calls", "auto" to "nowait_auto", "search" to "nowait_search", "edit" to "nowait_edit")) {
+                val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", screen).putExtra("q", "가나원룸텔").putExtra("trip", 1L)).setup().get()
+                val v = act.window.decorView
+                v.measure(View.MeasureSpec.makeMeasureSpec(968, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2155, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 968, 2155)
+                if (System.getenv("SCREENSHOTS") == "1") Bitmap.createBitmap(968, 2155, Bitmap.Config.ARGB_8888).let { b -> v.draw(Canvas(b)); File("build/screens").apply { mkdirs() }; File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+                val t = all(v).filterIsInstance<TextView>().map { it.text.toString().replace("\u2060", "") }
+                assertTrue("$screen 화면이 안 열림: $t", t.any { "가나원룸텔" in it })
+                assertTrue("$screen: $t", t.none { "대기위치" in it || "동작구 사당동" in it })
+                if (screen == "edit") tap(act, "저장")
+            }
+            val saved = Store.trips(ctx).single { it.id == 1L }
+            assertEquals("동작구 사당동", saved.recvArea); assertEquals(37.4766, saved.recvLat, 0.0); assertEquals(126.9816, saved.recvLng, 0.0)
+            assertEquals("동작구 사당동", Store.history(ctx).first().recvArea)
+        } finally { Http.fake = null }
+    }
 }

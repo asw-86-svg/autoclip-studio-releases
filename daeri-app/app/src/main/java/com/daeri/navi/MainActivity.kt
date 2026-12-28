@@ -828,7 +828,6 @@ class MainActivity : Activity() {
             c.notes.lines().firstOrNull { it.startsWith("[예약]") }?.let { r ->
                 addView(text("🗓 예약 " + r.removePrefix("[예약]").trim(), 13f, 0xFFF5A623.toInt(), bold = true).apply { setPadding(0, dp(6), 0, 0) })
             }
-            if (c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 12f, grey).apply { setPadding(0, dp(6), 0, 0) })
             // 경유지 (카카오 "서정동, 가수동 경유") — 지도에도 주황 핀
             if (c.via.isNotBlank()) addView(text(dot(0xFFF5A623.toInt(), "●  경유: ${c.via}"), 14f, white, bold = true).apply { setPadding(0, dp(6), 0, 0) })
             // 도착지 → 집 (설정에 집 주소가 있을 때, 찾는 대로 채움)
@@ -1272,7 +1271,7 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(6), dp(10), dp(6))
                     background = rounded(innerBg, 12)
-                    addView(addressBox(h, oneLine = true, showRecv = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(addressBox(h, oneLine = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(android.widget.ImageView(this@MainActivity).apply {
                         setImageResource(R.drawable.ic_map)
                         scaleType = android.widget.ImageView.ScaleType.CENTER
@@ -1902,7 +1901,6 @@ class MainActivity : Activity() {
                             if (t.via.isNotEmpty()) addView(text(dot(0xFFF5A623.toInt(), "●  ${t.via}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                             if (t.dest.isNotEmpty()) addView(text(dot(red, "●  ${t.dest}"), 14f, white).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                             if (t.memo.isNotEmpty()) addView(text("📝 ${t.memo}", 13f, grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 13f, grey).apply { maxLines = 1 })
                         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                         if (t.origin.isNotBlank() || t.dest.isNotBlank()) addView(android.widget.ImageView(this@MainActivity).apply {
                             setImageResource(R.drawable.ic_map); scaleType = android.widget.ImageView.ScaleType.CENTER
@@ -2115,7 +2113,6 @@ class MainActivity : Activity() {
             addView(formRow("요금", fare))
             addView(formRow("프로그램", programRow)); addView(programList)
             addView(formRow("종류", kindRow))
-            if (!t?.recvArea.isNullOrEmpty()) addView(formRow("대기위치", text("📍 ${t!!.recvArea}", 15f, white).apply { setPadding(dp(4), dp(12), 0, dp(12)) }))
             addView(formDivider())
             addView(formRow("경유비", row(listOf(viaFee, smallButton("+1000", 0xFF1F3354.toInt(), blue) { add(viaFee, 1000) }, smallButton("+5000", 0xFF1F3354.toInt(), blue) { add(viaFee, 5000) }), weights = listOf(1.6f, 1f, 1f))))
             addView(formRow("팁", row(listOf(tip, smallButton("+1000", 0xFF1F3354.toInt(), blue) { add(tip, 1000) }, smallButton("+5000", 0xFF1F3354.toInt(), blue) { add(tip, 5000) }), weights = listOf(1.6f, 1f, 1f))))
@@ -3285,7 +3282,7 @@ class MainActivity : Activity() {
     }
 
     /** 출발(파란 점) / 도착(빨간 점) 두 줄 */
-    private fun addressBox(c: CallInfo, oneLine: Boolean = false, showRecv: Boolean = false) = LinearLayout(this).apply {
+    private fun addressBox(c: CallInfo, oneLine: Boolean = false) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(4), 0, dp(4))
         val o = c.originDisplay.ifEmpty { c.originRaw.replace('\n', ' ') }.ifEmpty { "(없음)" }
@@ -3295,8 +3292,6 @@ class MainActivity : Activity() {
                 if (oneLine) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, dp(1)) }
             })
         }
-        // 콜 받은 곳 (내 위치)
-        if (showRecv && c.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${c.recvArea}", 13f, grey).apply { maxLines = 1; setPadding(0, dp(2), 0, 0) })
     }
 
     /** 맨 앞 ● 만 색칠 */
