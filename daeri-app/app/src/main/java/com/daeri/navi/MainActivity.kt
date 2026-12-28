@@ -1780,7 +1780,7 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = -dp(14); bottomMargin = if (beforeDate) dp(2) else -dp(6) }   // 다음이 날짜 줄이면 붙지 않게
     }
 
-    /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액, 아래 출발·도착 상자. 누르면 수정 */
+    /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액 (누르면 수정), 아래 출발·도착 상자 (누르면 지도) */
     private fun dayCard(t: Store.Trip, hm: SimpleDateFormat) = card().apply {
         // 촘촘하게 (한 화면에 더 많이)
         setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -1791,7 +1791,12 @@ class MainActivity : Activity() {
             addView(appIcon(CallInfo(t.program, "", "", emptyList(), emptyList(), pkg = t.pkg), size = 40))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
-                addView(text(t.program.ifEmpty { "직접 입력" }, 15f, white, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                // 앱 이름 옆 빈 곳에 실제 운행 시각 (기사님: "운행시간 위치를 어플 옆에 빈공간에 넣고 대기위치 문구 빼")
+                addView(FitRow(this@MainActivity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(text(t.program.ifEmpty { "직접 입력" }, 15f, white, bold = true).apply { maxLines = 1 })
+                    driveLine(t)?.let { addView(text(it, 11f, 0xFF7FD4A0.toInt(), bold = true).apply { maxLines = 1; layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(8) } }) }
+                })
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(2), 0, 0)
@@ -1820,6 +1825,8 @@ class MainActivity : Activity() {
           orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
           background = rounded(innerBg, 10)
           layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+          // 주소 글자를 눌러도 지도 (기사님: "글자 눌러도 지도 열리게"). 주소가 없는 기록은 카드처럼 수정
+          if (t.origin.isNotBlank() || t.dest.isNotBlank()) setOnClickListener { openTripMap(t) }
           addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(6), dp(4), dp(6))
@@ -1831,16 +1838,14 @@ class MainActivity : Activity() {
             addView(line("출발", blue, t.origin.ifEmpty { "-" }))
             if (t.via.isNotEmpty()) addView(line("경유", 0xFFF5A623.toInt(), t.via))
             addView(line("도착", red, t.dest.ifEmpty { "-" }))
-            if (t.recvArea.isNotEmpty()) addView(text("📍 대기위치: ${t.recvArea}", 11f, grey).apply { setPadding(0, dp(2), 0, 0) })
             if (t.pickupMin > 0) addView(text("⏳ 콜 잡고 운행 시작까지 ${durText(t.pickupMin * 60_000L)}", 11f, 0xFFF5C46B.toInt(), bold = true).apply { setPadding(0, dp(2), 0, 0) })
-            driveLine(t)?.let { addView(text(it, 11f, 0xFF7FD4A0.toInt(), bold = true).apply { setPadding(0, dp(2), 0, 0) }) }
           }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
           // 지도 버튼: 누르면 이 기록의 출발지·도착지 지도 (카드의 다른 곳을 누르면 수정)
           addView(android.widget.ImageView(this@MainActivity).apply {
               setImageResource(R.drawable.ic_map); scaleType = android.widget.ImageView.ScaleType.CENTER
               background = rounded(0xFF1F3354.toInt(), 10); contentDescription = "지도 보기"
               setOnClickListener { openTripMap(t) }
-          }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(8); leftMargin = dp(4) })
+          }, LinearLayout.LayoutParams(dp(52), dp(46)).apply { rightMargin = dp(8); leftMargin = dp(4); topMargin = dp(6); bottomMargin = dp(6) })
         })
     }
 
@@ -3544,11 +3549,11 @@ class MainActivity : Activity() {
         addView(button("닫기", 0xFF34343A.toInt()) { onClose() }.apply { minHeight = dp(50); minimumHeight = dp(50) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
     }
 
-    /** "⏱ 운행 20:50 ~ 21:25 (35분)" — 대리 앱에서 읽은 실제 운행 시각. 모르면 null */
+    /** "⏱ 20:50 ~ 21:25 (35분)" — 대리 앱에서 읽은 실제 운행 시각. 모르면 null */
     private fun driveLine(t: Store.Trip): String? {
         if (t.startAt == 0L && t.endAt == 0L) return null
         val hm = SimpleDateFormat("HH:mm", Locale.KOREA)
-        return "⏱ 운행 " + (if (t.startAt > 0) hm.format(Date(t.startAt)) else "?") + " ~ " + (if (t.endAt > 0) hm.format(Date(t.endAt)) else "운행 중") +
+        return "⏱ " + (if (t.startAt > 0) hm.format(Date(t.startAt)) else "?") + " ~ " + (if (t.endAt > 0) hm.format(Date(t.endAt)) else "운행 중") +
             if (t.driveMin > 0) " (${t.driveMin}분)" else ""
     }
 

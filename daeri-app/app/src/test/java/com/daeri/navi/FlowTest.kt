@@ -989,4 +989,45 @@ class FlowTest {
         assertFalse(ts.first { it.id == 78L }.corp)
         assertEquals(0, ts.first { it.id == 77L }.tax)   // 표시만 — 원천징수는 안 건드림
     }
+
+    // ---- 기사님(12/28): 제휴가 아닌 콜에 (제)가 붙음 — 뒤에 깔린 콜 리스트의 '경유 | 제휴 | 64분' 을 읽은 것 ----
+    private val behind = listOf("프로 단독배정 적용중", "...", "출발지", "도착지", "실제수익",
+        "0.9km", "범계동", "경기 화성시 병점동", "경유\u00a0|\u00a0제휴\u00a0|\u00a064분", "52,000", "현금\u00a0|\u00a0확정",
+        "2.1km", "비산동", "안양시만안구 석수동", "법인 | 추천가 | 21분", "20,000 (+2,000P)", "복합 | 확정", "3.0km", "금정동", "경기 군포시 산본동", "18분", "17,600", "현금 | 확정")
+    private val menu = listOf("콜 대기", "콜 수요 지도", "리스트 설정")
+    private fun poil(vararg tag: String) = listOf("출발", "포일동 NH통합IT센터 후문", "도착", "♥", "경기 수원 영통구 망포동 영통아이파크캐슬1단지아파트 116동") + tag +
+        listOf("실제 \n 수익", "카드 | 확정 | 37,600\uE001", "닫기", "수락")
+    private fun kakao(t: List<String>) = CallParser.parse(t, "카카오T 대리", allowFreeText = false)!!
+
+    @Test fun kakaoListBehindCardDoesNotMarkPartner() {
+        for ((name, t) in listOf("뒤 리스트가 먼저" to behind + poil("약 30분 운행") + menu, "뒤 리스트가 나중" to poil("약 30분 운행") + behind + menu,
+            "덜 지워진 리스트" to listOf("2.8km", "방배동", "경유 | 제휴 | 64분", "법인 | 45분", "39,200", "현금 | 확정") + poil("약 30분 운행") + menu, "카드만" to poil("약 30분 운행") + menu)) {
+            val c = kakao(t)
+            assertFalse("$name: 제휴", c.partner); assertFalse("$name: 법인", c.corp); assertFalse("$name: 추천가", c.recommended)
+            assertEquals(name, "카드", c.pay); assertEquals(name, "", c.bonus); assertEquals(name, "", c.via)
+            assertEquals(name, 37_600, CallParser.won(c.fare)); assertEquals(name, 30, c.driveMin)
+            assertEquals(name, "포일동 NH통합IT센터 후문", c.originRaw); assertTrue("$name: ${c.destRaw}", "영통아이파크캐슬1단지" in c.destRaw)
+        }
+        // 말풍선·저장까지: 제휴로 남지 않고, 분당 1,253원이라 꿀콜 표시도 막히지 않는다
+        svc.handleScreen(KAKAO, behind + poil("약 30분 운행") + menu); svc.handleScreen(KAKAO, poil("약 30분 운행", "추천가") + menu)
+        val cur = Store.current(ctx)!!
+        assertFalse(cur.partner); assertFalse(cur.noHoney); assertTrue(cur.recommended)
+        assertEquals(1, Store.history(ctx).count { "포일동" in it.originRaw })
+    }
+
+    /** 이 콜 카드에 적힌 표시는 뒤 리스트가 같이 읽혀도 그대로 붙는다 */
+    @Test fun kakaoMarksOnTheCardAreKept() {
+        for (t in listOf(behind + poil("제휴 | 약 30분 운행") + menu, poil("제휴 | 약 30분 운행") + behind + menu, poil("제휴 | 약 30분 운행") + menu)) assertTrue(kakao(t).partner)
+        assertTrue(kakao(behind + poil("법인 | 약 30분 운행") + menu).corp)
+        assertTrue(kakao(behind + poil("약 30분 운행", "추천가") + menu).recommended)
+        val tcall = kakao(behind + poil("T 전화 | 약 30분 운행", "무료보험") + menu); assertTrue(tcall.tcall); assertTrue(tcall.partner)
+        // 단독배정 카드: 표시가 맨 위에 따로, 버튼도 위에
+        val solo = kakao(behind + listOf("넘기기", "단독배정 확인", "프로 단독배정", "제휴", "도보 600m / 약 11분", "수원시영통구 신동 송원산업",
+            "수원시팔달구 고등동", "수원역푸르지오자이아파트 북문", "카드 | 확정", "실제수익", "20,000"))
+        assertTrue(solo.partner); assertEquals("프로 단독배정", solo.solo); assertEquals(11, solo.walkMin); assertEquals(20_000, CallParser.won(solo.fare)); assertEquals("카드", solo.pay)
+        // 지도 위 도보 시간·예약 시각·경유지도 그대로
+        val more = kakao(behind + listOf("날짜", "예약 43분 후", "12.20 (일) 20:00", "출발", "도보 1.1km(약18분 )", "도착", "약 43분 운행", "출발", "수원시권선구 평동 평동SDR골프아카데미",
+            "경유", "매산동", "도착", "평택시 신장동 송탄소방서", "약 43분 운행", "실제 \n 수익", "카드 | 확정 | 28,000", "닫기", "수락") + menu)
+        assertEquals(18, more.walkMin); assertEquals("매산동", more.via); assertTrue(more.notes, "12/20(일) 20:00" in more.notes); assertFalse(more.partner)
+    }
 }

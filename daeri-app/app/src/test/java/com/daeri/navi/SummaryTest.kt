@@ -410,4 +410,39 @@ class SummaryTest {
         act = editTrip(1L, "edit_ride_again"); line(act, "교통비").first().text = ""; tap(act, "저장")
         assertEquals(0, t(1).ride); assertEquals(33_800, t(1).net)
     }
+
+    // ---- 기사님(12/29): 하루 카드에서 운행 시간은 앱 이름 옆 빈 곳에, 대기위치 줄은 빼기 ----
+    private fun checkDayCards(name: String, w: Int, h: Int, shrink: Boolean = false) {
+        with(Store) { ctx.dayStartHour = 7; ctx.monthFixed = 0; ctx.dayFixed = 0 }
+        val spm = shadowOf(ctx.packageManager)
+        for ((pkg, icon) in listOf("com.logi.test" to "logi", "com.kakao.driver" to "kakaodriver")) {
+            spm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg } })
+            spm.setApplicationIcon(pkg, android.graphics.drawable.BitmapDrawable(ctx.resources, android.graphics.BitmapFactory.decodeStream(javaClass.getResourceAsStream("/icons/$icon.png"))))
+        }
+        val c = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, -7); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        fun at(hh: Int, m: Int) = c + (hh * 60 + m) * 60_000L
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, time = at(10, 45), origin = "경기 수원시 권선구 고색동 12", dest = "전남 무안군 무안읍 가나로 34", program = "로지", kind = "탁송", fare = 100_000, commission = 20_000, transport = 16_600, pkg = "com.logi.test", recvArea = "수원시 권선구 평동", endAt = at(14, 24)))
+        Store.upsertTrip(ctx, Store.Trip(id = 2L, time = at(15, 42), origin = "평택시 비전동 56", dest = "서울 서초구 방배동 다라아파트", program = "카카오대리", kind = "대리", solo = "프로 단독배정", rec = true, fare = 158_400, commission = 1_000, pkg = "com.kakao.driver", recvArea = "평택시 비전동", startAt = at(15, 55), endAt = at(17, 57)))
+        Store.upsertTrip(ctx, Store.Trip(id = 3L, time = at(18, 10), origin = "방배동 마바빌라", dest = "수원시 영통구 망포동", program = "카카오대리", kind = "대리", fare = 40_000, pkg = "com.kakao.driver", recvArea = "서초구 방배동"))
+        val tv = open("day", name, w, h); val t = tv.map { it.text.toString() }
+        assertTrue(t.toString(), t.none { "대기위치" in it })
+        assertEquals(listOf("⏱ ? ~ 14:24", "⏱ 15:55 ~ 17:57 (122분)"), t.filter { it.startsWith("⏱") })
+        assertTrue("⏳ 콜 잡고 운행 시작까지 13분" in t)
+        // 앱 이름과 같은 줄, 이름과 금액 사이 — 서로 겹치거나 잘리지 않는다
+        val x = IntArray(2)
+        fun box(v: TextView): android.graphics.Rect { v.getLocationInWindow(x); return android.graphics.Rect(x[0], x[1], x[0] + v.width, x[1] + v.height) }
+        for ((time, amount) in listOf("⏱ ? ~ 14:24" to "100,000", "⏱ 15:55 ~ 17:57 (122분)" to "158,400")) {
+            val i = t.indexOf(time); val v = tv[i]; val b = box(v); val app = box(tv[i - 1]); val won = box(tv[t.indexOf(amount)])
+            assertTrue("$name 이름 옆이 아님", b.left > app.right && b.centerY() in app.top..app.bottom)
+            assertTrue("$name 금액과 겹침: ${b.right} > ${won.left}", b.right <= won.left)
+            assertTrue("$name 잘림: $time", v.layout.getLineWidth(0) <= v.width && v.lineCount == 1 && v.layout.getEllipsisCount(0) == 0)
+            // 휴대폰 화면에서는 글씨를 줄이지 않고도 들어간다 (운행 시간이 없는 카드의 이름, 아래 ⏳ 줄과 같은 크기)
+            if (!shrink) { assertEquals("$name 시간 글씨가 줄어듦", tv.first { it.text.startsWith("⏳") }.textSize, v.textSize, 0.1f)
+                assertEquals("$name 이름 글씨가 줄어듦", tv.last { it.text.toString() == "카카오대리" }.textSize, tv[i - 1].textSize, 0.1f) }
+        }
+    }
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun dayCardsCover() = checkDayCards("day_card_cover", 968, 2155)
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun dayCardsInner() = checkDayCards("day_card_inner", 1856, 1940)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun dayCardsSmall() = checkDayCards("day_card_320", 640, 1280, shrink = true)
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun dayCardsBigFont() { bigFont(); checkDayCards("day_card_big", 968, 2155, shrink = true) }
 }

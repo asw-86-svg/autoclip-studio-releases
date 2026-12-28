@@ -187,11 +187,35 @@ object CallParser {
     /** allowFreeText=false: 자동 읽기에서는 '출발: / 도착:' 자유 글 형식은 쓰지 않는다 (채팅 등 오인 방지) */
     fun parse(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? =
         parseInner(texts, source, allowFreeText)?.let { c ->
-            if (c.pay.isNotEmpty()) c
+            val own = cardOnly(texts)
+            val p = if (c.pay.isNotEmpty()) c
             // 콜마너 "현금35K": 요금 칸에 결제 방식이 붙어 있으면 그것 (뒤에 깔린 목록의 '후불25K' 를 먼저 집지 않게)
-            else c.copy(pay = PAY_WORD.find(norm(c.fare))?.value ?: payOf(texts))
+            else c.copy(pay = PAY_WORD.find(norm(c.fare))?.value ?: payOf(own))
+            if (p.bonus.isNotEmpty()) p else p.copy(bonus = bonusOf(own))
         }
-            ?.let { c -> if (c.bonus.isNotEmpty()) c else c.copy(bonus = bonusOf(texts)) }
+
+    private val KAKAO_PAY = Regex("""^(카드|현금|복합)\|(미)?확정""")
+    /** 카카오 콜 리스트 한 줄에만 있는 글자: "0.4km", "64분", "7시간후", "경유|제휴|64분", "추천가|29km" (콜카드는 "제휴|약25분운행") */
+    private val LIST_ROW = Regex("""^\d+(\.\d+)?k?m$|^\d+(분|시간)후?$|\|\d+(\.\d+)?(분|k?m)$""")
+    private val LIST_WORDS = setOf("도착지", "정렬옵션", "새로고침", "예약콜리스트")
+    private val CARD_ACCEPT = setOf("수락", "단독배정수락", "단독배정확인")
+    private val CARD_HEAD = setOf("출발", "날짜", "프로단독배정", "단독배정", "넘기기")
+
+    /**
+     * 카카오 콜 리스트 위에 콜카드가 뜰 때 뒤에 깔린 리스트 글자가 같이 읽히면 카드 글자만 남긴다.
+     * (기사님: 제휴가 아닌 콜에 (제)가 붙음 — 뒤 리스트의 '경유 | 제휴 | 64분' 을 이 콜 표시로 읽었음)
+     */
+    fun cardOnly(lines: List<String>): List<String> {
+        val n = lines.map { norm(clean(it)) }
+        val acc = n.indexOfLast { it in CARD_ACCEPT }
+        if (acc < 0 || n.none { KAKAO_PAY.containsMatchIn(it) }) return lines
+        fun row(i: Int) = n[i] in LIST_WORDS || LIST_ROW.containsMatchIn(n[i])
+        val before = (0 until acc).lastOrNull { row(it) }
+        val from = if (before == null) 0 else (before + 1..acc).firstOrNull { n[it] in CARD_HEAD }
+            // 카드 첫머리를 못 찾으면 리스트의 표시 줄만 뺀다
+            ?: return lines.filterIndexed { i, _ -> !('|' in n[i] && row(i)) }
+        return lines.subList(from, (acc + 1 until n.size).firstOrNull { row(it) } ?: n.size)
+    }
 
     private val BONUS = Regex("""\+\s*(\d{1,3}(?:,\d{3})+|\d{3,6})\s*[Pp](?![가-힣A-Za-z])""")
     /** 카카오 요금 옆 추가 포인트 "36,800 (+2,000P)" → "+2,000P" */
@@ -214,11 +238,12 @@ object CallParser {
     }
 
     private fun parseInner(texts: List<String>, source: String = "", allowFreeText: Boolean = true): CallInfo? {
-        val lines = texts.map { clean(it).trim() }.filter { it.isNotEmpty() }
-        if (lines.isEmpty()) return null
+        val whole = texts.map { clean(it).trim() }.filter { it.isNotEmpty() }
+        if (whole.isEmpty()) return null
         // 콜 리스트 화면은 콜이 아님. 리스트 위 '프로 단독배정' 미리보기 창(출발 '서현동 566m', 버튼 없음)도 수집 안 함 (기사님 12/17).
         // [수락]·[넘기기] 버튼이 읽힌 진짜 콜카드는 isListScreen 이 false 라 아래에서 읽힌다
-        if (isListScreen(lines)) return null
+        if (isListScreen(whole)) return null
+        val lines = cardOnly(whole)
         val rec = lines.any { "추천가" in norm(it) }
         // 'T 전화 | 약 17분 운행' 줄 (제휴 자리와 같음)
         val tcall = lines.any { norm(it).let { n -> n == "T전화" || (n.startsWith("T전화") && ("운행" in n || '|' in n)) } }
@@ -250,14 +275,14 @@ object CallParser {
             Regex("""(^|[^가-힣A-Za-z])탁($|[^가-힣A-Za-z0-9])""").containsMatchIn(it) }
         // 카카오 단독배정 카드: "프로 단독배정" 줄 / "단독배정 확인·수락" 버튼 (대기 화면의 '적용중'·남은시간 줄은 아님)
         val solo = when {
-            lines.any { norm(it) == "프로단독배정" } -> "프로 단독배정"
-            lines.any { norm(it).let { n -> n == "단독배정확인" || n == "단독배정수락" || n == "단독배정" } } -> "단독배정"
+            whole.any { norm(it) == "프로단독배정" } -> "프로 단독배정"
+            whole.any { norm(it).let { n -> n == "단독배정확인" || n == "단독배정수락" || n == "단독배정" } } -> "단독배정"
             else -> ""
         }
         // 카카오 귀가지원콜: 콜카드에 '귀가지원' 글자 (대기 화면 메뉴의 '귀가지원콜'은 아님 — 메뉴 글자가 같이 있으면 무시)
         // 콜카드의 "1 초 뒤 자동수락" 버튼은 메뉴가 아니다 (기사님: 귀가콜인데 표시가 안 됨)
-        val menuScreen = lines.any { norm(it).let { n -> "오늘운행마치고" in n || listOf("자동수락중", "자동수락꺼짐", "자동수락켜기", "자동수락멈추기").any { w -> w in n } || n == "단독배정권" || n == "선호도착지" || n == "콜수요지도" } }
-        val homeCall = !menuScreen && lines.any { "귀가지원" in norm(it) }
+        val menuScreen = whole.any { norm(it).let { n -> "오늘운행마치고" in n || listOf("자동수락중", "자동수락꺼짐", "자동수락켜기", "자동수락멈추기").any { w -> w in n } || n == "단독배정권" || n == "선호도착지" || n == "콜수요지도" } }
+        val homeCall = !menuScreen && whole.any { "귀가지원" in norm(it) }
         return parseAll(lines, source, allowFreeText)?.let {
             // 예약 탁송 "11/30(월)18:00)30일18시-19시출발/1톤스틱)부안군번영로57-1" → 앞의 예약 내용은 메모로
             val resv = listOf(it.originRaw, it.destRaw).mapNotNull { a -> reservation(a)?.second }.firstOrNull()

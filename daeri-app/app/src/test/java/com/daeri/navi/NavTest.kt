@@ -81,4 +81,33 @@ class NavTest {
         assertEquals(a, ctl.get())               // 같은 화면(다시 만들지 않음)
         assertEquals("CALL", ctl.get().screen())
     }
+
+    /** 기사님: "글자 눌러도 지도 열리게" — 운행일지 카드의 주소 칸 = 지도, 그 밖의 곳 = 수정 */
+    @Test fun dayAddressTextOpensMap() {
+        val ctx = RuntimeEnvironment.getApplication()
+        with(Store) { ctx.dayStartHour = 0 }
+        val now = System.currentTimeMillis()
+        Store.upsertTrip(ctx, Store.Trip(id = 1, time = now, origin = "포일동 가나센터 후문", via = "내손동", dest = "수원시 영통구 망포동 다라아파트", program = "카카오대리", fare = 37_600, recvArea = "의왕시 포일동"))
+        Store.upsertTrip(ctx, Store.Trip(id = 2, time = now - 1000, origin = "", dest = "", program = "직접 입력", fare = 11_000))
+        fun all(v: android.view.View): List<android.view.View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+        /** 손가락으로 누른 것처럼: 글자에서 위로 올라가며 처음 만나는 누를 수 있는 칸이 눌린다 */
+        fun press(a: MainActivity, find: (android.view.View) -> Boolean) {
+            var v = all(a.window.decorView).last(find)
+            while (!v.hasOnClickListeners()) v = v.parent as android.view.View
+            v.performClick(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        fun text(s: String) = { v: android.view.View -> (v as? android.widget.TextView)?.text?.toString() == s }
+        fun day() = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "day")).setup().get()
+        for (s in listOf("포일동 가나센터 후문", "내손동", "수원시 영통구 망포동 다라아파트", "출발", "도착")) {
+            val a = day(); press(a, text(s)); assertEquals(s, "CALL", a.screen())
+            val shown = a.javaClass.getDeclaredField("viewCall").let { it.isAccessible = true; it.get(a) as CallInfo }
+            assertEquals("포일동 가나센터 후문", shown.originRaw)
+            a.onBackPressed(); assertEquals("DAY", a.screen())
+        }
+        val b = day(); press(b) { it.contentDescription == "지도 보기" }; assertEquals("CALL", b.screen())
+        for (s in listOf("카카오대리", "37,600")) { val a = day(); press(a, text(s)); assertEquals(s, "EDIT", a.screen()) }
+        // 주소가 없는 기록은 주소 칸을 눌러도 수정
+        val c = day(); press(c) { (it as? android.widget.TextView)?.text?.toString() == "-" }; assertEquals("EDIT", c.screen())
+        assertEquals(2, Store.trips(ctx).size)
+    }
 }
