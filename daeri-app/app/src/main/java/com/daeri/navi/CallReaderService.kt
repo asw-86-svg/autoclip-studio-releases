@@ -698,6 +698,8 @@ class CallReaderService : AccessibilityService() {
             // 콜창을 닫은 뒤 나오는 목록·메뉴 화면 글자로 덮어쓰지 않도록 출발·도착 둘 다 있어야 새 콜
             if (call.originRaw.isBlank() || call.destRaw.isBlank()) return false
             val cur = Store.current(this)
+            // 자동배차 창이 끝나 가며 요금 칸이 사라지고 도착지 밑에 모르는 안내가 붙은 모습: 새 콜이 아니라 방금 그 콜 (요금·도착지를 지우지 않게)
+            if (cur != null && call.fadedFrom(cur)) return true
             // 분할 화면의 다른 창에 계속 떠 있는 예전 카드: 이미 읽은 것이니 지금 콜을 바꾸지 않는다 (배정 화면이면 아래로 가서 기록)
             // 창마다 따로 (카카오는 콜 대기 목록 창 위에 콜 카드 창이 따로 뜬다 — 앱 하나로 기억하면 두 창이 서로 '새 콜'로 번갈아 뺏음)
             // 출발·도착이 같아도 요금이 다르면 예전 카드가 아니라 새 콜 (기사님: 같은 길 다른 금액이 수집 안 됨)

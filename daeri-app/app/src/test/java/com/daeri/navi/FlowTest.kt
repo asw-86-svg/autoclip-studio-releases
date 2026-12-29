@@ -1030,4 +1030,42 @@ class FlowTest {
             "경유", "매산동", "도착", "평택시 신장동 송탄소방서", "약 43분 운행", "실제 \n 수익", "카드 | 확정 | 28,000", "닫기", "수락") + menu)
         assertEquals(18, more.walkMin); assertEquals("매산동", more.via); assertTrue(more.notes, "12/20(일) 20:00" in more.notes); assertFalse(more.partner)
     }
+
+    /**
+     * I-Driver 자동배차 창이 끝나며 "배차 시간 초과" 안내가 도착지 바로 밑에 뜬 화면 (기사님 휴대폰 기록 12/29).
+     * 안내 글자가 도착지에 붙어 새 콜로 바뀌면서 요금이 지워지고 도착 위치도 못 찾던 것
+     */
+    private val timeoutOrigin = "자배)(526M)KN)탁)경)13시/수원 팔달구 권선로 477>수원 벌터로29-1 성능장"
+    private fun timeoutCard(sec: Int) = listOf("${sec}초 자동배차 중....", "[즉시배차]시 배차 확정 됩니다.", "출발", timeoutOrigin, "도착", "수원kcar [홍길동]",
+        "요금", "25,000", "기타", "-", "현재위치에서 출발지까지의 거리 : 500.0M", "※ 거부해도 패널티가 발생하지 않음.", "즉시배차", "바로 배차됩니다", "거부")
+
+    @Test fun idriveTimeoutNoticeIsNotDestination() {
+        svc.handleScreen(IDRIVE, listOf("7초 자동배차 중....\n[즉시배차]시 배차 확정 됩니다.", "출발", timeoutOrigin, "도착", "수원kcar [홍길동]", "즉시배차\n바로 배차됩니다", "거부"))
+        svc.handleScreen(IDRIVE, timeoutCard(8))
+        svc.handleScreen(IDRIVE, listOf("0초 자동배차 중....\n[즉시배차]시 배차 확정 됩니다.\n즉시배차\n바로 배차됩니다\n거부", "출발", timeoutOrigin, "도착", "수원kcar [홍길동]", "배차 시간 초과"))
+        svc.handleScreen(IDRIVE, listOf("배차 시간 초과"))
+        val cur = Store.current(ctx)!!
+        assertEquals("수원kcar", cur.destDisplay)
+        assertEquals(25000, CallParser.won(cur.fare))
+        assertEquals("수원 벌터로29-1 성능장", cur.via)
+        assertEquals("수원 팔달구 권선로 477", cur.originDisplay)
+        assertEquals(1, Store.history(ctx).size)
+        assertEquals(0, trips().size)
+    }
+
+    /** 모르는 안내가 붙어도(요금이 사라진 자동배차 창) 콜은 그대로. 요금이 있는 진짜 다른 콜은 새 콜로 받는다 */
+    @Test fun idriveUnknownNoticeKeepsCallButOtherCallIsNew() {
+        svc.handleScreen(IDRIVE, timeoutCard(8))
+        svc.handleScreen(IDRIVE, listOf("0초 자동배차 중....", "출발", timeoutOrigin, "도착", "수원kcar [홍길동]", "다른 분이 먼저 잡은 오더"))
+        assertEquals("수원kcar", Store.current(ctx)!!.destDisplay); assertEquals(25000, CallParser.won(Store.current(ctx)!!.fare)); assertEquals(1, Store.history(ctx).size)
+        svc.handleScreen(IDRIVE, timeoutCard(9).map { if ("kcar" in it) "수원kcar 2호점 앞" else if (it == "25,000") "30,000" else it })
+        assertEquals(30000, CallParser.won(Store.current(ctx)!!.fare)); assertEquals(2, Store.history(ctx).size)
+    }
+
+    /** 안내 글자는 주소가 아니고, 비슷하게 생긴 진짜 도착지는 그대로 읽는다 */
+    @Test fun noticeLinesAreNotAddresses() {
+        fun dest(vararg after: String) = CallParser.parse(listOf("5초 자동배차 중....", "출발", "자배)(434M)탁)수원.고색동1191", "도착", "인천 간석동 235-12", *after, "요금", "40,000", "거부"), "I-Driver", allowFreeText = false)!!.destRaw
+        for (n in listOf("배차 시간 초과", "[I-Driver] [패널티]오더거부 성공", "배차 실패", "자동배차 취소됨", "이미 배차 완료", "배차 요청 실패!")) assertEquals(n, "인천 간석동 235-12", dest(n))
+        for (p in listOf("한빛오더시스템 2층", "초과대교 앞 상가", "성공회대학교 정문")) assertEquals("인천 간석동 235-12 $p", dest(p))
+    }
 }

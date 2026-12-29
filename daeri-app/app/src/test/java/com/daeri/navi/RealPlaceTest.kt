@@ -45,6 +45,8 @@ class RealPlaceTest {
         Case("(성동구)+옥수동한남하이츠", listOf("서울", "성동구")),
         Case("경기 오산시 내삼미로 142", listOf("오산")),
         Case("서울 중구 쌍림동", listOf("서울", "중구")),
+        Case("수원kcar [홍길동]", listOf("수원", "권선구", "서둔동"), suwon),
+        Case("수원 벌터로29-1 성능장", listOf("수원", "권선구", "서둔동"), suwon),
     )
 
     private fun region(lat: Double, lng: Double): String {

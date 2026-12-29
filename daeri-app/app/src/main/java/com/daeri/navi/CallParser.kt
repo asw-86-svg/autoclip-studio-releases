@@ -63,6 +63,10 @@ data class CallInfo(
     /** 방금(2초 안) 읽은 [o] 가 이 콜의 덜 그려진 모습인지: 주소가 둘 다 그대로 이어지고 요금이 다르지 않다 */
     fun completes(o: CallInfo): Boolean = !accepted && !o.accepted && key != o.key && capturedAt - o.capturedAt in 0..2000L && !fareDiffers(o) &&
         CallParser.norm(originRaw).startsWith(CallParser.norm(o.originRaw)) && CallParser.norm(destRaw).startsWith(CallParser.norm(o.destRaw))
+    /** 자동배차 창이 닫히며 요금이 사라지고 도착지 뒤에 글자가 더 붙은 [o] 인지: 출발지가 같고 도착지가 그대로 이어지는 1분 안의 같은 앱 콜 */
+    fun fadedFrom(o: CallInfo): Boolean = autoDispatch && !accepted && pkg == o.pkg && key != o.key && CallParser.won(fare) == 0 && CallParser.won(o.fare) > 0 &&
+        capturedAt - o.capturedAt in 0..60_000L && key.substringBefore('|') == o.key.substringBefore('|') &&
+        o.destRaw.isNotBlank() && CallParser.norm(destRaw).startsWith(CallParser.norm(o.destRaw))
     /** 탁송 콜인지 (로지 "탁송)매송고색로…", 메모·적요의 "탁송", 탁송 앱) — 아니면 대리 */
     /**
      * 왕복 콜: 콜카드에 '왕복'이 적혀 있으면 그 금액에 도착지까지 갔다가 출발지로 돌아오는 것 (기사님 설명).
@@ -589,6 +593,12 @@ object CallParser {
     // 콜마너 "현금45K(+3K)": 뒤의 (+3K)는 추가금 (금액 밑에 따로 표시)
     private val FARE_K = Regex("""^(?:[가-힣]{0,3})\d+(?:\.\d+)?K(?:\(\+\d+(?:\.\d+)?K\))?$""", RegexOption.IGNORE_CASE)
 
+    /**
+     * 카드 위에 잠깐 뜨는 안내 한 줄: "배차 시간 초과", "배차 실패", "[I-Driver] [패널티]오더거부 성공", "배차 취소됨".
+     * 도착지 바로 밑에 뜨면 주소에 이어 붙던 것 (기사님: "수원kcar 배차 시간 초과"). 줄 전체가 안내일 때만 — 주소에 섞인 글자는 건드리지 않는다
+     */
+    private val NOTICE = Regex("""^(?:\[[^\]]{1,12}\])*[가-힣]{0,8}(?:시간초과|(?:배차|오더|수락|거부|거절|취소|요청)(?:에|이|가|을|를)?(?:성공|실패|완료|취소|마감|종료|불가|만료|거부|초과))(?:됨|하였음|했음|되었음)?[.!~]*$""")
+
     // 주소가 아닌 줄(결제·정산·메뉴 글자)에 자주 나오는 말
     private val NOT_ADDR = listOf("수익", "확정", "포인트", "정산", "잔액", "충전", "수수료", "콜받", "카드|", "현금|", "결제", "고객과",
         // 카카오T 대리 화면 메뉴 글자
@@ -674,7 +684,7 @@ object CallParser {
         val t = l.replace(DIST_TAG, "").trim()
         // 카카오 카드의 '향남읍 117m', '향남읍 559m' (내 위치에서 거리) — 주소가 아님
         if (Regex("""^[가-힣]{1,8}\s*\d+(\.\d+)?\s*(m|km)$""", RegexOption.IGNORE_CASE).matches(t)) return false
-        if (norm(t) in UI_WORDS) return false
+        if (norm(t) in UI_WORDS || NOTICE.matches(norm(t))) return false
         if (FARE_K.matches(norm(t))) return false
         if ('|' in t || MONEY.containsMatchIn(t)) return false
         // 지도 위 표지판: "약 40분 운행", "도보 10.2km(약203분)"
