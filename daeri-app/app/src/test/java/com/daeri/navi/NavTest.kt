@@ -2,6 +2,7 @@ package com.daeri.navi
 
 import android.content.Intent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -109,5 +110,28 @@ class NavTest {
         // 주소가 없는 기록은 주소 칸을 눌러도 수정
         val c = day(); press(c) { (it as? android.widget.TextView)?.text?.toString() == "-" }; assertEquals("EDIT", c.screen())
         assertEquals(2, Store.trips(ctx).size)
+    }
+
+    /** 기사님(12/29): 자동운행기록 "여기서도 주소 누르면 지도 나오게" — 지도 버튼과 똑같이 열리고, 기록은 그대로 */
+    @Test fun autoRecordAddressOpensMap() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val c = CallInfo("로지", "탁송)수원시 고색동 가나월드", "경기 파주시 다라로231번가길 35", listOf("수원시 고색동 가나월드"), listOf("경기 파주시 다라로231번가길 35"), "50,000",
+            accepted = true, pkg = "com.logi", via = "내손동")
+        Store.setCurrent(ctx, c, takenAt = System.currentTimeMillis())
+        val before = Store.trips(ctx).single(); assertTrue(!before.confirmed)
+        fun all(v: android.view.View): List<android.view.View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+        fun press(a: MainActivity, find: (android.view.View) -> Boolean) {
+            var v: android.view.View? = all(a.window.decorView).last(find)
+            while (v != null && !v.hasOnClickListeners()) v = v.parent as? android.view.View
+            v?.performClick(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        fun auto() = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "auto")).setup().get()
+        for (w in listOf("가나월드", "내손동", "다라로231번가길 35")) {
+            val a = auto(); press(a) { v -> v is android.widget.TextView && w in v.text.toString().replace("\u2060", "") }
+            assertEquals(w, "CALL", a.screen()); a.onBackPressed(); assertEquals("AUTO", a.screen())
+        }
+        for (w in listOf("탁송", "50,000")) { val a = auto(); press(a) { v -> (v as? android.widget.TextView)?.text?.toString() == w }; assertEquals(w, "AUTO", a.screen()) }
+        val b = auto(); press(b) { v -> (v as? android.widget.TextView)?.text?.toString() == "일지에 추가" }; assertEquals("EDIT", b.screen())
+        assertEquals(before, Store.trips(ctx).single())
     }
 }

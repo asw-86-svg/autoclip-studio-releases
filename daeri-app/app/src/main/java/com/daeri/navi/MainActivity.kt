@@ -1662,6 +1662,11 @@ class MainActivity : Activity() {
         }
         val f = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA)
         shown.forEach { t ->
+            /** 지도 버튼과 주소 칸이 같이 쓴다 */
+            fun map() {
+                val h = Store.history(this).firstOrNull { it.key == t.callKey }
+                if (h != null) openCall(h) else navigate(App.KAKAO, listOf(t.dest).filter { it.isNotBlank() })
+            }
             root.addView(card().apply {
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1688,6 +1693,8 @@ class MainActivity : Activity() {
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     background = rounded(innerBg, 12)
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+                    // 주소를 눌러도 지도 (기사님: "여기서도 주소 누르면 지도 나오게")
+                    setOnClickListener { map() }
                     listOfNotNull(
                         dot(blue, "●  ${t.origin.ifEmpty { "(출발지 없음)" }}"),
                         if (t.via.isNotEmpty()) dot(0xFFF5A623.toInt(), "●  ${t.via} 경유") else null,
@@ -1700,10 +1707,7 @@ class MainActivity : Activity() {
                     android.widget.ImageView(this@MainActivity).apply {
                         setImageResource(R.drawable.ic_map); scaleType = android.widget.ImageView.ScaleType.CENTER
                         background = rounded(innerBg, 12); minimumHeight = dp(52)
-                        setOnClickListener {
-                            val h = Store.history(this@MainActivity).firstOrNull { it.key == t.callKey }
-                            if (h != null) openCall(h) else navigate(App.KAKAO, listOf(t.dest).filter { it.isNotBlank() })
-                        }
+                        setOnClickListener { map() }
                     },
                     smallButton("삭제", 0xFF3A2224.toInt(), red) {
                         confirm("이 기록을 지울까요?") { Store.deleteTrip(this@MainActivity, t.id); render() }
