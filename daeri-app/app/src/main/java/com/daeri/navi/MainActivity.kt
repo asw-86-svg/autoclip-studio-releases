@@ -144,7 +144,7 @@ class MainActivity : Activity() {
         savedInstanceState?.let { restoreState(it) }
         // 광고 목록 새로 확인 (1시간마다). 바뀌면 홈 화면 다시 그림
         Ads.refresh(this) { runOnUiThread { if (screen == Screen.HOME && !isFinishing) render() } }
-        if (savedInstanceState == null) handleIntent(intent) else render()
+        if (savedInstanceState == null) handleIntent(intent) else { render(); savedInstanceState.getStringArrayList("typed")?.let { putTyped(it) } }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -155,6 +155,37 @@ class MainActivity : Activity() {
         out.putLong("editing", editing?.id ?: -1L); out.putString("editBack", editBack.name)
         out.putString("searchQ", searchQ); out.putBoolean("logList", logListMode)
         out.putInt("scrollY", scroll.scrollY)
+        // 저장 전에 적던 내용 (뒤에서 앱이 꺼졌다 다시 켜져도 남게)
+        (if (screen == Screen.EDIT) formSnap?.invoke() else draft)?.let { out.putBundle("draft", it) }
+        if (screen in setOf(Screen.PASTE, Screen.SETTINGS)) out.putStringArrayList("typed", ArrayList(typedTexts()))
+    }
+
+    // ---- 저장 전에 적던 내용 지키기 (기사님: "입력하고 홈으로 나갔다 들어오면 0으로 됨") ----
+    /** 일지 수정: 지금 칸에 적힌 내용 / 저장하기 / 화면을 열었을 때의 내용 */
+    private var formSnap: (() -> Bundle)? = null
+    private var formSave: (() -> Unit)? = null
+    private var formFirst = ""
+    /** 저장하지 않고 다른 화면(말풍선으로 연 콜 등)으로 넘어간 일지의 적던 내용. 그 일지로 돌아오면 다시 채운다 */
+    private var draft: Bundle? = null
+    private fun formSig(b: Bundle) = "${b.getLong("time")}\u0001${b.getString("kind")}\u0001" + b.getStringArrayList("f").orEmpty().joinToString("\u0001") { it.trim() }
+        .replace(Regex("(?<=\u0001)0(?=\u0001)"), "")   // 숫자 칸의 0 과 빈칸은 같은 것
+    private fun formDirty() = screen == Screen.EDIT && formSnap?.invoke()?.let { formSig(it) != formFirst } == true
+
+    private fun inputs(v: View = root): List<EditText> = when (v) {
+        is EditText -> listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { inputs(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+    private fun typedTexts() = inputs().map { it.text.toString() }
+    /** 설정 화면을 그렸을 때 칸에 들어 있던 저장값 — 이것과 달라진 칸이 '적던 칸' */
+    private var shown = emptyList<String>()
+    /** 같은 화면을 다시 그린 뒤 적던 글자를 도로 넣는다 (칸 수가 달라졌으면 어느 칸인지 모르므로 넣지 않음) */
+    private fun putTyped(old: List<String>) { val now = inputs(); if (now.size == old.size) now.forEachIndexed { i, e -> if (e.text.toString() != old[i]) e.setText(old[i]) } }
+
+    /** 앱으로 돌아왔을 때 다시 그리기. 글자를 적는 화면은 이미 그려져 있으면 건드리지 않는다 */
+    private fun renderBack() {
+        if (screen in setOf(Screen.EDIT, Screen.PASTE) && lastScreen == screen && root.childCount > 0) return
+        render()
     }
 
     private fun restoreState(b: Bundle) {
@@ -167,6 +198,7 @@ class MainActivity : Activity() {
             editing = Store.trips(this).firstOrNull { it.id == id }
             editBack = Screen.valueOf(b.getString("editBack") ?: "DAY")
             searchQ = b.getString("searchQ").orEmpty(); logListMode = b.getBoolean("logList")
+            draft = b.getBundle("draft")
             restoreScroll = b.getInt("scrollY", 0)
             lastScreen = null
         }.onFailure { screen = Screen.HOME; backStack.clear() }
@@ -183,7 +215,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
-        render()
+        if (intent.getStringExtra("open") != null || intent.action == Intent.ACTION_SEND) render() else renderBack()
     }
 
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
@@ -209,19 +241,30 @@ class MainActivity : Activity() {
             askedLocation = true
             requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), 1)
         }
-        render()
+        renderBack()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        render()
+        renderBack()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (formDirty()) {
+            AlertDialog.Builder(this).setMessage("고친 내용을 저장할까요?")
+                .setPositiveButton("저장") { _, _ -> formSave?.invoke() }
+                .setNegativeButton("저장 안 함") { _, _ -> formSnap = null; goBack() }
+                .setNeutralButton("취소", null).show()
+            return
+        }
+        goBack()
+    }
+
+    private fun goBack() {
         when {
             backStack.isNotEmpty() -> go(backStack.last())
-            screen == Screen.HOME -> super.onBackPressed()
+            screen == Screen.HOME -> @Suppress("DEPRECATION") super.onBackPressed()
             else -> go(Screen.HOME)
         }
     }
@@ -253,7 +296,13 @@ class MainActivity : Activity() {
 
     private fun handleIntent(i: Intent?) {
         // 알림·말풍선·공유로 바로 열린 화면은 그 전 기록을 버린다 (뒤로 = 홈)
-        if (i?.getStringExtra("open") != null || i?.action == Intent.ACTION_SEND) { backStack.clear(); pinnedCall = null }
+        if (i?.getStringExtra("open") != null || i?.action == Intent.ACTION_SEND) {
+            // 단, 일지에 적던 내용이 있으면 뒤로 = 적던 일지로
+            if (formDirty() && i.getStringExtra("open") != "edit") { draft = formSnap?.invoke(); scrollPos[Screen.EDIT] = scroll.scrollY; backStack.add(Screen.EDIT) }
+            else if (draft != null && Screen.EDIT in backStack) while (backStack.last() != Screen.EDIT) backStack.removeAt(backStack.size - 1)
+            else backStack.clear()
+            pinnedCall = null
+        }
         when (i?.getStringExtra("open")) {
             "auto" -> screen = Screen.AUTO
             "call" -> { screen = Screen.CALL; pinnedCall = null }   // 말풍선·알림으로 열면 지금 콜
@@ -297,6 +346,9 @@ class MainActivity : Activity() {
         // 콜 상세를 떠나면 실시간 위치 끄기 (배터리)
         stopWatch?.invoke(); stopWatch = null; callWeb = null; foldEnd = null; liveHere = null; memoWeb = null; demandWeb = null
         if (screen != Screen.CALL) viewCall = null
+        formSnap = null; formSave = null
+        // 설정은 단추 하나만 눌러도 다시 그리므로, 아직 저장하지 않은 고정비·집 주소를 도로 넣는다
+        val typed = if (screen == Screen.SETTINGS && lastScreen == screen) typedTexts() else null; val before = shown
         root.removeAllViews()
         footer.removeAllViews(); footer.visibility = View.GONE
         feeStartCache = null
@@ -317,6 +369,10 @@ class MainActivity : Activity() {
             Screen.MEMO -> renderMemo()
             Screen.DEMAND -> renderDemand()
             Screen.SHARE -> renderShare()
+        }
+        if (screen == Screen.SETTINGS) {
+            shown = typedTexts()
+            if (typed != null && typed.size == before.size && typed.size == shown.size) putTyped(typed.mapIndexed { i, x -> if (x != before[i]) x else shown[i] })
         }
         if (lastScreen != screen) { val y = restoreScroll ?: 0; restoreScroll = null; scroll.post { scroll.scrollTo(0, y) } }
         lastScreen = screen
@@ -1991,6 +2047,7 @@ class MainActivity : Activity() {
     private fun openEditor(t: Store.Trip?) {
         editing = t
         editBack = screen
+        if (t == null) draft = null
         go(Screen.EDIT)
     }
 
@@ -1998,6 +2055,7 @@ class MainActivity : Activity() {
         val t = editing
         if (t == null) setTop("새일지 등록", true)
         else setTop("일지 수정", true, "삭제") { confirm("이 기록을 지울까요?\n(휴지통에서 30일 동안 되살릴 수 있어요)") { Store.deleteTrip(this, t.id); go(editBack) } }
+        val kept = draft?.takeIf { it.getLong("id") == (t?.id ?: -1L) }; draft = null
         val cal = Calendar.getInstance().apply {
             timeInMillis = t?.time ?: run {
                 val now = Calendar.getInstance()
@@ -2178,6 +2236,8 @@ class MainActivity : Activity() {
 
         fun save(zeroCommission: Boolean) {
             if (zeroCommission) { settingCommission = true; commission.setText("0"); settingCommission = false }
+            // 화면을 열어 둔 사이 기록된 것(운행 시작·종료 등)을 지우지 않게, 이 화면에 없는 값은 지금 저장된 것에서
+            val t = t?.let { o -> Store.trips(this).firstOrNull { it.id == o.id } ?: o }
             Store.upsertTrip(this, Store.Trip(
                 id = t?.id ?: System.currentTimeMillis(), time = cal.timeInMillis,
                 origin = origin.text.toString().trim(), via = via.text.toString().trim(), dest = dest.text.toString().trim(),
@@ -2217,6 +2277,25 @@ class MainActivity : Activity() {
             button("저장", blue) { save(false) },
             zeroBtn,
         ), weights = listOf(1.2f, 1f)))
+
+        // 저장 전에 적던 내용: 화면이 새로 만들어져도 남게
+        val fields = listOf(origin, via, dest, program, fare, viaFee, tip, commission, insurance, transport, ride, tax, memo)
+        val snap = {
+            Bundle().apply {
+                putLong("id", t?.id ?: -1L); putLong("time", cal.timeInMillis); putString("kind", kind); putBoolean("touched", commissionTouched)
+                putStringArrayList("f", ArrayList(fields.map { it.text.toString() })); putString("first", formFirst)
+            }
+        }
+        formFirst = ""; formFirst = formSig(snap()); formSnap = snap; formSave = { save(false) }
+        kept?.let { b ->
+            b.getString("first")?.takeIf { it.isNotEmpty() }?.let { formFirst = it }
+            cal.timeInMillis = b.getLong("time"); dateBtn.text = dFmt.format(cal.time); timeBtn.text = tFmt.format(cal.time)
+            kind = b.getString("kind") ?: kind; drawKind()
+            b.getStringArrayList("f")?.takeIf { it.size == fields.size }?.forEachIndexed { i, x -> if (fields[i].text.toString() != x) fields[i].setText(x) }
+            // 요금을 도로 넣을 때 자동 계산된 수수료가 적던 수수료를 덮지 않게 한 번 더
+            b.getStringArrayList("f")?.getOrNull(fields.indexOf(commission))?.let { if (commission.text.toString() != it) commission.setText(it) }
+            commissionTouched = b.getBoolean("touched"); recalc()
+        }
     }
 
     private fun sectionTitle(s: String) = text(s, 14f, grey, bold = true).apply { setPadding(dp(6), dp(6), 0, dp(6)) }
