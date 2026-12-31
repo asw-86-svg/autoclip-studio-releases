@@ -148,7 +148,7 @@ object Store {
         val homeCall: Boolean = false,
         /** 카카오 T 전화 콜 */
         val tcall: Boolean = false,
-        /** 원천징수 3.3% (업체가 떼고 주는 세금) — 지출에 들어감 */
+        /** 원천징수 (2026년까지 받은 돈 3.3%, 2027년부터 2.2%. 업체가 떼고 주는 세금) — 지출에 들어감 */
         val tax: Int = 0,
         /** 실제 운행 시작·종료 시각 (대리 앱의 운행 시작·종료 버튼/화면을 읽어 기록, 모르면 0) */
         val startAt: Long = 0L, val endAt: Long = 0L,

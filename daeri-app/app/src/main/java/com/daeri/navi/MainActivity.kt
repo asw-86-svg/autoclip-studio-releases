@@ -2070,9 +2070,24 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("운행 정보"))
         val dateBtn = smallButton(dFmt.format(cal.time), innerBg)
         val timeBtn = smallButton(tFmt.format(cal.time), innerBg)
+        // 원천징수율: 2027년 1월 1일에 '받는' 돈부터 3.3% → 2.2% (소득세법 제129조 개정, 로지 안내 12/31). 운행한 날이 아니라 돈 받은 날 기준이라
+        // 2026년 12월 운행은 언제 받았는지에 따라 달라서 둘 다 보여준다
+        val tax33 = smallButton("3.3%", innerBg); val tax22 = smallButton("2.2%", innerBg)
+        val tax0 = smallButton("0원", innerBg); var taxRow: LinearLayout? = null
+        fun drawTaxRate() {
+            val ym = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH); val jan = 2027 * 12; val both = ym == jan - 1
+            tax33.visibility = if (ym < jan) View.VISIBLE else View.GONE
+            tax22.visibility = if (ym >= jan - 1) View.VISIBLE else View.GONE
+            // 단추가 셋일 때는 좁은 화면에서도 글자가 꺾이거나 금액이 잘리지 않게 간격을 줄인다
+            listOf(tax33, tax22, tax0).forEach { val p = if (both) 0 else dp(4); it.setPadding(p, it.paddingTop, p, it.paddingBottom) }
+            taxRow?.let { r -> for (i in 0 until r.childCount) r.getChildAt(i).apply {
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { if (i == 0) weight = if (both) 1.8f else 1.6f else leftMargin = dp(if (both) 6 else 10) }
+            } }
+        }
+        drawTaxRate()
         dateBtn.setOnClickListener {
             android.app.DatePickerDialog(this, { _, y, m, d ->
-                cal.set(y, m, d); dateBtn.text = dFmt.format(cal.time)
+                cal.set(y, m, d); dateBtn.text = dFmt.format(cal.time); drawTaxRate()
             }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
         }
         timeBtn.setOnClickListener {
@@ -2170,6 +2185,12 @@ class MainActivity : Activity() {
         }
         fun add(e: EditText, n: Int) = e.setText(((e.text.toString().toIntOrNull() ?: 0) + n).toString())
         fun put(e: EditText, n: Int) = e.setText(n.toString())
+        // 원천징수: (요금 + 경유비 − 수수료) 의 3.3% 또는 2.2% — 업체가 세금을 떼고 줄 때
+        fun putTax(per1000: Int) {
+            fun n(e: EditText) = e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
+            put(tax, Math.round((n(fare) + n(viaFee) - n(commission)).coerceAtLeast(0) * per1000 / 1000.0).toInt())
+        }
+        tax33.setOnClickListener { putTax(33) }; tax22.setOnClickListener { putTax(22) }; tax0.setOnClickListener { put(tax, 0) }
 
         root.addView(card().apply {
             addView(formRow("요금", fare))
@@ -2183,11 +2204,7 @@ class MainActivity : Activity() {
             addView(formRow("보험료", row(listOf(insurance, smallButton("1000", innerBg) { put(insurance, 1000) }, smallButton("5000", innerBg) { put(insurance, 5000) }), weights = listOf(1.6f, 1f, 1f))))
             addView(formRow("톨비", row(listOf(transport, modeBtn), weights = listOf(1.6f, 1.2f))))
             addView(formRow("교통비", row(listOf(ride, smallButton("+1000", 0xFF1F3354.toInt(), blue) { add(ride, 1000) }, smallButton("+5000", 0xFF1F3354.toInt(), blue) { add(ride, 5000) }), weights = listOf(1.6f, 1f, 1f))))
-            // 원천징수: (요금 + 경유비 − 수수료) 의 3.3% — 업체가 세금을 떼고 줄 때
-            addView(formRow("원천징수", row(listOf(tax, smallButton("3.3%", innerBg) {
-                fun n(e: EditText) = e.text.toString().filter { it.isDigit() }.toIntOrNull() ?: 0
-                put(tax, Math.round((n(fare) + n(viaFee) - n(commission)).coerceAtLeast(0) * 0.033).toInt())
-            }, smallButton("0원", innerBg) { put(tax, 0) }), weights = listOf(1.6f, 1f, 1f))))
+            addView(formRow("원천징수", row(listOf(tax, tax33, tax22, tax0), weights = listOf(1.6f, 1f, 1f, 1f)).also { taxRow = it })); drawTaxRate()
         })
 
         // ---- 메모 ----
@@ -2289,7 +2306,7 @@ class MainActivity : Activity() {
         formFirst = ""; formFirst = formSig(snap()); formSnap = snap; formSave = { save(false) }
         kept?.let { b ->
             b.getString("first")?.takeIf { it.isNotEmpty() }?.let { formFirst = it }
-            cal.timeInMillis = b.getLong("time"); dateBtn.text = dFmt.format(cal.time); timeBtn.text = tFmt.format(cal.time)
+            cal.timeInMillis = b.getLong("time"); dateBtn.text = dFmt.format(cal.time); timeBtn.text = tFmt.format(cal.time); drawTaxRate()
             kind = b.getString("kind") ?: kind; drawKind()
             b.getStringArrayList("f")?.takeIf { it.size == fields.size }?.forEachIndexed { i, x -> if (fields[i].text.toString() != x) fields[i].setText(x) }
             // 요금을 도로 넣을 때 자동 계산된 수수료가 적던 수수료를 덮지 않게 한 번 더
