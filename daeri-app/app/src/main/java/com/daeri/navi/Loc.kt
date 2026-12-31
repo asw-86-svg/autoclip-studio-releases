@@ -57,7 +57,14 @@ object Loc {
     fun watch(ctx: Context, cb: (Geo.Pt) -> Unit): () -> Unit {
         if (!hasPerm(ctx)) return {}
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val l = android.location.LocationListener { loc -> cb(pt(loc)) }
+        // 기지국·와이파이 위치는 수십~수백 m 씩 어긋난다. GPS 가 잡혀 있으면 그쪽을 믿고, GPS 자리와 정말 멀어졌을 때만 (지하·건물 안) 쓴다 → 점이 왔다 갔다 하지 않음
+        var gps: Location? = null; var gpsAt = 0L
+        val l = android.location.LocationListener { loc ->
+            val now = android.os.SystemClock.elapsedRealtime(); val g = gps
+            if (loc.provider == LocationManager.GPS_PROVIDER) { gps = loc; gpsAt = now }
+            else if (g != null && (now - gpsAt < 20_000 || g.distanceTo(loc) <= maxOf(loc.accuracy, 50f))) return@LocationListener
+            cb(pt(loc))
+        }
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
         // 먼저 최근 위치로 바로 한 번

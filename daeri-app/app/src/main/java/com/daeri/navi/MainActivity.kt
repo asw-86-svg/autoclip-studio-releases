@@ -97,6 +97,19 @@ class MainActivity : Activity() {
     @Volatile private var liveHere: Geo.Pt? = null
     /** 출발지 버튼의 작은 🚶/🚌 표시 — 내 위치가 바뀌면 바로 고침 */
     private val originModeLabels = mutableListOf<TextView>()
+    /**
+     * 콜 수요지도·지도 메모를 보는 동안 내 위치를 계속 따라간다 (기사님: "내 위치가 이동이 안되니?" — 전에는 열 때 한 번만 읽었음).
+     * 화면을 떠나거나 앱이 뒤로 가면 render()·onPause 가 멈춘다
+     */
+    private fun followMe(alive: () -> Boolean, onMove: (Geo.Pt) -> Unit) {
+        stopWatch?.invoke()
+        var begun = false; var live = false
+        fun put(p: Geo.Pt) { if (alive()) { memoHere = p; onMove(p) } }
+        stopWatch = Loc.watch(this) { p -> if (begun) live = true; put(p) }
+        begun = true
+        // 최근 위치도 없을 때 빨리 잡기. 실시간 위치가 이미 왔으면 버린다 (예전 자리로 되돌아가지 않게)
+        Loc.current(this) { p -> if (p != null && !live) put(p) }
+    }
     /** 지금 위치(실시간) → 없으면 5분 안의 최근 위치 */
     private fun hereNow(): Geo.Pt? = liveHere ?: Loc.lastPt(this, 5)
     private var day: Calendar = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, -6) }
@@ -2961,13 +2974,16 @@ class MainActivity : Activity() {
         val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         web.loadUrl("https://$host/assets/memo.html?dark=" + (if (dark) "1" else "0") + kakaoJsKey.takeIf { it.isNotBlank() }?.let { "&kakao=" + Uri.encode(it) }.orEmpty())
         // 처음엔 내 위치로, 모르면 핀들이 다 보이게
+        Loc.lastPt(this, 10)?.let { memoHere = it }
         val known = memoHere ?: Loc.lastPt(this)
         val focus = memoFocus; memoFocus = null
         js(memoJs(known == null && focus == null))
         known?.let { js("setMe(${it.lat},${it.lng},${focus == null});") }
         focus?.let { js("showMemo('$it');") }
-        Loc.current(this) { here ->
-            if (here != null && memoWeb === web) { val first = memoHere == null && known == null && focus == null; memoHere = here; js("setMe(${here.lat},${here.lng},$first);") }
+        // 내 위치 점은 계속 따라오고(글쓰기도 그 자리에), 지도는 처음 한 번만 맞춘다 — 핀을 보는 중에 지도가 움직이면 불편함
+        var first = focus == null
+        followMe({ memoWeb === web }) { here ->
+            js("setMe(${here.lat},${here.lng},${first && (known == null || Geo.kmBetween(known, here) > 1)});"); first = false
         }
         // 지도 높이: 화면에서 위 제목·버튼, 아래 글쓰기 버튼을 뺀 나머지
         val h = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(260))
@@ -3014,6 +3030,9 @@ class MainActivity : Activity() {
         if (group == null) demandTogether = false
         fun load() = CallPoints.all(this).let { if (demandTogether && group != null) Share.merge(group.code, it, Share.others(this)) else it }
         var pts = load()
+        Loc.lastPt(this, 10)?.let { memoHere = it }   // 전에 이 화면을 열었던 자리가 아니라 지금 자리부터
+        var drawnAt: Geo.Pt? = null   // 거리·목록을 마지막으로 셈한 자리
+        var sent = ""                 // 지도에 마지막으로 보낸 동네들
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val state = text("", 13f, 0xFFF5A623.toInt()).apply { visibility = View.GONE; setPadding(dp(4), dp(6), dp(4), 0) }
@@ -3100,6 +3119,7 @@ class MainActivity : Activity() {
             val who = listOf("내 콜만", if (group == null) "다 같이 (모임 들어가기)" else "다 같이 — ${group.name} ${group.members}명") + (if (group != null) listOf("모임 설정") else emptyList())
             // 내 위치를 모르면 반경을 못 재니 전체를 보여준다
             val here = memoHere ?: Loc.lastPt(this)
+            drawnAt = here
             val around = here?.takeIf { demandKm > 0 }
             fun km(a: Demand.Area) = here?.let { Geo.kmBetween(it, Geo.Pt(a.lat, a.lng, "", "")) }
             // 요일·시간은 지금에 맞춘다 (손으로 고르기 전까지)
@@ -3129,7 +3149,9 @@ class MainActivity : Activity() {
             picks.chunked(if (picks.size > 3) 2 else 3).forEach { head.addView(row(it)) }
             lists.values.forEach { head.addView(it) }
 
-            js(Demand.js(r, demandTakson, fit && around == null))
+            // 이동하면서 다시 셈할 때 동네가 그대로면 동그라미를 다시 그리지 않는다 (깜빡임 방지)
+            val areas = Demand.js(r, demandTakson, fit && around == null)
+            if (fit || areas != sent) { js(areas); sent = areas }
             js(if (around != null) "around(${around.lat},${around.lng},$demandKm,$fit);" else "around(0,0,0,false);")
             shown = r
             drawPick()
@@ -3200,11 +3222,12 @@ class MainActivity : Activity() {
             }
         })
         (memoHere ?: Loc.lastPt(this))?.let { js("setMe(${it.lat},${it.lng},false);") }
-        Loc.current(this) { here -> if (here != null && demandWeb === web) {
-            // 처음 알았거나 많이 움직였으면 거리도 다시
-            val moved = (memoHere ?: Loc.lastPt(this))?.let { Geo.kmBetween(it, here) } ?: 999.0
-            memoHere = here; js("setMe(${here.lat},${here.lng},false);"); if (moved > 0.2) draw(moved > 1)
-        } }
+        followMe({ demandWeb === web }) { here ->
+            js("moveMe(${here.lat},${here.lng});")
+            // 처음 알았으면 지도부터 맞추고, 그 뒤로는 100m 움직일 때마다 거리·목록만 다시 (고르는 목록을 펼쳐 둔 동안은 기다림)
+            val from = drawnAt
+            if (from == null) draw(true) else if (folded.isEmpty() && Geo.kmBetween(from, here) > 0.1) draw(false)
+        }
         // 전에 다른 도시로 잘못 저장된 출발지를 새 규칙으로 다시 찾는다 (한 번만, 화면을 보는 동안 뒤에서)
         Demand.fixPlaces(this, { n, all ->
             runOnUiThread { if (demandWeb === web) { state.visibility = View.VISIBLE; state.text = "전에 저장된 위치 다시 확인하는 중… $n / $all" } }

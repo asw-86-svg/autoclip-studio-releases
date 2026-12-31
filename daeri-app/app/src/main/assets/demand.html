@@ -69,10 +69,13 @@
   // 내 위치 둘레 반경 (파란 테두리)
   var ring = null;
   function ringPx() { var e = document.getElementById('map'); return Math.min(e.clientWidth || 350, e.clientHeight || 350); }
-  document.getElementById('here').onclick = function () { if (meLL && impl) { if (ring) { ring[0] = meLL[0]; ring[1] = meLL[1]; impl.ring(true); } else impl.go(meLL[0], meLL[1], true); } else if (window.App) App.noLoc(); };
+  document.getElementById('here').onclick = function () { if (meLL && impl) { if (ring) { ring[0] = meLL[0]; ring[1] = meLL[1]; impl.ring(true); } else impl.go(meLL[0], meLL[1], true); follow = true; } else if (window.App) App.noLoc(); };
 
   // 지도 칸 크기가 바뀌면 다시 맞춘다. 손으로 옮기거나 확대한 뒤에는 보던 자리를 지킨다
   var touched = false, sizeT = null;
+  // 이동하면 지도도 따라간다. 손으로 끌어 다른 곳을 보는 동안은 멈추고, ◎ 를 누르면 다시 따라간다
+  var follow = false, fingers = 0;
+  ['touchstart', 'touchend', 'touchcancel'].forEach(function (e) { document.addEventListener(e, function (v) { fingers = v.touches.length; }, true); });
   ['pointerdown', 'touchstart', 'wheel'].forEach(function (e) { document.addEventListener(e, function () { touched = true; }, true); });
   window.addEventListener('resize', function () {
     clearTimeout(sizeT);
@@ -86,6 +89,7 @@
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' + (note ? ' · ' + note : '')}).addTo(map);
     var layer = L.layerGroup().addTo(map), meOv = null, ringOv = null;
     map.on('click', untap);
+    map.on('dragstart', function () { follow = false; });
     map.on('zoomend', function () { near(map.getZoom() >= 12); });
     impl = {
       set: function () {
@@ -96,6 +100,7 @@
         });
       },
       resize: function () { map.invalidateSize({animate: false}); },
+      pan: function (lat, lng) { map.panTo([lat, lng]); },
       go: function (lat, lng, close) { map.setView([lat, lng], close ? Math.max(12, map.getZoom()) : map.getZoom()); },
       ring: function (move) {
         if (ringOv) { ringOv.remove(); ringOv = null; }
@@ -136,6 +141,7 @@
         document.getElementById('zout').onclick = function () { map.setLevel(map.getLevel() + 1, {animate: true}); };
         km.event.addListener(map, 'zoom_changed', function () { near(map.getLevel() <= 7); });
         km.event.addListener(map, 'click', untap);
+        km.event.addListener(map, 'dragstart', function () { follow = false; });
         var objs = [], meOv = null, ringOv = null;
         impl = {
           set: function () {
@@ -146,6 +152,7 @@
             });
           },
           resize: function () { var c = map.getCenter(); map.relayout(); map.setCenter(c); },
+          pan: function (lat, lng) { map.panTo(new km.LatLng(lat, lng)); },
           go: function (lat, lng, close) { if (close && map.getLevel() > 7) map.setLevel(7); map.setCenter(new km.LatLng(lat, lng)); },
           ring: function (move) {
             if (ringOv) { ringOv.setMap(null); ringOv = null; }
@@ -180,15 +187,17 @@
 
   // ---- 안드로이드에서 호출 ----
   // setAreas([[이름, 위도, 경도, 등급, 콜 수, 첫 줄, 둘째 줄, 처음 화면에 넣을지], …], 한눈에맞춤)
-  function setAreas(list, fit) { run(function () { areas = list; maxN = Math.max.apply(null, [1].concat(list.map(function (a) { return a[4]; }))); openId = null; impl.set(); if (fit) { touched = false; impl.fit(); } tidy(); }); }
+  function setAreas(list, fit) { run(function () { areas = list; maxN = Math.max.apply(null, [1].concat(list.map(function (a) { return a[4]; }))); openId = null; impl.set(); if (fit) { touched = false; follow = false; impl.fit(); } tidy(); }); }
   // 내 위치 (파란 점). move=true 면 그 자리로 지도 이동
   function setMe(lat, lng, move) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (move) impl.go(lat, lng, true); }); }
+  // 내가 움직임: 파란 점과 반경 동그라미가 따라오고, 따라가는 중이면 지도도 (확대 배율은 그대로)
+  function moveMe(lat, lng) { run(function () { meLL = [lat, lng]; impl.me(lat, lng); if (ring) { ring[0] = lat; ring[1] = lng; impl.ring(false); } if (follow && !fingers) impl.pan(lat, lng); }); }
   // 화면을 다시 그린 뒤에도 고른 동네의 말풍선을 그대로 (지도는 안 움직임)
   function keepArea(name) { run(function () { openId = name; impl.set(); tidy(); }); }
   // 내 위치에서 반경 km 만 보기 (0 = 전체). move=true 면 지도도 그만큼으로
-  function around(lat, lng, km, move) { run(function () { ring = km > 0 ? [lat, lng, km] : null; if (move) touched = false; impl.ring(move); tidy(); }); }
+  function around(lat, lng, km, move) { run(function () { ring = km > 0 ? [lat, lng, km] : null; if (move) { touched = false; follow = km > 0; } impl.ring(move); tidy(); }); }
   // 목록에서 누른 동네를 지도에서 보기
-  function showArea(name) { run(function () { var a = areas.filter(function (x) { return x[0] == name; })[0]; if (!a) return; openId = name; touched = true; impl.set(); impl.go(a[1], a[2], true); tidy(); }); }
+  function showArea(name) { run(function () { var a = areas.filter(function (x) { return x[0] == name; })[0]; if (!a) return; openId = name; touched = true; follow = false; impl.set(); impl.go(a[1], a[2], true); tidy(); }); }
 
   if (KEY) useKakao(); else useLeaflet();
 </script>

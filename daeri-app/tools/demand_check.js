@@ -31,6 +31,23 @@ const JS = J ? J.js : "setAreas([['수원시 팔달구 인계동',37.265,127.032
     await p.screenshot({ path: OUT.replace('.png', '_grow.png') });
     await p.setViewportSize(v0); await p.waitForTimeout(800);
   }
+  // 내가 움직이면 점·반경·지도가 따라오고, 손으로 끌면 멈추고, ◎ 를 누르면 다시 따라온다. 확대 배율은 그대로
+  if (await p.evaluate(() => !!(ring && impl.view))) {
+    const W = p.viewportSize(), at0 = await p.evaluate(() => meLL.slice()), span = () => p.evaluate(() => { const v = impl.view(); return v[2] - v[0]; });
+    const at = () => p.evaluate(() => { const c = impl.center(), e = document.querySelector('.me').getBoundingClientRect(); return { off: Math.hypot((c[0] - meLL[0]) * 111000, (c[1] - meLL[1]) * 88000), ring: Math.abs(ring[0] - meLL[0]) + Math.abs(ring[1] - meLL[1]), x: e.x + e.width / 2, y: e.y + e.height / 2 }; });
+    const move = async (a, b) => { await p.evaluate(([a, b]) => moveMe(a, b), [at0[0] + a, at0[1] + b]); await p.waitForTimeout(900); return at(); };
+    const mid = q => q.off < 30 && Math.abs(q.x - W.width / 2) < 6 && Math.abs(q.y - W.height / 2) < 6 && q.ring < 1e-9;
+    const z0 = await span();
+    const a = await move(0.004, 0.003); const b1 = await move(0.008, 0.006); const z1 = await span();
+    await p.mouse.move(W.width * 0.3, W.height * 0.75); await p.mouse.down(); await p.mouse.move(W.width * 0.5, W.height * 0.55, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(900);
+    const c0 = await p.evaluate(() => impl.center()); const d = await move(0.012, 0.009); const c1 = await p.evaluate(() => impl.center());
+    const stay = Math.abs(c0[0] - c1[0]) + Math.abs(c0[1] - c1[1]) < 1e-6 && d.off > 100 && d.ring < 1e-9;
+    await p.click('#here'); await p.waitForTimeout(900); const e = await move(0.016, 0.012);
+    r.follow = mid(a) && mid(b1) && Math.abs(z0 - z1) < z0 * 0.01 && stay && mid(e);
+    if (!r.follow) r.followWhy = { a, b1, z0, z1, stay, d, e };
+    await p.screenshot({ path: OUT.replace('.png', '_follow.png') });
+    await p.evaluate(q => { moveMe(q[0], q[1]); }, at0); await p.click('#here'); await p.waitForTimeout(900);
+  }
   const box = await p.evaluate(() => { const d = (document.querySelector('.gS .dot') || document.querySelector('.gA .dot') || document.querySelector('.ar .dot')).getBoundingClientRect(); return [d.x + d.width / 2, d.y + d.height / 2]; });
   r.inView = box[0] > 0 && box[1] > 0 && box[0] < p.viewportSize().width && box[1] < p.viewportSize().height;
   await p.evaluate(() => { window.App = { picked: n => { window._p = n; }, noLoc() {} }; });

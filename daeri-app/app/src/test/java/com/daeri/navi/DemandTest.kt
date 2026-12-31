@@ -267,6 +267,79 @@ class DemandTest {
         with(Store) { ctx.demandKm = 0.0 }
         assertTrue(rows(demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", "")).second).any { it.startsWith("반송동") })
     }
+    // ---- 기사님(1/1): "내 위치가 이동이 안되니?" ----
+    /** 위치 장치는 화면(Activity)마다 따로라서, 시험할 화면의 것에 넣어야 한다 */
+    private var gpsOf: android.content.Context? = null
+    private val lm get() = shadowOf((gpsOf ?: ctx).getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+    private fun render(act: MainActivity) { MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act); shadowOf(android.os.Looper.getMainLooper()).idle() }
+    private fun gpsOn(of: android.content.Context) { gpsOf = of; shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION); lm.setProviderEnabled("gps", true); lm.setProviderEnabled("network", true) }
+    private fun fix(lat: Double, lng: Double, by: String = "gps", acc: Float = 8f, sec: Long = 10) {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(sec))
+        lm.simulateLocation(android.location.Location(by).apply { latitude = lat; longitude = lng; accuracy = acc; time = System.currentTimeMillis(); elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos() })
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+    private fun listeners() = lm.getLocationUpdateListeners("gps").size + lm.getLocationUpdateListeners("network").size
+    private fun <T> priv(act: MainActivity, f: String): T = @Suppress("UNCHECKED_CAST") (MainActivity::class.java.getDeclaredField(f).apply { isAccessible = true }.get(act) as T)
+    private fun web(act: MainActivity, f: String = "demandWeb") = priv<android.webkit.WebView>(act, f)
+    private fun lastJs(act: MainActivity, f: String = "demandWeb") = shadowOf(web(act, f)).lastEvaluatedJavascript.orEmpty()
+
+    /** 걸어가면 점·반경·거리·목록이 다 따라온다. 화면을 떠나거나 앱이 뒤로 가면 GPS 를 끈다 */
+    @Test fun myPlaceFollowsMe() {
+        val (act, root) = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", "")); gpsOn(act); render(act)
+        web(act).let { shadowOf(it).webViewClient.onPageFinished(it, "") }
+        fix(37.2655, 127.0325)
+        fun row() = rows(root).firstOrNull { it.startsWith("인계동") }
+        val r0 = row(); assertTrue("${rows(root)}", r0 != null)
+        // 60m: 점만 움직이고 목록은 그대로
+        fix(37.26604, 127.0325); assertTrue(lastJs(act), lastJs(act) == "moveMe(37.26604,127.0325);"); assertEquals(r0, row())
+        // 1km 넘게: 거리도 다시, 동네 동그라미는 다시 그리지 않음
+        for (i in 1..12) fix(37.26604 + i * 0.001, 127.0325)
+        assertTrue("$r0 → ${row()}", row() != null && row() != r0); assertTrue(lastJs(act), lastJs(act).startsWith("around(37.27")); assertTrue("지도를 억지로 옮김", lastJs(act).endsWith(",false);"))
+        // 다른 도시로: 목록이 그 동네들로
+        fix(37.2050, 127.0700); assertTrue("${rows(root)}", rows(root).none { it.startsWith("인계동") } && rows(root).any { it.startsWith("반송동") })
+        assertTrue(listeners() > 0)
+        MainActivity::class.java.getDeclaredMethod("onPause").apply { isAccessible = true }.invoke(act); assertEquals("뒤로 가도 GPS 가 켜져 있음", 0, listeners())
+    }
+
+    /** 고르는 목록을 펼쳐 둔 동안은 그대로 있다가, 접으면 지금 자리로 */
+    @Test fun openPickListIsNotDisturbed() {
+        val (act, root) = demandScreen(Geo.Pt(37.2655, 127.0325, "현재 위치", "")); gpsOn(act); render(act); fix(37.2655, 127.0325); val r0 = rows(root)
+        tab(root, "반경 3km ▼")!!.performClick(); val v = tab(root, "반경 5km"); assertTrue(v != null)
+        fix(37.2750, 127.0325); assertTrue("펼친 목록을 다시 그림", tab(root, "반경 5km") === v)
+        tab(root, "반경 3km ▲")!!.performClick(); shadowOf(android.os.Looper.getMainLooper()).idle(); assertTrue(rows(root) != r0)
+        MainActivity::class.java.getDeclaredMethod("goBack").apply { isAccessible = true }.invoke(act)
+        assertEquals("화면을 떠났는데 실시간 GPS 가 켜져 있음", 0, lm.getLocationUpdateListeners("gps").size)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(40)); assertEquals("한 번 읽기도 30초 안에 끝나야 함", 0, listeners())
+    }
+
+    /** 전에 다른 곳에서 열어 봤어도 지금 자리부터. 위치를 몰랐다가 잡히면 지도를 그리로 맞춘다 */
+    @Test fun startsFromWhereIAmNow() {
+        val (act, root) = demandScreen(Geo.Pt(37.2050, 127.0700, "현재 위치", "")); assertTrue(rows(root).any { it.startsWith("반송동") })
+        gpsOn(act); fix(37.2655, 127.0325); render(act); assertTrue("${rows(root)}", rows(root).any { it.startsWith("인계동") } && rows(root).none { it.startsWith("반송동") })
+    }
+    @Test fun firstFixMovesTheMap() {
+        val (act, root) = demandScreen(null); gpsOn(act); render(act); web(act).let { shadowOf(it).webViewClient.onPageFinished(it, "") }
+        assertTrue(texts(root).any { "내 위치를 아직 몰라서" in it }); fix(37.2655, 127.0325)
+        assertTrue(lastJs(act), lastJs(act).startsWith("around(37.2655,127.0325,") && lastJs(act).endsWith(",true);")); assertTrue(texts(root).none { "내 위치를 아직 몰라서" in it })
+    }
+
+    /** 기지국 위치는 어긋나서 GPS 가 있으면 무시, GPS 자리에서 정말 멀어졌을 때만 */
+    @Test fun networkJitterDoesNotMoveDot() {
+        gpsOn(ctx); val got = ArrayList<Geo.Pt>(); val stop = Loc.watch(ctx) { got += it }
+        fix(37.2655, 127.0325); fix(37.2700, 127.0325, "network", 30f, sec = 5); assertEquals(1, got.size)               // GPS 5초 뒤
+        fix(37.2670, 127.0325, "network", 400f, sec = 60); assertEquals(1, got.size)                                      // 오차 400m 안
+        fix(37.2800, 127.0325, "network", 100f, sec = 60); assertEquals(37.28, got.last().lat, 1e-9); fix(37.2810, 127.0325); assertEquals(3, got.size)
+        stop(); fix(37.3, 127.0325); assertEquals(3, got.size)
+    }
+
+    /** 지도 메모: 화면을 켜 둔 채 이동한 뒤 [현재위치에 글쓰기] 는 지금 자리에 저장 */
+    @Test fun memoIsWrittenWhereIAmNow() {
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra("open", "memo")).setup().get(); gpsOn(act); fix(37.2655, 127.0325); render(act)
+        web(act, "memoWeb").let { shadowOf(it).webViewClient.onPageFinished(it, "") }
+        fix(37.2800, 127.0500); assertEquals("setMe(37.28,127.05,false);", lastJs(act, "memoWeb"))
+        assertEquals(37.28, priv<Geo.Pt>(act, "memoHere").lat, 1e-9)
+    }
+
     /** 들어가면 지금 요일·시간이 골라져 있다 (기사님: "현재 요일 시간 맞춰서"). 새벽은 전날 요일로 */
     @Test fun slotAndWeekFollowNow() {
         fun now(d: Int, h: Int) { Demand.clock = { at(d, h, 30) } }
