@@ -157,6 +157,7 @@ class MainActivity : Activity() {
         savedInstanceState?.let { restoreState(it) }
         // 광고 목록 새로 확인 (1시간마다). 바뀌면 홈 화면 다시 그림
         Ads.refresh(this) { runOnUiThread { if (screen == Screen.HOME && !isFinishing) render() } }
+        refreshHolidays()
         if (savedInstanceState == null) handleIntent(intent) else { render(); savedInstanceState.getStringArrayList("typed")?.let { putTyped(it) } }
     }
 
@@ -1531,7 +1532,11 @@ class MainActivity : Activity() {
     private val monthFmt = SimpleDateFormat("yyyy년 M월", Locale.KOREA)
     private val ymFmt = SimpleDateFormat("yyyy-MM", Locale.KOREA)
 
+    /** 새로 정해진 임시공휴일 받아 오기 (사흘마다). 달력을 보고 있었으면 바로 빨갛게 */
+    private fun refreshHolidays() = Holidays.refresh(applicationContext) { runOnUiThread { if (screen == Screen.LOG && !isFinishing) render() } }
+
     private fun renderLog() {
+        refreshHolidays()
         setTop("운행일지", true, "🔍 검색") { go(Screen.SEARCH) }
         dayBack = Screen.LOG
         val ym = ymFmt.format(logMonth.time)
@@ -1620,7 +1625,7 @@ class MainActivity : Activity() {
                 val dow = i % 7
                 cell.addView(TextView(this).apply {
                     text = "$d"; textSize = 15f; gravity = Gravity.CENTER
-                    setTextColor(if (key == todayKey) white else if (dow == 0) red else if (dow == 6) blue else white)
+                    setTextColor(if (key == todayKey) white else if (dow == 0 || Holidays.has(this@MainActivity, key)) red else if (dow == 6) blue else white)
                     if (key == todayKey) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
                 }, LinearLayout.LayoutParams(dp(30), dp(30)))
                 val list = byDay[key].orEmpty()
@@ -1693,7 +1698,7 @@ class MainActivity : Activity() {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener { day = Calendar.getInstance().apply { time = biz }; go(Screen.DAY) }
                 addView(line(
-                    cell(dFmt.format(biz), 17f, if (dow == 1) red else if (dow == 7) blue else white, bold = true, w = 1.1f),
+                    cell(dFmt.format(biz), 17f, if (dow == 1 || Holidays.has(this@MainActivity, key)) red else if (dow == 7) blue else white, bold = true, w = 1.1f),
                     cell("${list.size}콜", 14f, grey, w = 0.9f),
                     cell("수입:", 14f, blue, bold = true, w = 0.8f),
                     cell(won(inc), 15f, blue, bold = true, end = true, w = 1.2f),
