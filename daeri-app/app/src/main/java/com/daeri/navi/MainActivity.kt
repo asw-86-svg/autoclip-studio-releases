@@ -1890,6 +1890,8 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.END
                 addView(text("수입", 11f, grey).apply { gravity = Gravity.END })
                 addView(text(won(t.income), 19f, blue, bold = true).apply { maxLines = 1 })
+                // 수입에 들어 있는 팁 (기사님: "팁 받은건 표시가 안되네?")
+                if (t.tip > 0) addView(text("팁 ${won(t.tip)}", 11f, 0xFF7FB2FF.toInt()).apply { gravity = Gravity.END })
                 if (t.expense > 0) addView(text("지출 ${won(t.expense)}", 11f, red).apply { gravity = Gravity.END })
             })
         })
@@ -3615,7 +3617,7 @@ class MainActivity : Activity() {
         fun rule(gap: Int) = body.addView(View(this@MainActivity).apply { setBackgroundColor(line) },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(if (wide) gap * 2 / 3 else gap); bottomMargin = topMargin })
         // 왼쪽 이름, 오른쪽 끝 맞춤 금액
-        fun item(label: String, value: String, color: Int, size: Float = 16f, labelColor: Int = 0xFFCFCFD4.toInt(), bold: Boolean = false) = body.addView(LinearLayout(this@MainActivity).apply {
+        fun item(label: CharSequence, value: String, color: Int, size: Float = 16f, labelColor: Int = 0xFFCFCFD4.toInt(), bold: Boolean = false) = body.addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, vPad, 0, vPad)
             addView(text(label, size, labelColor, bold = bold).apply { includeFontPadding = false }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(text(value, size, color, bold = true).apply { maxLines = 1; includeFontPadding = false })
@@ -3650,7 +3652,11 @@ class MainActivity : Activity() {
             rule(10)
         }
         // 수입 − 콜마다 드는 돈 = 콜 순익, 콜 순익 − 고정비·교통비·식비 = 순익
-        item("수입", won(list.sumOf { it.income }), blue)
+        // 받은 팁은 수입에 이미 들어 있으므로 줄을 따로 만들지 않고 "수입" 옆에 작게 (기사님: "팁 받은건 표시가 안되네?")
+        val tips = list.sumOf { it.tip }
+        item(if (tips <= 0) "수입" else android.text.SpannableString("수입  팁 ${won(tips)} 포함").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.82f), 2, length, 0); setSpan(android.text.style.ForegroundColorSpan(0xFF7FB2FF.toInt()), 2, length, 0)
+        }, won(list.sumOf { it.income }), blue)
         listOf("톨비" to list.sumOf { it.transport }, "콜 교통비" to list.sumOf { it.ride }, "수수료" to list.sumOf { it.commission }, "보험료" to list.sumOf { it.insurance }, "원천징수" to list.sumOf { it.tax })
             .filter { it.second > 0 }.forEach { (n, v) -> item(n, "-" + won(v), red) }
         if (list.isNotEmpty() && fixed.isNotEmpty()) { rule(6); item("콜 순익", won(list.sumOf { it.net }), white, labelColor = white, bold = true) }

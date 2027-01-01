@@ -404,12 +404,49 @@ class SummaryTest {
         Store.addTransit(ctx, day, 1_650, "버스")
         open("log", "log_ride", 968, 2155)
         val r = rows(detail(last!!, "log_ride_detail"))
-        assertTrue(r.toString(), r.containsAll(listOf("수입" to "53,800", "콜 교통비" to "-6,000", "콜 순익" to "47,800", "교통비" to "-1,650", "순익" to "46,150")))
+        assertTrue(r.toString(), r.containsAll(listOf("수입  팁 1,000 포함" to "53,800", "콜 교통비" to "-6,000", "콜 순익" to "47,800", "교통비" to "-1,650", "순익" to "46,150")))
         // 예전 기록에는 교통비가 없다 = 0원. 0원으로 고치면 줄도 사라진다
         assertEquals(0, t(2).ride)
         act = editTrip(1L, "edit_ride_again"); line(act, "교통비").first().text = ""; tap(act, "저장")
         assertEquals(0, t(1).ride); assertEquals(33_800, t(1).net)
     }
+
+    // ---- 기사님(1/1): "팁 받은건 표시가 안되네?" — 일지 카드와 상세보기(일일·월)에 받은 팁 ----
+    private fun checkTips(name: String, w: Int, h: Int) {
+        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 60_000; ctx.dayFixed = 6_000 }
+        Store.setBikeFee(ctx, "카카오T", 8_900); Store.setBikeFee(ctx, "일레클", 7_900)
+        val c = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        fun at(hh: Int, m: Int) = c + (hh * 60 + m) * 60_000L
+        fun put(id: Long, t: Long, fare: Int, tip: Int, more: (Store.Trip) -> Store.Trip = { it }) = Store.upsertTrip(ctx, more(Store.Trip(id = id, time = t, origin = "영통동 가나식당", dest = "경기 화성 병점구 반월동 다라아파트", program = "카카오대리",
+            kind = "대리", solo = "프로 단독배정", rec = true, fare = fare, tip = tip, pkg = "com.kakao.driver", startAt = t + 360_000L, endAt = t + 1_680_000L)))
+        put(1L, at(20, 2), 20_800, 5_000); put(2L, at(21, 1), 85_200, 0)
+        put(3L, at(22, 23), 39_200, 10_000) { it.copy(kind = "탁송", program = "로지", pkg = "com.logi", commission = 7_800, transport = 3_000, ride = 1_500, tax = 1_000) }
+        Store.addTransit(ctx, java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(c)), 8_800, "버스")
+        val tv = open("day", "${name}_day", w, h); val t = tv.map { it.text.toString() }
+        // 카드: 금액 바로 아래 "팁 5,000". 안 받은 콜에는 없다
+        assertEquals(listOf("팁 5,000", "팁 10,000"), t.filter { it.startsWith("팁") })
+        assertEquals("25,800", t[t.indexOf("팁 5,000") - 1]); assertEquals("49,200", t[t.indexOf("팁 10,000") - 1]); assertEquals("지출 13,300", t[t.indexOf("팁 10,000") + 1])
+        fits(name, tv.filter { it.text.startsWith("팁") || it.text.toString() in listOf("25,800", "49,200", "지출 13,300") }, w)
+        val high = ArrayList<Int>()
+        for ((d, n) in listOf(detail(last!!, "${name}_day_detail", w, h) to 3, open("log", "${name}_log", w, h).let { detail(last!!, "${name}_log_detail", w, h) } to 3)) {
+            val r = rows(d); assertEquals("${r.map { it.first }}", 1, r.count { "팁" in it.first }); assertTrue("$r", ("수입  팁 15,000 포함" to "160,200") in r && "${n}콜" in dtexts(d).map { it.text.toString() })
+            assertEquals("팁이 순익에 두 번 들어감", w(160_200 - 13_300), r.single { it.first == "콜 순익" }.second)
+            fits("$name 상세", dtexts(d), w)
+            all(d.window!!.decorView).filterIsInstance<android.widget.ScrollView>().single().let { high += it.getChildAt(0).height }
+            d.dismiss()
+        }
+        // 팁이 없으면 예전 그대로
+        for (id in 1L..3L) Store.trips(ctx).single { it.id == id }.let { Store.upsertTrip(ctx, it.copy(tip = 0)) }
+        assertTrue(open("day", "${name}_notip", w, h).none { "팁" in it.text })
+        // 팁 글자 때문에 창이 길어지지 않는다
+        for ((i, d) in listOf(detail(last!!, null, w, h), open("log", "${name}_notip", w, h).let { detail(last!!, null, w, h) }).withIndex()) {
+            assertTrue(rows(d).let { r -> r.any { it.first == "수입" } && r.none { "팁" in it.first } })
+            assertEquals("$name 창 높이", all(d.window!!.decorView).filterIsInstance<android.widget.ScrollView>().single().getChildAt(0).height, high[i]); d.dismiss()
+        }
+    }
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun tipsCover() = checkTips("tip_cover", 968, 2155)
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun tipsInner() = checkTips("tip_inner", 1856, 1940)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun tipsSmallBigFont() { bigFont(); checkTips("tip_320_big", 640, 1280) }
 
     // ---- 기사님(12/29): 하루 카드에서 운행 시간은 앱 이름 옆 빈 곳에, 대기위치 줄은 빼기 ----
     private fun checkDayCards(name: String, w: Int, h: Int, shrink: Boolean = false) {
