@@ -1623,14 +1623,21 @@ class MainActivity : Activity() {
                 c2.set(Calendar.DAY_OF_MONTH, d)
                 val key = dateKey(c2.timeInMillis)
                 val dow = i % 7
+                val holiday = Holidays.short(this, key)
                 cell.addView(TextView(this).apply {
                     text = "$d"; textSize = 15f; gravity = Gravity.CENTER
-                    setTextColor(if (key == todayKey) white else if (dow == 0 || Holidays.has(this@MainActivity, key)) red else if (dow == 6) blue else white)
+                    setTextColor(if (key == todayKey) white else if (dow == 0 || holiday != null) red else if (dow == 6) blue else white)
                     if (key == todayKey) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
                 }, LinearLayout.LayoutParams(dp(30), dp(30)))
                 val list = byDay[key].orEmpty()
+                // 무슨 공휴일인지 (기사님: "설날인지 추석인지 뭔지 모르잖아"). 콜이 없으면 "N콜" 자리에, 있으면 금액 밑에
+                fun nameRow() = FitRow(this).apply {
+                    gravity = Gravity.CENTER
+                    addView(text(holiday!!, 11f, red).apply { maxLines = 1; includeFontPadding = false })
+                }
                 // 콜 없는 날은 자리만 (숨김) — 금액 줄 높이가 옆 칸과 같게
-                cell.addView(text("${list.size}콜", 11f, white).apply { gravity = Gravity.CENTER; includeFontPadding = false; if (list.isEmpty()) visibility = View.INVISIBLE })
+                if (holiday != null && list.isEmpty()) cell.addView(nameRow())
+                else cell.addView(text("${list.size}콜", 11f, white).apply { gravity = Gravity.CENTER; includeFontPadding = false; if (list.isEmpty()) visibility = View.INVISIBLE })
                 // 콜이 없어도 나간 돈(고정비·교통비·식비)이 있으면 마이너스로 (빨강)
                 val fix = dayFix(list, key)
                 val net = list.sumOf { it.net } - fix
@@ -1639,6 +1646,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                     addView(text(if (list.isNotEmpty() || fix > 0) won(net) else " ", 11f, if (net < 0) red else blue).apply { maxLines = 1; includeFontPadding = false })
                 })
+                if (holiday != null && list.isNotEmpty()) cell.addView(nameRow())
                 cell.setOnClickListener { day = c2; go(Screen.DAY) }
             }
             rowView.addView(cell, LinearLayout.LayoutParams(0, dp(84), 1f))
@@ -1651,9 +1659,12 @@ class MainActivity : Activity() {
             val rows = cells / 7
             // 반대로 합계 칸이 커서 달력이 넘치면 칸을 줄여 스크롤 없이 한 화면에 (최소 56, 글자가 크면 글자가 다 보일 만큼)
             if (scroll.height > 0 && (extra > dp(4) || extra < 0) && rows > 0) {
-                val dayCells = allCells.mapNotNull { c -> (c as? LinearLayout)?.takeIf { it.childCount == 3 } }
+                val dayCells = allCells.mapNotNull { c -> (c as? LinearLayout)?.takeIf { it.childCount >= 3 } }
                 // 칸이 낮아지면(6줄인 달·작은 화면) 날짜 동그라미를 줄여서 "N콜"과 금액이 잘리지 않게
-                val texts = dayCells.firstOrNull()?.let { it.paddingTop + it.paddingBottom + it.getChildAt(1).height + it.getChildAt(2).height } ?: 0
+                // (칸이 낮아 이미 눌린 높이 말고, 글자가 다 보일 때의 높이로 잰다)
+                fun full(v: View): Int = if (v is TextView) v.paddingTop + v.paddingBottom + (v.layout?.height ?: v.height)
+                    else v.paddingTop + v.paddingBottom + full((v as LinearLayout).getChildAt(0))
+                val texts = dayCells.maxOfOrNull { c -> c.paddingTop + c.paddingBottom + (1 until c.childCount).sumOf { full(c.getChildAt(it)) } } ?: 0
                 val h = (dp(84) + Math.floorDiv(extra, rows)).coerceAtLeast(maxOf(dp(56), texts + dp(20))).coerceAtMost(dp(150))
                 val circle = (h - texts).coerceIn(dp(20), dp(30))
                 allCells.forEach { c -> c.layoutParams = (c.layoutParams as LinearLayout.LayoutParams).apply { height = h } }
@@ -1689,8 +1700,8 @@ class MainActivity : Activity() {
             val inc = list.sumOf { it.income }; val exp = list.sumOf { it.expense } + dayFix(list, key)
             fun cell(t: String, size: Float, color: Int, bold: Boolean = false, end: Boolean = false, w: Float) =
                 text(t, size, color, bold = bold).apply { maxLines = 1; if (end) gravity = Gravity.END } to LinearLayout.LayoutParams(0, WRAP_CONTENT, w)
-            fun line(vararg cells: Pair<TextView, LinearLayout.LayoutParams>) = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            fun line(vararg cells: Pair<View, LinearLayout.LayoutParams>) = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false
                 cells.forEach { (v, lp) -> addView(v, lp) }
             }
             box.addView(LinearLayout(this).apply {
@@ -1698,8 +1709,14 @@ class MainActivity : Activity() {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener { day = Calendar.getInstance().apply { time = biz }; go(Screen.DAY) }
                 addView(line(
-                    cell(dFmt.format(biz), 17f, if (dow == 1 || Holidays.has(this@MainActivity, key)) red else if (dow == 7) blue else white, bold = true, w = 1.1f),
-                    cell("${list.size}콜", 14f, grey, w = 0.9f),
+                    LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false
+                        val holiday = Holidays.short(this@MainActivity, key)
+                        addView(text(dFmt.format(biz), 17f, if (dow == 1 || holiday != null) red else if (dow == 7) blue else white, bold = true).apply { maxLines = 1; minWidth = dp(62) })
+                        addView(text("${list.size}콜", 14f, grey).apply { maxLines = 1 })
+                        if (holiday != null) addView(FitRow(this@MainActivity).apply { addView(text(holiday, 12f, red).apply { maxLines = 1 }) },
+                            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(6); rightMargin = dp(4) })
+                    } to LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f),
                     cell("수입:", 14f, blue, bold = true, w = 0.8f),
                     cell(won(inc), 15f, blue, bold = true, end = true, w = 1.2f),
                 ))
@@ -1814,8 +1831,11 @@ class MainActivity : Activity() {
                 setOnClickListener { day = (day.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, d) }; render() }
             }
             addView(arrow("‹", -1), LinearLayout.LayoutParams(dp(56), dp(44)))
-            addView(text(SimpleDateFormat("yyyy-MM-dd (E)", Locale.KOREA).format(day.time), 19f, white, bold = true).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(dp(200), WRAP_CONTENT))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(SimpleDateFormat("yyyy-MM-dd (E)", Locale.KOREA).format(day.time), 19f, white, bold = true).apply { gravity = Gravity.CENTER })
+                Holidays.name(this@MainActivity, dateKey(day.timeInMillis))?.let { addView(text(it, 13f, red, bold = true).apply { gravity = Gravity.CENTER }) }
+            }, LinearLayout.LayoutParams(dp(200), WRAP_CONTENT))
             addView(arrow("›", 1), LinearLayout.LayoutParams(dp(56), dp(44)))
         })
         val key = dateKey(day.timeInMillis)

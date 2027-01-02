@@ -29,7 +29,8 @@ import java.util.Calendar
 @Config(sdk = [34])
 class HolidayTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
-    private fun of(y: Int) = generateSequence(LocalDate.of(y, 1, 1)) { it.plusDays(1) }.takeWhile { it.year == y }.filter { Holidays.has(ctx, it.toString()) }.toList()
+    private fun has(key: String) = Holidays.name(ctx, key) != null
+    private fun of(y: Int) = generateSequence(LocalDate.of(y, 1, 1)) { it.plusDays(1) }.takeWhile { it.year == y }.filter { has(it.toString()) }.toList()
     private fun md(y: Int) = of(y).joinToString(" ") { "%d/%d".format(it.monthValue, it.dayOfMonth) }
 
     /** 지난해·올해는 실제 달력과 하루도 안 틀리게 */
@@ -37,7 +38,7 @@ class HolidayTest {
         assertEquals("1/1 1/27 1/28 1/29 1/30 3/1 3/3 5/5 5/6 6/3 6/6 8/15 10/3 10/5 10/6 10/7 10/8 10/9 12/25", md(2025))
         assertEquals("1/1 2/16 2/17 2/18 3/1 3/2 5/1 5/5 5/24 5/25 6/3 6/6 7/17 8/15 8/17 9/24 9/25 9/26 10/3 10/5 10/9 12/25", md(2026))
         assertEquals("1/1 2/6 2/7 2/8 2/9 3/1 5/1 5/3 5/5 5/13 6/6 7/17 7/19 8/15 8/16 9/14 9/15 9/16 10/3 10/4 10/9 10/11 12/25 12/27", md(2027))
-        for (d in listOf("2026-05-04", "2026-06-08", "2026-12-24", "2027-06-07", "2025-05-01", "2025-07-17")) assertFalse(d, Holidays.has(ctx, d))
+        for (d in listOf("2026-05-04", "2026-06-08", "2026-12-24", "2027-06-07", "2025-05-01", "2025-07-17")) assertFalse(d, has(d))
     }
 
     /** 표를 잘못 적지 않았는지: 해마다 빠짐없이, 날짜가 정해진 공휴일은 다 있고, 나머지는 명절·부처님오신날·대체공휴일이 나올 수 있는 때에만 */
@@ -78,12 +79,12 @@ class HolidayTest {
             File("build/screens").mkdirs(); File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
-    private fun dayColors(a: MainActivity) = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount == 3 && it.getChildAt(2) is FitRow }
+    private fun dayColors(a: MainActivity) = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }
         .map { it.getChildAt(0) as TextView }.associate { it.text.toString().toInt() to it.currentTextColor }
 
     private fun seed(ym: YearMonth) {
         with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000 }
-        for (d in 1..ym.lengthOfMonth()) for (k in 0 until 1 + d * 5 % 7) Store.upsertTrip(ctx, Store.Trip(id = d * 100L + k, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 18_000 + (d * 37 + k * 53) % 24 * 1_000,
+        for (d in 1..ym.lengthOfMonth()) for (k in 0 until 1 + d * 5 % 7) Store.upsertTrip(ctx, Store.Trip(id = ym.monthValue * 10_000L + d * 100 + k, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 18_000 + (d * 37 + k * 53) % 24 * 1_000,
             time = Calendar.getInstance().apply { set(ym.year, ym.monthValue - 1, d, 12 + k, 0, 0) }.timeInMillis))
     }
 
@@ -93,7 +94,7 @@ class HolidayTest {
         val c = dayColors(a); assertEquals(ym.lengthOfMonth(), c.size)
         for ((d, color) in c) ym.atDay(d).let { day ->
             if (day == LocalDate.now()) return@let   // 오늘은 파란 동그라미에 흰 글씨
-            val want = if (day.dayOfWeek == DayOfWeek.SUNDAY || Holidays.has(ctx, day.toString())) red else if (day.dayOfWeek == DayOfWeek.SATURDAY) blue else -1
+            val want = if (day.dayOfWeek == DayOfWeek.SUNDAY || has(day.toString())) red else if (day.dayOfWeek == DayOfWeek.SATURDAY) blue else -1
             assertEquals("$day", Integer.toHexString(want), Integer.toHexString(color))
         }
         fun isRed(vararg d: Int) = d.forEach { if (ym.atDay(it) != LocalDate.now()) assertEquals("$ym-$it", red, c[it]) }
@@ -105,12 +106,88 @@ class HolidayTest {
     }
     @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun calendarInner() { seed(YearMonth.of(2026, 12)); checkMonth(YearMonth.of(2026, 12), "holiday_inner", 1856, 1940) }
 
+    // ---- 기사님(1/2): "공휴일이 무슨 날인지도 알려줘야 되는거 아니냐? 설날인지 추석인지 뭔지 모르잔아" ----
+    @Test fun names() {
+        fun n(y: Int) = of(y).joinToString(" ") { "%d/%d=%s".format(it.monthValue, it.dayOfMonth, Holidays.name(ctx, "$it")!!.replace(" ", "_")) }
+        assertEquals("1/1=신정 2/16=설날_연휴 2/17=설날 2/18=설날_연휴 3/1=삼일절 3/2=삼일절_대체공휴일 5/1=노동절 5/5=어린이날 5/24=부처님오신날 5/25=부처님오신날_대체공휴일 6/3=지방선거 6/6=현충일 7/17=제헌절 " +
+            "8/15=광복절 8/17=광복절_대체공휴일 9/24=추석_연휴 9/25=추석 9/26=추석_연휴 10/3=개천절 10/5=개천절_대체공휴일 10/9=한글날 12/25=성탄절", n(2026))
+        assertEquals("1/1=신정 2/6=설날_연휴 2/7=설날 2/8=설날_연휴 2/9=설날_대체공휴일 3/1=삼일절 5/1=노동절 5/3=노동절_대체공휴일 5/5=어린이날 5/13=부처님오신날 6/6=현충일 7/17=제헌절 7/19=제헌절_대체공휴일 " +
+            "8/15=광복절 8/16=광복절_대체공휴일 9/14=추석_연휴 9/15=추석 9/16=추석_연휴 10/3=개천절 10/4=개천절_대체공휴일 10/9=한글날 10/11=한글날_대체공휴일 12/25=성탄절 12/27=성탄절_대체공휴일", n(2027))
+        assertEquals("어린이날·부처님오신날", Holidays.name(ctx, "2025-05-05")); assertEquals("어린이날", Holidays.short(ctx, "2025-05-05")); assertEquals("대체공휴일", Holidays.short(ctx, "2027-02-09"))
+        assertEquals("대선", Holidays.name(ctx, "2025-06-03")); assertEquals("총선", Holidays.name(ctx, "2028-04-12")); assertEquals(null, Holidays.name(ctx, "2026-12-24"))
+        for (y in 2020..2050) { val l = of(y).map { Holidays.name(ctx, "$it")!! }; assertEquals("$y", 1, l.count { it == "설날" }); assertEquals("$y", 1, l.count { it.startsWith("추석") && "연휴" !in it && "대체" !in it }); assertEquals("$y", 1, l.count { it == "성탄절" }) }
+    }
+
+    /** 달력 칸 안에 이름이 안 잘리고, 줄마다 칸 높이가 같고, 한 화면에 */
+    private var last: MainActivity? = null
+    private fun checkNames(ym: YearMonth, want: Map<Int, String>, name: String, w: Int, h: Int, scrollOk: Boolean = false) {
+        val a = month(ym); last = a; draw(a, name, w, h); draw(a, name, w, h)
+        val cells = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }
+        val got = HashMap<Int, TextView>()
+        for (c in cells) {
+            val t = all(c).filterIsInstance<TextView>(); val d = t[0].text.toString().toInt()
+            t.drop(1).firstOrNull { it.text.isNotBlank() && it.text[0] !in "-0123456789" }?.let { got[d] = it }
+            assertEquals("$name 칸 높이", cells[0].height, c.height)
+            // 칸 안의 글자는 모두 위아래·옆이 안 잘리고 서로 안 겹친다
+            var above = 0
+            for (v in t) { val box = if (v.parent === c) null else v.parent as View; val top = (box?.top ?: 0) + v.top
+                assertTrue("$name $d 일 '${v.text}' 위아래 잘림: 글자 ${v.layout.height} 자리 ${v.height} 상자 ${box?.height}", v.height >= v.layout.height + v.paddingTop + v.paddingBottom && v.bottom <= (box?.height ?: c.height) && top + v.height <= c.height)
+                assertTrue("$name $d 일 '${v.text}' 옆 잘림: ${v.layout.getLineWidth(0)} 자리 ${v.width}", v.lineCount == 1 && v.layout.getLineWidth(0) <= v.width && v.left >= 0 && v.right <= (box?.width ?: c.width))
+                assertTrue("$name $d 일 '${v.text}' 겹침", top >= above); above = top + v.height }
+        }
+        assertEquals(want.toSortedMap(), got.mapValues { it.value.text.toString() }.toSortedMap())
+        val sv = all(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
+        if (!scrollOk) assertTrue("$name 스크롤 생김 ${sv.getChildAt(0).height} > ${sv.height}", sv.getChildAt(0).height <= sv.height)
+    }
+    private val dec = mapOf(25 to "성탄절"); private val feb = mapOf(6 to "설날 연휴", 7 to "설날", 8 to "설날 연휴", 9 to "대체공휴일")
+    private val may = mapOf(1 to "노동절", 3 to "대체공휴일", 5 to "어린이날", 13 to "부처님오신날")   // 6줄인 달
+    private fun three(name: String, w: Int, h: Int, scrollOk: Boolean = false) {
+        for (m in listOf(YearMonth.of(2026, 12), YearMonth.of(2027, 5))) seed(m)
+        checkNames(YearMonth.of(2026, 12), dec, "${name}_12", w, h, scrollOk); checkNames(YearMonth.of(2027, 2), feb, "${name}_2", w, h, scrollOk); checkNames(YearMonth.of(2027, 5), may, "${name}_5", w, h, scrollOk)
+    }
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun namesCover() = three("hname_cover", 968, 2155)
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun namesInner() = three("hname_inner", 1856, 1940)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun namesSmall() = three("hname_320", 640, 1280, scrollOk = true)
+    @Config(qualifiers = "w369dp-h821dp-420dpi", fontScale = 1.3f) @Test fun namesBigFont() = three("hname_big", 968, 2155, scrollOk = true)
+
+    /** 콜이 없는 날은 날짜 바로 밑에 이름 (고정비만 나간 날은 그 밑에 금액) */
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun nameOnRestDay() {
+        with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000 }
+        Store.upsertTrip(ctx, Store.Trip(id = 1L, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 18_000, time = Calendar.getInstance().apply { set(2026, 11, 20, 12, 0, 0) }.timeInMillis))
+        checkNames(YearMonth.of(2026, 12), dec, "hname_rest", 1856, 1940)
+        val a = last!!; val c = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }.map { x -> all(x).filterIsInstance<TextView>().map { it.text.toString().trim() } }
+        assertEquals(listOf("25", "성탄절", "-6,000"), c.single { it[0] == "25" }); assertEquals(listOf("24", "0콜", "-6,000"), c.single { it[0] == "24" })
+    }
+
+    /** 구글이 거절해도(429) 전에 받은 것 그대로, 1시간 안에는 다시 안 묻는다 */
+    @Test fun refusedFeedKeepsOld() {
+        val sp = ctx.getSharedPreferences("holidays", 0); sp.edit().putStringSet("more", setOf("2027-02-05 임시공휴일")).commit()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        Holidays.fake = { asked.incrementAndGet(); throw java.io.IOException("Server returned HTTP response code: 429") }
+        Holidays.refresh(ctx) { error("달라진 것이 없는데 다시 그림") }; waitFor("안 물음") { asked.get() == 1 }; Thread.sleep(50)
+        repeat(3) { Holidays.refresh(ctx) {} }; Thread.sleep(50); assertEquals(1, asked.get())
+        assertEquals("임시공휴일", Holidays.name(ctx, "2027-02-05")); assertTrue(sp.getLong("next", 0) - System.currentTimeMillis() in 1..3600_000L)
+    }
+
+    /** 하루 상세: 날짜 밑에 이름을 다 적는다. 공휴일이 아니면 예전 그대로 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun nameOnDayScreen() {
+        fun day(ym: YearMonth, d: Int): List<String> { val a = month(ym)
+            all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text.toString() == "$d" }.performClick(); idle(); draw(a, "hname_day_$d", 968, 2155)
+            return texts(a).map { it.text.toString() } }
+        day(YearMonth.of(2027, 2), 9).let { t -> assertEquals("설날 대체공휴일", t[t.indexOf("2027-02-09 (화)") + 1]) }
+        day(YearMonth.of(2026, 12), 24).let { t -> assertEquals("›", t[t.indexOf("2026-12-24 (목)") + 1]) }
+    }
+
     /** 목록 보기의 날짜도 같게 */
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun listCover() {
         seed(YearMonth.of(2026, 12)); val a = month(YearMonth.of(2026, 12), list = true); draw(a, "holiday_list", 968, 2155)
         val c = texts(a).filter { Regex("""\d\d\([일월화수목금토]\)""").matches(it.text) }.associate { it.text.toString() to it.currentTextColor }
         assertEquals(31, c.size)
         assertEquals(c["27(일)"], c["25(금)"]); assertEquals(-1, c["24(목)"]); assertTrue(c["26(토)"] !in listOf(-1, c["25(금)"]))
+        val t = texts(a); val i = t.indexOfFirst { it.text.toString() == "25(금)" }; assertEquals(listOf("7콜", "성탄절", "수입:"), t.subList(i + 1, i + 4).map { it.text.toString() }); assertEquals(1, t.count { it.text.toString() == "성탄절" })
+        t[i + 2].let { v -> assertTrue(v.layout.getLineWidth(0) <= v.width && v.lineCount == 1) }
+        seed(YearMonth.of(2027, 5)); val b = month(YearMonth.of(2027, 5), list = true); draw(b, "holiday_list_5", 968, 2155)
+        texts(b).filter { it.text.toString() in may.values }.let { l -> assertEquals(may.values.toList(), l.map { it.text.toString() }); for (v in l) assertTrue("${v.text} 잘림", v.layout.getLineWidth(0) <= v.width && v.right <= (v.parent as View).width) }
     }
 
     // ---- 기사님(1/2): "임시공휴일 생기면 ?" → "자동으로 나오게 만들어줘" ----
@@ -120,25 +197,30 @@ class HolidayTest {
 
     @Test fun parsesFeed() {
         val s = ics(year(2027), ev("20270205", null, "임시공휴일", "공휴일"), ev("20271001", "20271003", "임시공휴일", "공휴일"), ev("2027", "x", "깨진 줄", "공휴일"), ev("20270508", "20270509", "어버이날", "기념일"))
-        assertEquals(setOf("2027-01-01", "2027-02-05", "2027-10-01", "2027-10-02", "2027-12-25"), Holidays.parse(s))
-        for (bad in listOf("", "<html>오류</html>", "BEGIN:VEVENT\nDESCRIPTION:공휴일")) assertEquals(bad, emptySet<String>(), Holidays.parse(bad))
+        assertEquals(mapOf("2027-01-01" to "새해 첫날", "2027-02-05" to "임시공휴일", "2027-10-01" to "임시공휴일", "2027-10-02" to "임시공휴일", "2027-12-25" to "크리스마스"), Holidays.parse(s).toSortedMap())
+        assertEquals(mapOf("2027-07-19" to "대체공휴일", "2027-10-02" to "국군의날"), Holidays.parse(ics(ev("20270719", null, "쉬는 날 제헌절", "공휴일"), ev("20271002", null, "국군의날", "공휴일"))).toSortedMap())
+        for (bad in listOf("", "<html>오류</html>", "BEGIN:VEVENT\nDESCRIPTION:공휴일")) assertEquals(bad, emptyMap<String, String>(), Holidays.parse(bad))
     }
 
     @Test fun mergesOnlyTrustedYears() {
-        val y27 = setOf("2027-01-01", "2027-12-25")
-        assertEquals(setOf("2027-02-05"), Holidays.merge(emptySet(), y27 + "2027-02-05" + "2027-02-06", 2027))
+        fun m(vararg d: String) = d.associateWith { "임시공휴일" }
+        val y27 = m("2027-01-01", "2027-12-25")
+        assertEquals(m("2027-02-05"), Holidays.merge(emptyMap(), y27 + m("2027-02-05", "2027-02-06"), 2027))
         // 취소되면 빠지고, 목록에 없는 해는 전에 받아 둔 것 그대로
-        assertEquals(setOf("2025-07-04"), Holidays.merge(setOf("2027-02-05", "2025-07-04"), y27, 2027))
+        assertEquals(m("2025-07-04"), Holidays.merge(m("2027-02-05", "2025-07-04"), y27, 2027))
         // 한 해가 온전하지 않거나, 갑자기 너무 많이 다르면 (기념일까지 섞인 것) 안 쓴다
-        assertEquals(setOf("2027-02-05"), Holidays.merge(setOf("2027-02-05"), setOf("2027-01-01", "2027-03-08"), 2027))
-        assertEquals(emptySet<String>(), Holidays.merge(emptySet(), y27 + (1..9).map { "2027-04-0$it" }, 2027))
+        assertEquals(m("2027-02-05"), Holidays.merge(m("2027-02-05"), m("2027-01-01", "2027-03-08"), 2027))
+        assertEquals(m(), Holidays.merge(emptyMap(), y27 + (1..9).associate { "2027-04-0$it" to "기념일" }, 2027))
+        // 2.01 이 이름 없이 저장해 둔 것도 읽는다
+        ctx.getSharedPreferences("holidays", 0).edit().putStringSet("more", setOf("2027-02-05", "2027-10-02 국군의날")).commit()
+        assertEquals("임시공휴일", Holidays.name(ctx, "2027-02-05")); assertEquals("국군의날", Holidays.short(ctx, "2027-10-02"))
     }
 
     private fun waitFor(what: String, ok: () -> Boolean) { val end = System.nanoTime() + 15_000_000_000L; while (!ok()) { assertTrue(what, System.nanoTime() < end); Thread.sleep(10); idle() } }
 
     /** 달력을 보고 있을 때 새 임시공휴일이 들어오면 바로 빨갛게. 사흘 안에는 다시 안 묻고, 못 받으면 있던 그대로 */
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun newHolidayTurnsRed() {
-        val ym = YearMonth.now(); val day = (10..20).map { ym.atDay(it) }.first { it.dayOfWeek == DayOfWeek.WEDNESDAY && it != LocalDate.now() && !Holidays.has(ctx, it.toString()) }
+        val ym = YearMonth.now(); val day = (10..20).map { ym.atDay(it) }.first { it.dayOfWeek == DayOfWeek.WEDNESDAY && it != LocalDate.now() && !has(it.toString()) }
         val asked = java.util.concurrent.atomic.AtomicInteger(); val go = java.util.concurrent.CountDownLatch(1)
         Holidays.fake = { asked.incrementAndGet(); assertEquals(Holidays.FEED, it); go.await(); ics(year(ym.year), ev(day.toString().replace("-", ""), day.plusDays(1).toString().replace("-", ""), "임시공휴일", "공휴일")) }
         val a = month(ym); draw(a, "holiday_temp_before", 968, 2155)
@@ -150,21 +232,30 @@ class HolidayTest {
         val b = month(ym); assertEquals(dayColors(a), dayColors(b)); assertEquals(1, asked.get())
         // 나흘 뒤 다시 묻다가 실패해도 지워지지 않는다
         ctx.getSharedPreferences("holidays", 0).edit().putLong("next", System.currentTimeMillis() - 1).commit()
-        val c = month(ym); waitFor("안 물음") { asked.get() == 2 }; Thread.sleep(50); idle(); assertEquals(dayColors(a), dayColors(c)); assertTrue(Holidays.has(ctx, day.toString()))
+        val c = month(ym); waitFor("안 물음") { asked.get() == 2 }; Thread.sleep(50); idle(); assertEquals(dayColors(a), dayColors(c)); assertTrue(has(day.toString()))
     }
 
     /** 실제 구글 달력 (NET=1 일 때만): 모양이 바뀌지 않았는지, 지난 임시공휴일이 들어 있는지 */
     @Test fun realFeed() {
         org.junit.Assume.assumeTrue(System.getenv("NET") == "1")
-        val body = (java.net.URL(Holidays.FEED).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 10_000 }.inputStream.bufferedReader().use { it.readText() }
+        // 짧은 사이에 여러 번 받으면 구글이 거절한다(429) → 한 번 받은 것을 반나절 다시 쓰고, 거절하면 조금 기다렸다 다시
+        val kept = File("build/real_holidays.ics")
+        if (!kept.exists() || System.currentTimeMillis() - kept.lastModified() > 12 * 3600_000L) {
+            var left = 4
+            while (true) try { Holidays.download().let { kept.parentFile.mkdirs(); kept.writeText(it) }; break } catch (e: java.io.IOException) { if (--left == 0) throw e; Thread.sleep(10_000) }
+        }
+        val body = kept.readText()
         val got = Holidays.parse(body); val now = LocalDate.now().year
-        println("공휴일 ${got.size}일, 날짜표에 없어서 더하는 날: ${Holidays.merge(emptySet(), got, now).sorted()}")
+        println("공휴일 ${got.size}일, 날짜표에 없어서 더하는 날: ${Holidays.merge(emptyMap(), got, now).toSortedMap()}")
         for (y in now - 1..now + 1) for (d in listOf("01-01", "03-01", "05-05", "08-15", "10-03", "12-25")) assertTrue("$y-$d", "$y-$d" in got)
         for (d in listOf("05-08", "12-24", "04-05")) assertFalse(d, "$now-$d" in got)   // 어버이날·성탄 전날·식목일은 쉬는 날이 아님
         if (now <= 2028) assertTrue("2025-01-27" in got)
-        // 실제로 받아 와 저장까지
-        Holidays.fake = null; Holidays.refresh(ctx) {}
+        // 받은 것으로 저장까지
+        Holidays.fake = { body }; Holidays.refresh(ctx) {}
         waitFor("받지 못함") { ctx.getSharedPreferences("holidays", 0).contains("more") }
-        assertEquals(Holidays.merge(emptySet(), got, now), ctx.getSharedPreferences("holidays", 0).getStringSet("more", null))
+        assertEquals(Holidays.merge(emptyMap(), got, now).map { "${it.key} ${it.value}" }.toSet(), ctx.getSharedPreferences("holidays", 0).getStringSet("more", null))
+        // 날짜표의 이름이 구글 달력과 같은 날을 가리키는지 (설날은 해에 따라 중국 음력과 하루 달라서 올해까지만)
+        for ((a, b) in listOf("설날" to "설날", "추석" to "추석", "부처님오신날" to "부처님오신날", "어린이날" to "어린이날", "성탄절" to "크리스마스", "제헌절" to "제헌절"))
+            for (y in listOf(now - 1, now)) if (y <= 2027) assertEquals("$y $a", got.filter { it.key.startsWith("$y") && it.value == b }.keys, of(y).map { "$it" }.filter { Holidays.name(ctx, it) == a }.toSet())
     }
 }

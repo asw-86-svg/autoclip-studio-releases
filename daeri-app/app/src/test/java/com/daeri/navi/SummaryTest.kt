@@ -248,7 +248,7 @@ class SummaryTest {
     private fun texts(a: MainActivity) = all(a.window.decorView).filterIsInstance<TextView>()
     private fun click(a: MainActivity, s: String) { texts(a).last { it.text.toString() == s }.performClick(); shadowOf(android.os.Looper.getMainLooper()).idle() }
     /** 달력 칸: 날짜 → 금액 글자 (빈칸은 "") */
-    private fun cells(a: MainActivity): Map<Int, String> = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount == 3 && it.getChildAt(2) is FitRow }
+    private fun cells(a: MainActivity): Map<Int, String> = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }
         .associate { (it.getChildAt(0) as TextView).text.toString().toInt() to ((it.getChildAt(2) as ViewGroup).getChildAt(0) as TextView).text.toString().trim() }
     /** 합계 칸의 큰 글씨 순익 */
     private fun monthNet(a: MainActivity): Int = texts(a).last { it.text.toString() == "순익" }.let { num(all((it.parent as ViewGroup).getChildAt(1)).filterIsInstance<TextView>().single().text.toString()) }
@@ -264,7 +264,7 @@ class SummaryTest {
         assertEquals("쉰 날 교통비도", w(-6_000 - one - 3_000), c[4])
         assertEquals("말일은 반올림 차이까지", w(-6_000 - dayShare(76_800, days, days)), c[days])
         // 쉰 날 금액도 일한 날과 같은 높이에
-        all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount == 3 && it.getChildAt(2) is FitRow }.let { l ->
+        all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }.let { l ->
             fun y(d: String) = l.first { (it.getChildAt(0) as TextView).text.toString() == d }.getChildAt(2).top
             assertEquals(y("1"), y("3"))
         }
@@ -274,7 +274,7 @@ class SummaryTest {
         assertEquals(listOf("수입" to "200,000", "콜 순익" to "200,000", "일고정비 6,000×${days}일" to w(-6_000 * days), "월고정비" to "-60,000",
             "카카오T 구독료" to "-8,900", "일레클 구독료" to "-7,900", "교통비" to "-3,000", "순익" to w(monthNet(a))), detail(a).let { d -> rows(d).also { d.dismiss() } })
         // 쉰 날을 눌러 들어가도 같은 금액
-        all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount == 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text == "3" }.performClick()
+        all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text == "3" }.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(-6_000 - one, monthNet(a))
         assertEquals(listOf("수입" to "0", "일고정비" to "-6,000", "월고정비·자전거 하루몫" to w(-one), "순익" to w(-6_000 - one)), rows(detail(a)))
