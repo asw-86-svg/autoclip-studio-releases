@@ -80,7 +80,7 @@ class HolidayTest {
         }
     }
     private fun dayColors(a: MainActivity) = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }
-        .map { it.getChildAt(0) as TextView }.associate { it.text.toString().toInt() to it.currentTextColor }
+        .map { c -> all(c).filterIsInstance<TextView>().first() }.associate { it.text.toString().toInt() to it.currentTextColor }
 
     private fun seed(ym: YearMonth) {
         with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000 }
@@ -128,14 +128,18 @@ class HolidayTest {
             val t = all(c).filterIsInstance<TextView>(); val d = t[0].text.toString().toInt()
             t.drop(1).firstOrNull { it.text.isNotBlank() && it.text[0] !in "-0123456789" }?.let { got[d] = it }
             assertEquals("$name 칸 높이", cells[0].height, c.height)
-            // 칸 안의 글자는 모두 위아래·옆이 안 잘리고 서로 안 겹친다
-            var above = 0
-            for (v in t) { val box = if (v.parent === c) null else v.parent as View; val top = (box?.top ?: 0) + v.top
-                assertTrue("$name $d 일 '${v.text}' 위아래 잘림: 글자 ${v.layout.height} 자리 ${v.height} 상자 ${box?.height}", v.height >= v.layout.height + v.paddingTop + v.paddingBottom && v.bottom <= (box?.height ?: c.height) && top + v.height <= c.height)
-                assertTrue("$name $d 일 '${v.text}' 옆 잘림: ${v.layout.getLineWidth(0)} 자리 ${v.width}", v.lineCount == 1 && v.layout.getLineWidth(0) <= v.width && v.left >= 0 && v.right <= (box?.width ?: c.width))
-                assertTrue("$name $d 일 '${v.text}' 겹침", top >= above); above = top + v.height }
+            // 칸 안의 글자는 모두 안 잘리고(위아래·옆), 칸 밖으로 안 나가고, 서로 안 겹친다
+            fun rect(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also { c.offsetDescendantRectToMyCoords(v, it) }
+            for (v in t) { val b = rect(v); val l = v.layout; val box = rect(v.parent as View)
+                assertTrue("$name $d 일 '${v.text}' 위아래 잘림: 글자 ${l.height} 자리 ${v.height} 상자 ${box.height()}", v.height >= l.height + v.paddingTop + v.paddingBottom && b.top >= box.top && b.bottom <= box.bottom && b.bottom <= c.height)
+                assertTrue("$name $d 일 '${v.text}' 옆 잘림: 글자 ${(0 until l.lineCount).map { l.getLineMax(it) }} 자리 ${v.width} 상자 $box 칸 ${c.width} $b", (0 until l.lineCount).all { l.getLineMax(it) <= v.width } && b.left >= 0 && b.right <= c.width && b.right <= box.right)
+                assertTrue("$name $d 일 '${v.text}' 줄 수", l.lineCount == 1 + v.text.count { it == '\n' })
+                for (o in t) if (o !== v) assertFalse("$name $d 일 '${v.text}' 와 '${o.text}' 겹침", android.graphics.Rect.intersects(b, rect(o)))
+            }
+            // 이름은 날짜 바로 옆 같은 줄
+            got[d]?.let { n -> val a1 = rect(t[0]); val b1 = rect(n); assertTrue("$name $d 일 이름이 날짜 옆이 아님 $a1 $b1", b1.left >= a1.right && b1.left - a1.right <= 12 && kotlin.math.abs(a1.centerY() - b1.centerY()) <= 4) }
         }
-        assertEquals(want.toSortedMap(), got.mapValues { it.value.text.toString() }.toSortedMap())
+        assertEquals(want.mapValues { it.value.replace(" ", "") }.toSortedMap(), got.mapValues { it.value.text.toString().replace(Regex("\\s"), "") }.toSortedMap())
         val sv = all(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
         if (!scrollOk) assertTrue("$name 스크롤 생김 ${sv.getChildAt(0).height} > ${sv.height}", sv.getChildAt(0).height <= sv.height)
     }
@@ -150,13 +154,25 @@ class HolidayTest {
     @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun namesSmall() = three("hname_320", 640, 1280, scrollOk = true)
     @Config(qualifiers = "w369dp-h821dp-420dpi", fontScale = 1.3f) @Test fun namesBigFont() = three("hname_big", 968, 2155, scrollOk = true)
 
-    /** 콜이 없는 날은 날짜 바로 밑에 이름 (고정비만 나간 날은 그 밑에 금액) */
+    /** 오늘이 공휴일이면 파란 동그라미 옆에 이름 */
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun nameBesideToday() {
+        val today = LocalDate.now(); val ym = YearMonth.now(); val was = Holidays.short(ctx, "$today")
+        if (was == null) ctx.getSharedPreferences("holidays", 0).edit().putStringSet("more", setOf("$today 임시공휴일")).commit()
+        seed(ym); val want = (1..ym.lengthOfMonth()).mapNotNull { d -> Holidays.short(ctx, ym.atDay(d).toString())?.let { d to it } }.toMap()
+        assertTrue(today.dayOfMonth in want); checkNames(ym, want, "hname_today", 968, 2155)
+        val t = all(last!!.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount == 3 && it.getChildAt(2) is FitRow }.map { c -> all(c).filterIsInstance<TextView>().first() }.single { it.text.toString() == "${today.dayOfMonth}" }
+        assertTrue(t.background != null && t.width == t.height)
+    }
+    @Test fun splitNames() = assertEquals(listOf("대체/공휴일", "부처님/오신날", "설날/연휴", "어린이/날", "지방/선거", "임시/공휴일", "국군의/날", "성탄절", "설날", "대통령/선거"),
+        listOf("대체공휴일", "부처님오신날", "설날 연휴", "어린이날", "지방선거", "임시공휴일", "국군의날", "성탄절", "설날", "대통령 선거").map { Holidays.twoLines(it).replace('\n', '/') })
+
+    /** 콜이 없는 날 (고정비만 나간 날) 도 날짜 옆에 이름 */
     @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun nameOnRestDay() {
         with(Store) { ctx.dayStartHour = 0; ctx.dayFixed = 6_000 }
         Store.upsertTrip(ctx, Store.Trip(id = 1L, origin = "인계동", dest = "망포동", program = "카카오대리", kind = "대리", fare = 18_000, time = Calendar.getInstance().apply { set(2026, 11, 20, 12, 0, 0) }.timeInMillis))
         checkNames(YearMonth.of(2026, 12), dec, "hname_rest", 1856, 1940)
         val a = last!!; val c = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }.map { x -> all(x).filterIsInstance<TextView>().map { it.text.toString().trim() } }
-        assertEquals(listOf("25", "성탄절", "-6,000"), c.single { it[0] == "25" }); assertEquals(listOf("24", "0콜", "-6,000"), c.single { it[0] == "24" })
+        assertEquals(listOf("25", "성탄절", "0콜", "-6,000"), c.single { it[0] == "25" }); assertEquals(listOf("24", "0콜", "-6,000"), c.single { it[0] == "24" })
     }
 
     /** 구글이 거절해도(429) 전에 받은 것 그대로, 1시간 안에는 다시 안 묻는다 */
@@ -169,12 +185,18 @@ class HolidayTest {
         assertEquals("임시공휴일", Holidays.name(ctx, "2027-02-05")); assertTrue(sp.getLong("next", 0) - System.currentTimeMillis() in 1..3600_000L)
     }
 
-    /** 하루 상세: 날짜 밑에 이름을 다 적는다. 공휴일이 아니면 예전 그대로 */
+    /** 하루 상세: 날짜 옆에 이름을 다 적는다. 공휴일이 아니면 예전 그대로 */
     @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun nameOnDayScreen() {
         fun day(ym: YearMonth, d: Int): List<String> { val a = month(ym)
-            all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text.toString() == "$d" }.performClick(); idle(); draw(a, "hname_day_$d", 968, 2155)
+            all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && all(it).filterIsInstance<TextView>().first().text.toString() == "$d" }.performClick(); idle(); draw(a, "hname_day_$d", 968, 2155); last = a
             return texts(a).map { it.text.toString() } }
+        fun beside(a: MainActivity, date: String, n: String) { val t = texts(a); val x = t.first { it.text.toString() == date }; val y = t.first { it.text.toString() == n }; val p = x.parent as View
+            assertTrue("$n: ${x.left}..${x.right} ${y.left}..${y.right} / ${p.width}", x.parent === y.parent && y.left >= x.right && y.right <= p.width && x.left >= 0)
+            for (v in listOf(x, y)) assertTrue("${v.text} 잘림", v.lineCount == 1 && v.layout.getLineMax(0) <= v.width) }
         day(YearMonth.of(2027, 2), 9).let { t -> assertEquals("설날 대체공휴일", t[t.indexOf("2027-02-09 (화)") + 1]) }
+        beside(last!!, "2027-02-09 (화)", "설날 대체공휴일")
+        day(YearMonth.of(2026, 5), 25); beside(last!!, "2026-05-25 (월)", "부처님오신날 대체공휴일")   // 가장 긴 이름
+        day(YearMonth.of(2025, 5), 5); beside(last!!, "2025-05-05 (월)", "어린이날·부처님오신날")
         day(YearMonth.of(2026, 12), 24).let { t -> assertEquals("›", t[t.indexOf("2026-12-24 (목)") + 1]) }
     }
 
@@ -184,8 +206,8 @@ class HolidayTest {
         val c = texts(a).filter { Regex("""\d\d\([일월화수목금토]\)""").matches(it.text) }.associate { it.text.toString() to it.currentTextColor }
         assertEquals(31, c.size)
         assertEquals(c["27(일)"], c["25(금)"]); assertEquals(-1, c["24(목)"]); assertTrue(c["26(토)"] !in listOf(-1, c["25(금)"]))
-        val t = texts(a); val i = t.indexOfFirst { it.text.toString() == "25(금)" }; assertEquals(listOf("7콜", "성탄절", "수입:"), t.subList(i + 1, i + 4).map { it.text.toString() }); assertEquals(1, t.count { it.text.toString() == "성탄절" })
-        t[i + 2].let { v -> assertTrue(v.layout.getLineWidth(0) <= v.width && v.lineCount == 1) }
+        val t = texts(a); val i = t.indexOfFirst { it.text.toString() == "25(금)" }; assertEquals(listOf("성탄절", "7콜", "수입:"), t.subList(i + 1, i + 4).map { it.text.toString() }); assertEquals(1, t.count { it.text.toString() == "성탄절" })
+        t[i + 1].let { v -> assertTrue(v.layout.getLineWidth(0) <= v.width && v.lineCount == 1) }
         seed(YearMonth.of(2027, 5)); val b = month(YearMonth.of(2027, 5), list = true); draw(b, "holiday_list_5", 968, 2155)
         texts(b).filter { it.text.toString() in may.values }.let { l -> assertEquals(may.values.toList(), l.map { it.text.toString() }); for (v in l) assertTrue("${v.text} 잘림", v.layout.getLineWidth(0) <= v.width && v.right <= (v.parent as View).width) }
     }

@@ -177,10 +177,11 @@ class SummaryTest {
         if (fits) all(v).filterIsInstance<android.widget.ScrollView>().first().let { assertTrue("$name 넘침: ${it.getChildAt(0).height} > ${it.height}", it.getChildAt(0).height <= it.height) }
         val cells = all(v).filterIsInstance<TextView>().filter { it.text.toString() == "3콜" }.map { it.parent as ViewGroup }
         assertEquals(31, cells.size)
-        for (c in cells) for (k in 0 until 3) {
-            val row = c.getChildAt(k); val t = all(row).filterIsInstance<TextView>().single()
+        // 공휴일(1일 신정)은 날짜 옆에 이름이 하나 더 있다
+        for (c in cells) for (k in 0 until 3) for (t in all(c.getChildAt(k)).filterIsInstance<TextView>().also { assertEquals(if (k == 0 && Holidays.name(ctx, "2027-01-%02d".format(dateOf(c).toInt())) != null) 2 else 1, it.size) }) {
+            val row = c.getChildAt(k)
             assertTrue("$name '${t.text}' 잘림: 칸 ${c.height} 줄 ${row.top}~${row.bottom} 글자칸 ${t.height} 글자 ${t.layout.height}",
-                row.bottom <= c.height && (t === row || t.bottom <= row.height) && t.layout.height <= t.height && t.layout.lineCount == 1)
+                row.bottom <= c.height && (t === row || t.bottom <= (t.parent as View).height) && t.layout.height <= t.height && t.layout.lineCount == 1)
             // 칸이 넉넉하면 금액 글씨를 줄이지 않는다 (원래 11sp 그대로)
             if (k == 2) {
                 val sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, t.resources.displayMetrics)
@@ -247,9 +248,11 @@ class SummaryTest {
         .also { shadowOf(android.os.Looper.getMainLooper()).idle() }
     private fun texts(a: MainActivity) = all(a.window.decorView).filterIsInstance<TextView>()
     private fun click(a: MainActivity, s: String) { texts(a).last { it.text.toString() == s }.performClick(); shadowOf(android.os.Looper.getMainLooper()).idle() }
+    /** 달력 칸의 날짜 (공휴일 칸은 날짜 옆에 이름이 붙어 있다) */
+    private fun dateOf(c: View) = all(c).filterIsInstance<TextView>().first().text.toString()
     /** 달력 칸: 날짜 → 금액 글자 (빈칸은 "") */
     private fun cells(a: MainActivity): Map<Int, String> = all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }
-        .associate { (it.getChildAt(0) as TextView).text.toString().toInt() to ((it.getChildAt(2) as ViewGroup).getChildAt(0) as TextView).text.toString().trim() }
+        .associate { dateOf(it).toInt() to ((it.getChildAt(2) as ViewGroup).getChildAt(0) as TextView).text.toString().trim() }
     /** 합계 칸의 큰 글씨 순익 */
     private fun monthNet(a: MainActivity): Int = texts(a).last { it.text.toString() == "순익" }.let { num(all((it.parent as ViewGroup).getChildAt(1)).filterIsInstance<TextView>().single().text.toString()) }
 
@@ -265,7 +268,7 @@ class SummaryTest {
         assertEquals("말일은 반올림 차이까지", w(-6_000 - dayShare(76_800, days, days)), c[days])
         // 쉰 날 금액도 일한 날과 같은 높이에
         all(a.window.decorView).filterIsInstance<ViewGroup>().filter { it.childCount >= 3 && it.getChildAt(2) is FitRow }.let { l ->
-            fun y(d: String) = l.first { (it.getChildAt(0) as TextView).text.toString() == d }.getChildAt(2).top
+            fun y(d: String) = l.first { dateOf(it) == d }.getChildAt(2).top
             assertEquals(y("1"), y("3"))
         }
         // 칸을 다 더하면 월 순익과 1원도 안 틀린다
@@ -274,7 +277,7 @@ class SummaryTest {
         assertEquals(listOf("수입" to "200,000", "콜 순익" to "200,000", "일고정비 6,000×${days}일" to w(-6_000 * days), "월고정비" to "-60,000",
             "카카오T 구독료" to "-8,900", "일레클 구독료" to "-7,900", "교통비" to "-3,000", "순익" to w(monthNet(a))), detail(a).let { d -> rows(d).also { d.dismiss() } })
         // 쉰 날을 눌러 들어가도 같은 금액
-        all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && (it.getChildAt(0) as TextView).text == "3" }.performClick()
+        all(a.window.decorView).filterIsInstance<ViewGroup>().first { it.childCount >= 3 && it.getChildAt(2) is FitRow && dateOf(it) == "3" }.performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(-6_000 - one, monthNet(a))
         assertEquals(listOf("수입" to "0", "일고정비" to "-6,000", "월고정비·자전거 하루몫" to w(-one), "순익" to w(-6_000 - one)), rows(detail(a)))

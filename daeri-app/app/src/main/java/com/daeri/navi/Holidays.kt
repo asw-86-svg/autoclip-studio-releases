@@ -30,6 +30,13 @@ internal object Holidays {
         if (n.endsWith("대체공휴일")) "대체공휴일" else n.substringBefore('·').takeIf { it.length <= 7 } ?: "임시공휴일"
     }
 
+    /** 날짜 옆 좁은 자리에 글씨를 줄이지 않고 들어가게 두 줄로: "대체/공휴일", "부처님/오신날", "설날/연휴", "어린이/날" */
+    fun twoLines(n: String): String {
+        if (' ' in n) return n.replaceFirst(' ', '\n')
+        val at = listOf("공휴일", "오신날", "선거").map { n.lastIndexOf(it) }.firstOrNull { it > 0 } ?: if (n.length < 4) 0 else if (n.endsWith("날")) n.length - 1 else n.length / 2
+        return if (at > 0) n.take(at) + "\n" + n.drop(at) else n
+    }
+
     // ---------------- 임시공휴일 받아 오기 ----------------
     const val FEED = "https://calendar.google.com/calendar/ical/ko.south_korea%23holiday%40group.v.calendar.google.com/public/basic.ics"
     private const val EVERY_MS = 3 * 24 * 3600_000L   // 받았으면 사흘 뒤에 다시
