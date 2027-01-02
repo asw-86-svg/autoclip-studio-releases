@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -414,6 +415,27 @@ class SummaryTest {
         assertEquals(0, t(1).ride); assertEquals(33_800, t(1).net)
     }
 
+    // ---- 기사님(1/2): "여기서는 순익으로 표시해줘야지" — 하루 카드의 큰 금액은 손님 결제 금액이 아니라 순익 ----
+    private fun checkCardNet(name: String, w: Int, h: Int) {
+        with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 0; ctx.dayFixed = 0 }
+        val c = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        fun at(hh: Int, m: Int) = c + (hh * 60 + m) * 60_000L
+        fun put(id: Long, t: Long, program: String, fare: Int, out: Int, ride: Int = 0) = Store.upsertTrip(ctx, Store.Trip(id = id, time = t, origin = "영통동 가나식당", dest = "서울 강서구 공항대로 1", program = program,
+            kind = "대리", fare = fare, commission = out, ride = ride, pkg = if (program == "로지") "com.logi" else "com.kakao.driver", startAt = t + 300_000L, endAt = t + 3_660_000L))
+        put(1L, at(18, 10), "카카오대리", 20_800, 0); put(2L, at(20, 2), "로지", 10_000, 2_000, ride = 9_500); put(3L, at(21, 43), "카카오대리", 63_000, 12_600)
+        val tv = open("day", name, w, h); val t = tv.map { it.text.toString() }; val at = t.indices.filter { t[it] == "순익" }
+        // 카드 3장 + 아래 일일 합계
+        assertEquals(listOf("50,400", "-1,500", "20,800", "69,700").sorted(), at.map { t[it + 1] }.sorted())
+        fun under(net: String) = t[t.indexOf(net) + 1]
+        assertEquals("지출 12,600", under("50,400")); assertEquals("지출 11,500", under("-1,500")); assertFalse(under("20,800").startsWith("지출"))
+        // 결제 금액은 카드에 안 나오고, 수입은 아래 합계에만
+        assertFalse("63,000" in t); assertEquals(1, t.count { it == "수입" }); assertEquals("93,800", t[t.indexOf("수입") + 1])
+        fits(name, tv.filter { it.text.toString() in listOf("50,400", "-1,500", "20,800", "지출 12,600", "지출 11,500") }, w)
+    }
+    @Config(qualifiers = "w369dp-h821dp-420dpi") @Test fun cardNetCover() = checkCardNet("cardnet_cover", 968, 2155)
+    @Config(qualifiers = "w707dp-h739dp-420dpi") @Test fun cardNetInner() = checkCardNet("cardnet_inner", 1856, 1940)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi") @Test fun cardNetSmall() = checkCardNet("cardnet_320", 640, 1280)
+
     // ---- 기사님(1/1): "팁 받은건 표시가 안되네?" — 일지 카드와 상세보기(일일·월)에 받은 팁 ----
     private fun checkTips(name: String, w: Int, h: Int) {
         with(Store) { ctx.dayStartHour = 0; ctx.monthFixed = 60_000; ctx.dayFixed = 6_000 }
@@ -426,10 +448,10 @@ class SummaryTest {
         put(3L, at(22, 23), 39_200, 10_000) { it.copy(kind = "탁송", program = "로지", pkg = "com.logi", commission = 7_800, transport = 3_000, ride = 1_500, tax = 1_000) }
         Store.addTransit(ctx, java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(java.util.Date(c)), 8_800, "버스")
         val tv = open("day", "${name}_day", w, h); val t = tv.map { it.text.toString() }
-        // 카드: 금액 바로 아래 "팁 5,000". 안 받은 콜에는 없다
+        // 카드: 순익 바로 아래 "팁 5,000". 안 받은 콜에는 없다
         assertEquals(listOf("팁 5,000", "팁 10,000"), t.filter { it.startsWith("팁") })
-        assertEquals("25,800", t[t.indexOf("팁 5,000") - 1]); assertEquals("49,200", t[t.indexOf("팁 10,000") - 1]); assertEquals("지출 13,300", t[t.indexOf("팁 10,000") + 1])
-        fits(name, tv.filter { it.text.startsWith("팁") || it.text.toString() in listOf("25,800", "49,200", "지출 13,300") }, w)
+        assertEquals("25,800", t[t.indexOf("팁 5,000") - 1]); assertEquals("35,900", t[t.indexOf("팁 10,000") - 1]); assertEquals("지출 13,300", t[t.indexOf("팁 10,000") + 1])
+        fits(name, tv.filter { it.text.startsWith("팁") || it.text.toString() in listOf("25,800", "35,900", "지출 13,300") }, w)
         val high = ArrayList<Int>()
         for ((d, n) in listOf(detail(last!!, "${name}_day_detail", w, h) to 3, open("log", "${name}_log", w, h).let { detail(last!!, "${name}_log_detail", w, h) } to 3)) {
             val r = rows(d); assertEquals("${r.map { it.first }}", 1, r.count { "팁" in it.first }); assertTrue("$r", ("수입  팁 15,000 포함" to "160,200") in r && "${n}콜" in dtexts(d).map { it.text.toString() })
@@ -471,7 +493,7 @@ class SummaryTest {
         // 앱 이름과 같은 줄, 이름과 금액 사이 — 서로 겹치거나 잘리지 않는다
         val x = IntArray(2)
         fun box(v: TextView): android.graphics.Rect { v.getLocationInWindow(x); return android.graphics.Rect(x[0], x[1], x[0] + v.width, x[1] + v.height) }
-        for ((time, amount) in listOf("⏱ ? ~ 14:24" to "100,000", "⏱ 15:55 ~ 17:57 (122분)" to "158,400")) {
+        for ((time, amount) in listOf("⏱ ? ~ 14:24" to "63,400", "⏱ 15:55 ~ 17:57 (122분)" to "157,400")) {
             val i = t.indexOf(time); val v = tv[i]; val b = box(v); val app = box(tv[i - 1]); val won = box(tv[t.indexOf(amount)])
             assertTrue("$name 이름 옆이 아님", b.left > app.right && b.centerY() in app.top..app.bottom)
             assertTrue("$name 금액과 겹침: ${b.right} > ${won.left}", b.right <= won.left)

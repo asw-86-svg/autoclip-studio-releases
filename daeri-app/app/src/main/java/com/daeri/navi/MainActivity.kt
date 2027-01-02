@@ -1890,7 +1890,7 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = -dp(14); bottomMargin = if (beforeDate) dp(2) else -dp(6) }   // 다음이 날짜 줄이면 붙지 않게
     }
 
-    /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 수입 금액 (누르면 수정), 아래 출발·도착 상자 (누르면 지도) */
+    /** 하루 기록 카드: [앱 아이콘] 프로그램 · 시각 · 표시들 / 순익 (누르면 수정), 아래 출발·도착 상자 (누르면 지도) */
     private fun dayCard(t: Store.Trip, hm: SimpleDateFormat) = card().apply {
         // 촘촘하게 (한 화면에 더 많이)
         setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -1926,9 +1926,10 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.END
-                addView(text("수입", 11f, grey).apply { gravity = Gravity.END })
-                addView(text(won(t.income), 19f, blue, bold = true).apply { maxLines = 1 })
-                // 수입에 들어 있는 팁 (기사님: "팁 받은건 표시가 안되네?")
+                // 기사님: "여기서는 순익으로 표시해줘야지" — 손님이 낸 돈이 아니라 지출을 뺀 실제로 번 돈
+                addView(text("순익", 11f, grey).apply { gravity = Gravity.END })
+                addView(text(won(t.net), 19f, if (t.net < 0) red else white, bold = true).apply { maxLines = 1 })
+                // 그 안에 들어 있는 팁 (기사님: "팁 받은건 표시가 안되네?")
                 if (t.tip > 0) addView(text("팁 ${won(t.tip)}", 11f, 0xFF7FB2FF.toInt()).apply { gravity = Gravity.END })
                 if (t.expense > 0) addView(text("지출 ${won(t.expense)}", 11f, red).apply { gravity = Gravity.END })
             })
